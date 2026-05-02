@@ -44,6 +44,7 @@ const renderChart = () => {
     animation: false,
     tooltip: {
       trigger: "axis",
+      confine: true,
       axisPointer: { type: "line", lineStyle: { color: "#b8cdf2", type: "dashed" } },
       backgroundColor: "rgba(255,255,255,0.98)",
       borderColor: "#dbe5f5",
@@ -51,13 +52,17 @@ const renderChart = () => {
       padding: 12,
       textStyle: { color: "#17233f", fontSize: 12 },
       formatter: (items: unknown) => {
-        const rows = (items as Array<{ axisValueLabel: string; marker: string; seriesName: string; value: number }>).map((item) => {
-          const meta = series.find((entry) => entry.name === item.seriesName);
-          return `${item.marker}${item.seriesName}<b style="float:right;margin-left:18px">${item.value} ${meta?.unit ?? ""}</b>`;
+        const params = items as Array<{ axisValueLabel: string; dataIndex: number }>;
+        const dataIndex = params[0]?.dataIndex ?? 12;
+        const rows = series.map((item, index) => {
+          const value = item.data[dataIndex] ?? "--";
+          const marker = `<span style="display:inline-block;width:8px;height:8px;margin-right:6px;border-radius:50%;background:${colors[index]}"></span>`;
+          return `${marker}${item.name}<b style="float:right;margin-left:18px">${value} ${item.unit}</b>`;
         });
-        return `<strong style="display:block;margin-bottom:8px">10:24:10</strong>${rows.join("<br/>")}<div style="margin-top:8px;color:#ef3d32;font-weight:800">错误码 012 → 电压过压</div>`;
+        return `<strong style="display:block;margin-bottom:8px">${categories[dataIndex] ?? "10:24"}</strong>${rows.join("<br/>")}<div style="margin-top:8px;color:#ef3d32;font-weight:800">错误码 012 → 电压过压</div>`;
       },
     },
+    axisPointer: { link: [{ xAxisIndex: "all" }] },
     legend: {
       top: 2,
       right: 6,
@@ -66,10 +71,10 @@ const renderChart = () => {
       textStyle: { color: "#526079", fontSize: 12 },
     },
     grid: [
-      { left: 118, right: 24, top: 44, height: 58 },
-      { left: 118, right: 24, top: 120, height: 48 },
-      { left: 118, right: 24, top: 190, height: 48 },
-      { left: 118, right: 24, top: 258, height: 48 },
+      { left: 118, right: 24, top: 40, height: 52 },
+      { left: 118, right: 24, top: 108, height: 42 },
+      { left: 118, right: 24, top: 168, height: 42 },
+      { left: 118, right: 24, top: 226, height: 42 },
     ],
     xAxis: [0, 1, 2, 3].map((gridIndex) => ({
       type: "category",
@@ -127,7 +132,7 @@ onBeforeUnmount(() => {
 <style scoped>
 .history-trend-card {
   min-width: 0;
-  min-height: 382px;
+  min-height: 328px;
   border: 1px solid rgba(218, 226, 239, 0.9);
   border-radius: 16px;
   background: rgba(255, 255, 255, 0.94);
@@ -154,6 +159,6 @@ onBeforeUnmount(() => {
 
 .history-trend-chart {
   width: 100%;
-  height: 340px;
+  height: 292px;
 }
 </style>
