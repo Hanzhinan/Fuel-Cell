@@ -68,7 +68,16 @@
 
               <div class="overview-hero">
                 <article class="verdict-card">
-                  <div class="shield">✓</div>
+                  <svg class="shield" viewBox="0 0 80 92" aria-hidden="true">
+                    <defs>
+                      <linearGradient id="shieldGradient" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="0%" stop-color="#19d38c" />
+                        <stop offset="100%" stop-color="#0da464" />
+                      </linearGradient>
+                    </defs>
+                    <path d="M40 4 70 16v28c0 20-12 34-30 43C22 78 10 64 10 44V16L40 4Z" fill="url(#shieldGradient)" />
+                    <path d="m26 45 9 10 20-24" />
+                  </svg>
                   <div>
                     <span>泵行结论</span>
                     <strong>可启动</strong>
@@ -85,9 +94,10 @@
                   <span class="metric-symbol">{{ metric.symbol }}</span>
                   <p>{{ metric.name }}</p>
                   <strong>{{ metric.value }} <small>{{ metric.unit }}</small></strong>
-                  <div class="sparkline" :style="{ '--spark-color': metric.color }">
-                    <i v-for="(point, index) in metric.spark" :key="index" :style="{ height: point + '%' }"></i>
-                  </div>
+                  <svg class="sparkline" viewBox="0 0 140 42" preserveAspectRatio="none" aria-hidden="true">
+                    <path class="spark-area" :d="sparkArea(metric.spark)" :style="{ fill: metric.color }" />
+                    <polyline class="spark-line" :points="sparkPolyline(metric.spark)" :style="{ stroke: metric.color }" />
+                  </svg>
                 </article>
               </div>
 
@@ -546,6 +556,24 @@ const settingParams = [
 const currentErrorLabel = computed(() => formatSystemErrorCode(0x00));
 const lastErrorLabel = computed(() => formatSystemErrorCode(0x86));
 
+const sparkPolyline = (values: number[]) => {
+  const max = Math.max(...values);
+  const min = Math.min(...values);
+  const range = Math.max(max - min, 1);
+  return values
+    .map((value, index) => {
+      const x = (index / Math.max(values.length - 1, 1)) * 136 + 2;
+      const y = 36 - ((value - min) / range) * 28;
+      return `${x.toFixed(1)},${y.toFixed(1)}`;
+    })
+    .join(" ");
+};
+
+const sparkArea = (values: number[]) => {
+  const points = sparkPolyline(values).split(" ");
+  return `M2,40 L${points.join(" L")} L138,40 Z`;
+};
+
 const showMockNotice = () => {
   ElMessage.info("当前为 Mock UI，真实命令等待协议层接入");
 };
@@ -594,10 +622,11 @@ const showMockNotice = () => {
 .section-mark { width:30px; height:30px; display:grid; place-items:center; border-radius:10px; background:#eef5ff; color:var(--blue); font-weight:800; font-size:12px; }
 .section-title h1 { margin:0; font-size:18px; line-height:1.2; }
 .section-title p { margin:4px 0 0; color:var(--muted); font-size:13px; }
-.overview-hero { display:grid; grid-template-columns:minmax(260px,1.8fr) repeat(6,minmax(112px,1fr)); gap:12px; }
+.overview-hero { display:grid; grid-template-columns:minmax(280px,1.8fr) repeat(auto-fit,minmax(132px,1fr)); gap:12px; }
 .verdict-card,.metric-card,.panel-card,.summary-card { border:1px solid var(--line); border-radius:16px; background:rgba(255,255,255,.92); box-shadow:0 14px 36px rgba(55,82,128,.08); }
 .verdict-card { display:flex; align-items:center; gap:18px; padding:20px; }
-.shield { width:78px; height:78px; display:grid; place-items:center; clip-path:polygon(50% 0,90% 16%,84% 72%,50% 100%,16% 72%,10% 16%); background:linear-gradient(180deg,#16c784,#0ea967); color:#fff; font-size:38px; font-weight:900; box-shadow:0 14px 28px rgba(25,168,115,.18); }
+.shield { width:78px; height:90px; flex:0 0 auto; filter:drop-shadow(0 14px 16px rgba(25,168,115,.18)); }
+.shield path:last-child { fill:none; stroke:#fff; stroke-width:8; stroke-linecap:round; stroke-linejoin:round; }
 .verdict-card span,.metric-card p,.diagnostic-mini-grid span,.summary-card span,.setting-list span,.fault-grid span,.quality-grid span { color:var(--muted); font-size:13px; }
 .verdict-card strong { display:block; margin-top:4px; color:#16a265; font-size:34px; line-height:1.1; }
 .verdict-card p { margin:8px 0 10px; font-weight:700; }
@@ -608,8 +637,9 @@ const showMockNotice = () => {
 .metric-card p { margin:14px 0 6px; font-weight:700; }
 .metric-card strong { display:block; font-size:26px; }
 .metric-card small { color:#536079; font-size:14px; }
-.sparkline { display:flex; align-items:end; gap:3px; height:34px; margin-top:12px; }
-.sparkline i { flex:1; min-width:3px; border-radius:999px; background:var(--spark-color); opacity:.8; }
+.sparkline { display:block; width:100%; height:42px; margin-top:12px; overflow:visible; }
+.spark-line { fill:none; stroke-width:3.5; stroke-linecap:round; stroke-linejoin:round; }
+.spark-area { opacity:.12; }
 .chart-grid { display:grid; gap:14px; }
 .two-cols { grid-template-columns:repeat(2,minmax(0,1fr)); }
 .three-cols { grid-template-columns:repeat(3,minmax(0,1fr)); }
