@@ -4,6 +4,11 @@
       <div>
         <p class="trend-title">{{ title }}</p>
         <span class="trend-subtitle">{{ subtitle }}</span>
+        <div v-if="props.thresholds?.length" class="threshold-chips">
+          <span v-for="line in props.thresholds" :key="line.name" :style="{ color: line.color }">
+            <i :style="{ backgroundColor: line.color }"></i>{{ line.name }} {{ line.value }}{{ props.unit }}
+          </span>
+        </div>
       </div>
       <div class="trend-actions" aria-label="chart time range">
         <span class="is-active">实时</span>
@@ -54,7 +59,7 @@ const renderChart = () => {
     yAxis: line.value,
     name: line.name,
     lineStyle: { color: line.color, type: "dashed", width: 1.5 },
-    label: { color: line.color, formatter: line.name },
+    label: { show: false },
   }));
 
   chart.setOption({
@@ -99,9 +104,6 @@ const renderChart = () => {
       symbolSize: 5,
       data: item.data,
       lineStyle: { width: 2.5 },
-      areaStyle: {
-        opacity: index === 0 ? 0.08 : 0.05,
-      },
       markLine: index === 0 && thresholdData?.length ? { symbol: "none", data: thresholdData } : undefined,
     })),
   });
@@ -151,6 +153,30 @@ onBeforeUnmount(() => {
   margin-top: 4px;
   color: #7f8aa3;
   font-size: 12px;
+}
+
+.threshold-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.threshold-chips span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 8px;
+  border-radius: 999px;
+  background: #f8fbff;
+}
+
+.threshold-chips i {
+  width: 16px;
+  height: 2px;
+  border-radius: 999px;
 }
 
 .trend-actions {

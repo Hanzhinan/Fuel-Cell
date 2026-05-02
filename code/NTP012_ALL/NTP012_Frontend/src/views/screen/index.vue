@@ -2,7 +2,11 @@
   <div class="ntp-shell">
     <header class="topbar">
       <div class="brand-block">
-        <div class="h2-logo" aria-label="H2 logo">H<sub>2</sub></div>
+        <svg class="h2-logo" viewBox="0 0 56 64" role="img" aria-label="H2 logo">
+          <path d="M28 2 52 16v32L28 62 4 48V16L28 2Z" />
+          <text class="logo-h" x="17" y="33">H</text>
+          <text class="logo-2" x="33" y="45">2</text>
+        </svg>
         <div>
           <div class="brand-row">
             <strong>风氢源科技</strong>
@@ -59,7 +63,6 @@
           <section v-if="activePage === 'overview'" class="page-grid overview-grid">
             <div class="page-main">
               <div class="section-title">
-                <span class="section-mark">01</span>
                 <div>
                   <h1>系统总览</h1>
                   <p>面向操作人员的结论优先视图，同时保留开发调试关键线索。</p>
@@ -95,7 +98,6 @@
                   <p>{{ metric.name }}</p>
                   <strong>{{ metric.value }} <small>{{ metric.unit }}</small></strong>
                   <svg class="sparkline" viewBox="0 0 140 42" preserveAspectRatio="none" aria-hidden="true">
-                    <path class="spark-area" :d="sparkArea(metric.spark)" :style="{ fill: metric.color }" />
                     <polyline class="spark-line" :points="sparkPolyline(metric.spark)" :style="{ stroke: metric.color }" />
                   </svg>
                 </article>
@@ -172,7 +174,6 @@
 
           <section v-else-if="activePage === 'diagnostic'" class="diagnostic-page">
             <div class="section-title compact">
-              <span class="section-mark">02</span>
               <div>
                 <h1>开发诊断</h1>
                 <p>电压 / 电流 / 温度为核心监控区，启动条件用于定位开机阶段阻塞点。</p>
@@ -251,7 +252,6 @@
 
           <section v-else-if="activePage === 'logs'" class="logs-page">
             <div class="section-title compact">
-              <span class="section-mark">03</span>
               <div>
                 <h1>日志回放</h1>
                 <p>按时间间隔记录系统快照，把运行状态、告警和关键曲线串起来。</p>
@@ -312,7 +312,6 @@
 
           <section v-else class="settings-page">
             <div class="section-title compact">
-              <span class="section-mark">04</span>
               <div>
                 <h1>系统设置</h1>
                 <p>当前为 Mock 设置页，真实写入等待 Modbus 参数区确认后接入。</p>
@@ -569,11 +568,6 @@ const sparkPolyline = (values: number[]) => {
     .join(" ");
 };
 
-const sparkArea = (values: number[]) => {
-  const points = sparkPolyline(values).split(" ");
-  return `M2,40 L${points.join(" L")} L138,40 Z`;
-};
-
 const showMockNotice = () => {
   ElMessage.info("当前为 Mock UI，真实命令等待协议层接入");
 };
@@ -585,8 +579,11 @@ const showMockNotice = () => {
 .topbar { display:flex; align-items:center; justify-content:space-between; padding:14px 18px 12px 24px; border-width:0 0 1px; box-shadow:0 8px 30px rgba(54,82,130,.06); }
 .brand-block,.brand-row,.top-actions,.status-pill,.search-box,.quick-actions,.target-box,.panel-head,.section-title,.tool-row { display:flex; align-items:center; }
 .brand-block { gap:16px; }
-.h2-logo { width:52px; height:52px; display:grid; place-items:center; border:1px solid #bfc8d7; clip-path:polygon(50% 0,94% 24%,94% 76%,50% 100%,6% 76%,6% 24%); color:#121826; font-size:22px; font-weight:800; background:linear-gradient(180deg,#fff,#f6f8fb); }
-.h2-logo sub { font-size:12px; }
+.h2-logo { width:52px; height:60px; flex:0 0 auto; overflow:visible; }
+.h2-logo path { fill:#fff; stroke:#bfc8d7; stroke-width:1.5; }
+.h2-logo text { fill:#0f172a; font-family:Arial, sans-serif; font-weight:800; dominant-baseline:middle; }
+.h2-logo .logo-h { font-size:22px; }
+.h2-logo .logo-2 { font-size:12px; }
 .brand-row { gap:12px; }
 .brand-row strong { font-size:24px; letter-spacing:1px; }
 .brand-row span { width:1px; height:18px; background:#c8d2e0; }
@@ -619,7 +616,6 @@ const showMockNotice = () => {
 .page-main,.page-side,.diagnostic-page,.logs-page,.settings-page,.diagnostic-charts,.diagnostic-side { min-width:0; display:grid; gap:14px; }
 .section-title { gap:12px; margin-bottom:2px; }
 .section-title.compact { justify-content:space-between; }
-.section-mark { width:30px; height:30px; display:grid; place-items:center; border-radius:10px; background:#eef5ff; color:var(--blue); font-weight:800; font-size:12px; }
 .section-title h1 { margin:0; font-size:18px; line-height:1.2; }
 .section-title p { margin:4px 0 0; color:var(--muted); font-size:13px; }
 .overview-hero { display:grid; grid-template-columns:minmax(280px,1.8fr) repeat(auto-fit,minmax(132px,1fr)); gap:12px; }
@@ -639,7 +635,6 @@ const showMockNotice = () => {
 .metric-card small { color:#536079; font-size:14px; }
 .sparkline { display:block; width:100%; height:42px; margin-top:12px; overflow:visible; }
 .spark-line { fill:none; stroke-width:3.5; stroke-linecap:round; stroke-linejoin:round; }
-.spark-area { opacity:.12; }
 .chart-grid { display:grid; gap:14px; }
 .two-cols { grid-template-columns:repeat(2,minmax(0,1fr)); }
 .three-cols { grid-template-columns:repeat(3,minmax(0,1fr)); }
