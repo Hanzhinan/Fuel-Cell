@@ -132,7 +132,7 @@ onBeforeUnmount(() => {
 <style scoped>
 .history-trend-card {
   min-width: 0;
-  min-height: 328px;
+  min-height: 314px;
   border: 1px solid rgba(218, 226, 239, 0.9);
   border-radius: 16px;
   background: rgba(255, 255, 255, 0.94);
@@ -159,6 +159,6 @@ onBeforeUnmount(() => {
 
 .history-trend-chart {
   width: 100%;
-  height: 292px;
+  height: 276px;
 }
 </style>
