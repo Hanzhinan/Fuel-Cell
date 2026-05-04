@@ -45,6 +45,7 @@ const props = defineProps<{
   series: TrendSeries[];
   yMin?: number;
   yMax?: number;
+  yInterval?: number;
   thresholds?: ThresholdLine[];
 }>();
 
@@ -92,6 +93,7 @@ const renderChart = () => {
       name: props.unit,
       min: props.yMin,
       max: props.yMax,
+      interval: props.yInterval,
       nameTextStyle: { color: "#78849c", padding: [0, 28, 0, 0] },
       splitLine: { lineStyle: { color: "#edf2fa" } },
       axisLabel: { color: "#78849c", fontSize: 11 },
@@ -116,7 +118,11 @@ onMounted(() => {
   window.addEventListener("resize", resizeChart);
 });
 
-watch(() => [props.categories, props.series, props.thresholds], renderChart, { deep: true });
+watch(
+  () => [props.categories, props.series, props.thresholds, props.yMin, props.yMax, props.yInterval],
+  renderChart,
+  { deep: true },
+);
 
 onBeforeUnmount(() => {
   window.removeEventListener("resize", resizeChart);

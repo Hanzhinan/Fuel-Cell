@@ -88,16 +88,15 @@
                     <path d="m26 45 9 10 20-24" />
                   </svg>
                   <div>
-                    <span>运行结论</span><strong>可启动</strong>
-                    <p>系统状态：待机</p>
+                    <span>运行结论</span><strong>{{ overviewVerdictText }}</strong>
+                    <p>{{ overviewVerdictNote }}</p>
                     <div class="tag-row">
-                      <em>oldStatus SYSTEM_STANDBY</em><em>DCDC SYS_IDLE</em
-                      ><em>串口转485</em>
+                      <em v-for="tag in overviewStatusTags" :key="tag">{{ tag }}</em>
                     </div>
                   </div>
                 </article>
                 <article
-                  v-for="metric in keyMetrics"
+                  v-for="metric in overviewKeyMetrics"
                   :key="metric.name"
                   class="metric-card"
                 >
@@ -128,13 +127,13 @@
                 <div class="panel-head">
                   <div>
                     <h2>启动状态摘要</h2>
-                    <p>数据来自状态机/事件码，非原始文本。</p>
+                    <p>数据来自状态机 / 事件码，非原始文本。</p>
                   </div>
                   <span>当前：启动吹扫</span>
                 </div>
                 <div class="stepper">
                   <div
-                    v-for="step in startupSteps"
+                    v-for="step in overviewStartupSteps"
                     :key="step.name"
                     class="step"
                     :class="step.status"
@@ -224,40 +223,48 @@
                 <h1>运行日志</h1>
                 <p>周期快照 / 事件链 / 故障冻结帧 / 历史曲线</p>
                 <small
-                  >日志策略：启动阶段1s快照 · 稳态5s快照 ·
-                  故障自动冻结前10s/后30s</small
+                  >日志策略：启动阶段1s快照 · 稳态5s快照 · 故障自动冻结前10s/后30s</small
                 >
               </div>
               <div class="tool-row">
-                <button type="button" @click="showMockNotice">
-                  选择时间段⌄</button
-                ><button type="button" @click="showMockNotice">导出CSV</button
-                ><button type="button" @click="showMockNotice">
-                  导出诊断包</button
-                ><button type="button" @click="showMockNotice">
-                  载入历史文件
+                <button class="log-tool time-range" type="button" @click="showMockNotice">
+                  <el-icon><Calendar /></el-icon><span>选择时间段</span><i>▾</i></button
+                ><button class="log-tool" type="button" @click="showMockNotice">
+                  <el-icon><Download /></el-icon><span>导出CSV</span></button
+                ><button class="log-tool" type="button" @click="showMockNotice">
+                  <el-icon><Upload /></el-icon><span>导出诊断包</span></button
+                ><button class="log-tool" type="button" @click="showMockNotice">
+                  <el-icon><FolderOpened /></el-icon><span>载入历史文件</span>
                 </button>
               </div>
             </div>
-            <div class="log-stats">
-              <article
-                v-for="item in logStats"
-                :key="item.label"
-                class="summary-card"
-              >
-                <span>{{ item.label }}</span
-                ><strong>{{ item.value }}</strong>
-                <p>{{ item.note }}</p>
-              </article>
-              <div class="log-tabs">
-                <button class="active">全部</button><button>事件</button
-                ><button>告警</button><button>故障</button><button>操作</button>
+            <div class="logs-main-grid">
+              <div class="logs-primary">
+                <div class="log-stats">
+                  <article
+                    v-for="item in logStats"
+                    :key="item.label"
+                    class="summary-card"
+                  >
+                    <span class="stat-icon" :class="item.tone">
+                      <el-icon><component :is="item.icon" /></el-icon>
+                    </span>
+                    <span>{{ item.label }}</span
+                    ><strong>{{ item.value }}</strong>
+                    <p>{{ item.note }}</p>
+                  </article>
+                  <article class="panel-card log-filter-card">
+                    <div class="log-tabs">
+                      <button class="active">全部</button><button>事件</button
+                      ><button>告警</button><button>故障</button><button>操作</button>
+                    </div>
+                  </article>
+                </div>
+                <HistoryTrendChart />
+                <div class="log-bottom"><FreezeCard /><RecordPolicyCard /></div>
               </div>
+              <EventTimelineCard />
             </div>
-            <div class="log-layout">
-              <HistoryTrendChart /><EventTimelineCard />
-            </div>
-            <div class="log-bottom"><FreezeCard /><RecordPolicyCard /></div>
             <article class="panel-card">
               <div class="panel-head"><h2>快照明细</h2></div>
               <DataTable :rows="snapshotRows" />
@@ -301,44 +308,57 @@
                   </div>
                 </div>
                 <div class="form-grid three">
-                  <label
-                    >协议<el-select v-model="protocol" size="large"
-                      ><el-option
-                        label="Modbus RTU"
-                        value="modbus" /></el-select></label
-                  ><label
-                    >串口链路<el-select v-model="serialLink" size="large"
-                      ><el-option
-                        label="串口转485"
-                        value="485" /></el-select></label
-                  ><label
-                    >波特率<el-select v-model="baudRate" size="large"
-                      ><el-option
-                        label="9600"
-                        value="9600" /></el-select></label
-                  ><label
-                    >数据位<el-select v-model="dataBits" size="large"
-                      ><el-option label="8" value="8" /></el-select></label
-                  ><label
-                    >停止位<el-select v-model="stopBits" size="large"
-                      ><el-option label="1" value="1" /></el-select></label
-                  ><label
-                    >轮询周期<el-input-number
+                  <label>
+                    协议
+                    <el-select v-model="protocol" size="large">
+                      <el-option label="Modbus RTU" value="modbus" />
+                    </el-select>
+                  </label>
+                  <label>
+                    串口链路
+                    <el-select v-model="serialLink" size="large">
+                      <el-option label="串口转485" value="485" />
+                    </el-select>
+                  </label>
+                  <label>
+                    波特率
+                    <el-select v-model="baudRate" size="large">
+                      <el-option label="9600" value="9600" />
+                    </el-select>
+                  </label>
+                  <label>
+                    数据位
+                    <el-select v-model="dataBits" size="large">
+                      <el-option label="8" value="8" />
+                    </el-select>
+                  </label>
+                  <label>
+                    停止位
+                    <el-select v-model="stopBits" size="large">
+                      <el-option label="1" value="1" />
+                    </el-select>
+                  </label>
+                  <label>
+                    轮询周期
+                    <el-input-number
                       v-model="pollInterval"
                       :min="0.2"
                       :max="5"
                       :step="0.1"
                       size="large"
                     />
-                    s</label
-                  ><label
-                    >设备ID<el-input v-model="deviceId" size="large"
-                  /></label>
+                    s
+                  </label>
+                  <label>
+                    设备ID
+                    <el-input v-model="deviceId" size="large" />
+                  </label>
                 </div>
                 <div class="action-line">
                   <span>低速链路建议仅刷新关键诊断量</span
                   ><button type="button" @click="showMockNotice">
-                    测试连接</button
+                    测试连接
+                  </button
                   ><button
                     class="primary-action"
                     type="button"
@@ -351,36 +371,44 @@
               <article class="panel-card target-settings">
                 <h2>目标参数</h2>
                 <div class="form-grid two">
-                  <label
-                    >目标电压<el-input-number
+                  <label>
+                    目标电压
+                    <el-input-number
                       v-model="targetVoltage"
                       :min="0"
                       :max="80"
                       :step="0.1"
                       size="large"
                     />
-                    V</label
-                  ><label
-                    >目标电流<el-input-number
+                    V
+                  </label>
+                  <label>
+                    目标电流
+                    <el-input-number
                       v-model="targetCurrent"
                       :min="0"
                       :max="20"
                       :step="0.1"
                       size="large"
                     />
-                    A</label
-                  ><label
-                    >默认风扇占空比<el-input-number
+                    A
+                  </label>
+                  <label>
+                    默认风扇占空比
+                    <el-input-number
                       v-model="fanDuty"
                       :min="0"
                       :max="100"
                       size="large"
                     />
-                    %</label
-                  ><label
-                    >DCDC模式<el-select v-model="dcdcMode" size="large"
-                      ><el-option label="恒压模式" value="cv" /></el-select
-                  ></label>
+                    %
+                  </label>
+                  <label>
+                    DCDC模式
+                    <el-select v-model="dcdcMode" size="large">
+                      <el-option label="恒压模式" value="cv" />
+                    </el-select>
+                  </label>
                 </div>
                 <div class="action-line">
                   <button
@@ -388,7 +416,8 @@
                     type="button"
                     @click="showMockNotice"
                   >
-                    应用目标参数</button
+                    应用目标参数
+                  </button
                   ><button type="button" @click="showMockNotice">
                     写入默认值
                   </button>
@@ -397,24 +426,30 @@
               <article class="panel-card cloud-settings">
                 <h2>云端 / 4G预留 <em>Mode: 未启用</em></h2>
                 <div class="form-grid two">
-                  <label
-                    >API地址<el-input v-model="apiUrl" size="large" /></label
-                  ><label
-                    >设备编号<el-input
-                      v-model="cloudDeviceId"
-                      size="large" /></label
-                  ><label
-                    >上报周期<el-input-number
+                  <label>
+                    API地址
+                    <el-input v-model="apiUrl" size="large" />
+                  </label>
+                  <label>
+                    设备编号
+                    <el-input v-model="cloudDeviceId" size="large" />
+                  </label>
+                  <label>
+                    上报周期
+                    <el-input-number
                       v-model="cloudPeriod"
                       :min="1"
                       :max="60"
                       size="large"
                     />
-                    s</label
-                  ><label
-                    >异常确认<el-select v-model="cloudAck" size="large"
-                      ><el-option label="异常确认" value="ack" /></el-select
-                  ></label>
+                    s
+                  </label>
+                  <label>
+                    异常确认
+                    <el-select v-model="cloudAck" size="large">
+                      <el-option label="异常确认" value="ack" />
+                    </el-select>
+                  </label>
                 </div>
                 <div class="chip-row">
                   <span>MQTT/HTTP预留</span
@@ -425,39 +460,48 @@
                 </button>
               </article>
               <article class="panel-card protect-settings">
-                <h2>保护阈值 <em>修改需二次确认</em></h2>
+                <h2>保护阈值<em>修改需二次确认</em></h2>
                 <div class="form-grid five">
-                  <label
-                    >电堆过压保护<el-input-number
+                  <label>
+                    电堆过压保护
+                    <el-input-number
                       v-model="pileOverVoltage"
                       size="large"
                     />
-                    V</label
-                  ><label
-                    >电堆欠压告警<el-input-number
+                    V
+                  </label>
+                  <label>
+                    电堆欠压告警
+                    <el-input-number
                       v-model="pileLowVoltage"
                       size="large"
                     />
-                    V</label
-                  ><label
-                    >温度上限<el-input-number
+                    V
+                  </label>
+                  <label>
+                    温度上限
+                    <el-input-number
                       v-model="tempLimit"
                       size="large"
                     />
-                    °C</label
-                  ><label
-                    >供氢压力下限<el-input-number
+                    °C
+                  </label>
+                  <label>
+                    供氢压力下限
+                    <el-input-number
                       v-model="pressureLow"
                       size="large"
                     />
-                    kPa</label
-                  ><label
-                    >通信超时<el-input-number
+                    kPa
+                  </label>
+                  <label>
+                    通信超时
+                    <el-input-number
                       v-model="commTimeout"
                       size="large"
                     />
-                    s</label
-                  >
+                    s
+                  </label>
                 </div>
                 <div class="action-line">
                   <button
@@ -465,7 +509,8 @@
                     type="button"
                     @click="showMockNotice"
                   >
-                    申请修改</button
+                    申请修改
+                  </button
                   ><button type="button" @click="showMockNotice">
                     查看当前阈值
                   </button>
@@ -474,30 +519,36 @@
               <article class="panel-card log-policy">
                 <h2>日志策略</h2>
                 <div class="form-grid four">
-                  <label
-                    >启动阶段快照<el-input-number
+                  <label>
+                    启动阶段快照
+                    <el-input-number
                       v-model="logStart"
                       size="large"
                     />
-                    s</label
-                  ><label
-                    >稳态运行快照<el-input-number
+                    s
+                  </label>
+                  <label>
+                    稳态运行快照
+                    <el-input-number
                       v-model="logStable"
                       size="large"
                     />
-                    s</label
-                  ><label
-                    >故障冻结帧<el-select v-model="freezeWindow" size="large"
-                      ><el-option
-                        label="前10s / 后30s"
-                        value="10-30" /></el-select></label
-                  ><label
-                    >本地缓存上限<el-input-number
+                    s
+                  </label>
+                  <label>
+                    故障冻结帧
+                    <el-select v-model="freezeWindow" size="large">
+                      <el-option label="前10s / 后30s" value="10-30" />
+                    </el-select>
+                  </label>
+                  <label>
+                    本地缓存上限
+                    <el-input-number
                       v-model="cacheHours"
                       size="large"
                     />
-                    h</label
-                  >
+                    h
+                  </label>
                 </div>
                 <div class="action-line">
                   <button
@@ -505,7 +556,8 @@
                     type="button"
                     @click="showMockNotice"
                   >
-                    应用日志策略</button
+                    应用日志策略
+                  </button
                   ><button type="button" @click="showMockNotice">
                     清理本地缓存
                   </button>
@@ -517,7 +569,7 @@
                   <span>硬件版本 <strong>HW V1.0</strong></span
                   ><span>软件版本 <strong>SW V2.1.0</strong></span
                   ><span>协议版本 <strong>ntp012-v1</strong></span
-                  ><span>OTA状态 <strong>未升级</strong></span>
+                  ><span>OTA状态<strong>未升级</strong></span>
                 </div>
                 <div class="action-line">
                   <button type="button" @click="showMockNotice">检查OTA</button
@@ -546,7 +598,14 @@
       <div class="quick-section">
         <strong>快捷操作</strong>
         <div class="quick-actions">
-          <button type="button" @click="showMockNotice">
+          <button
+            type="button"
+            class="serial-connect-button"
+            :data-status="serialStatusText"
+            :title="serialDebugTitle"
+            :class="{ connected: serialConnectionState === 'connected' }"
+            @click="handleSerialConnect"
+          >
             <i class="quick-icon link-icon"></i><span>连接</span
             ><small>已连接</small></button
           ><button type="button" class="success" @click="showMockNotice">
@@ -587,11 +646,34 @@
 </template>
 
 <script setup lang="ts">
-import { computed, defineComponent, h, ref } from "vue";
-import { ElMessage } from "element-plus";
+import { computed, defineComponent, h, onBeforeUnmount, onMounted, reactive, ref } from "vue";
+import { ElIcon, ElMessage } from "element-plus";
+import {
+  Calendar,
+  CollectionTag,
+  Coin,
+  Document,
+  Download,
+  Flag,
+  FolderOpened,
+  Position,
+  Search,
+  Upload,
+  WarningFilled,
+} from "@element-plus/icons-vue";
+import {
+  connectBrowserSerial,
+  disconnectBrowserSerial,
+  isBrowserSerialSupported,
+  subscribeRealtimeSnapshots,
+  subscribeSerialConnection,
+  subscribeSerialFrames,
+  type ModbusRealtimeSnapshot,
+  type SerialConnectionState,
+} from "../../api/deviceApi";
 import HistoryTrendChart from "../../components/HistoryTrendChart.vue";
 import TrendChart from "../../components/TrendChart.vue";
-import { formatSystemErrorCode } from "../../protocol/diagnosticMaps";
+import { formatSystemErrorCode, systemErrorCodeMap } from "../../protocol/diagnosticMaps";
 
 type PageKey = "overview" | "diagnostic" | "logs" | "settings";
 type ResultState = "pass" | "wait" | "fail";
@@ -622,6 +704,32 @@ const logStart = ref(1);
 const logStable = ref(5);
 const freezeWindow = ref("10-30");
 const cacheHours = ref(24);
+const serialConnectionState = ref<SerialConnectionState>(
+  isBrowserSerialSupported() ? "idle" : "unsupported",
+);
+const serialErrorMessage = ref("");
+const lastSerialFrameHex = ref("");
+const lastSerialFrameAt = ref("");
+const realtimeSnapshot = ref<ModbusRealtimeSnapshot | null>(null);
+const stateEnteredAt = ref<number | null>(null);
+const lastTransitionText = ref("STANDBY → STARTING");
+const currentStateDurationText = ref("38.2s");
+const lastNonZeroFaultCode = ref(0);
+const protectionTriggerCount = ref(0);
+const lastProtectionSource = ref("无");
+const resetStatusText = ref("未复位");
+const hasRealtimeChartData = ref(false);
+
+const chartPointLimit = 11;
+const legacyFaultTextMap: Record<number, string> = {
+  9: "氢气供压不足",
+  12: "电压过压",
+};
+const faultLevelTextMap: Record<number, string> = {
+  0: "正常",
+  1: "警告",
+  2: "故障",
+};
 
 const pages: Array<{ key: PageKey; label: string; mark: string }> = [
   { key: "overview", label: "总览", mark: "总" },
@@ -644,55 +752,57 @@ const categories = [
   "10:24:36",
 ];
 
-const voltageChart = {
+const voltageChart = reactive({
   title: "电压实时曲线",
-  subtitle: "电堆电压 / DCDC 输出电压",
+  subtitle: "系统电压 / 电堆电压",
   unit: "V",
   categories,
-  yMin: 0,
-  yMax: 100,
+  yMin: 16,
+  yMax: 60,
+  yInterval: 2,
   thresholds: [
     { name: "目标", value: 54, color: "#f59e0b" },
     { name: "保护", value: 58, color: "#ef4444" },
   ],
   series: [
     {
-      name: "电堆电压",
+      name: "系统电压",
       color: "#1f6dff",
-      data: [20.4, 21.2, 20.1, 23.5, 20.8, 21.5, 22.4, 19.8, 21.9, 21.4, 22.3],
+      data: [52.4, 53.2, 52.1, 54.6, 53.8, 54.2, 55.0, 53.6, 54.5, 54.1, 55.2],
     },
     {
-      name: "DCDC输出电压",
+      name: "电堆电压",
       color: "#7c3aed",
-      data: [0, 0.1, 0, 0, 0.2, 0.1, 0, 0.1, 0, 0.1, 0],
+      data: [20.4, 21.2, 20.1, 23.5, 20.8, 21.5, 22.4, 19.8, 21.9, 21.4, 22.3],
     },
   ],
-};
-const currentChart = {
+});
+const currentChart = reactive({
   title: "电流实时曲线",
-  subtitle: "电堆电流 / DCDC 输出电流",
+  subtitle: "系统电流 / 电堆电流",
   unit: "A",
   categories,
-  yMin: -20,
-  yMax: 80,
+  yMin: 0,
+  yMax: 8,
+  yInterval: 1,
   thresholds: [
     { name: "目标", value: 20, color: "#f59e0b" },
     { name: "保护", value: 25, color: "#ef4444" },
   ],
   series: [
     {
-      name: "电堆电流",
+      name: "系统电流",
       color: "#1f6dff",
-      data: [0, -0.4, 0.2, 1.1, -0.3, 0.2, 0.1, 4.2, 0.3, 0.4, 0],
+      data: [0, 0.2, 0.4, 1.1, 0.3, 0.6, 0.8, 4.2, 1.0, 0.7, 0.5],
     },
     {
-      name: "DCDC输出电流",
+      name: "电堆电流",
       color: "#7c3aed",
-      data: [0, 0, 0.1, 0, 0, 0.2, 0, 0.1, 0, 0, 0.1],
+      data: [0, -0.4, 0.2, 0.8, -0.3, 0.2, 0.1, 3.6, 0.3, 0.4, 0],
     },
   ],
-};
-const temperatureChart = {
+});
+const temperatureChart = reactive({
   title: "温度实时曲线",
   subtitle: "电堆温度",
   unit: "°C",
@@ -706,10 +816,154 @@ const temperatureChart = {
       data: [28.6, 29.2, 28.9, 30.1, 29.8, 30.4, 31.0, 30.8, 31.4, 31.1, 31.8],
     },
   ],
+});
+const getFaultText = (code: number): string => {
+  if (code === 0) return "\u65e0\u6545\u969c";
+  return legacyFaultTextMap[code] || systemErrorCodeMap[code] || `\u672a\u77e5\u6545\u969c(${code})`;
 };
+
+const formatFaultCodeLabel = (code: number): string => {
+  if (code === 0) return "\u65e0\u6545\u969c (0x00)";
+  if (legacyFaultTextMap[code]) {
+    return `${code.toString().padStart(3, "0")} \u2192 ${legacyFaultTextMap[code]}`;
+  }
+  return formatSystemErrorCode(code);
+};
+
+const getProtectionSourceText = (faultText: string): string => {
+  if (faultText === "\u65e0\u6545\u969c") return "\u65e0";
+  if (faultText.includes("\u8fc7\u538b")) return "\u7535\u538b\u4fdd\u62a4";
+  if (faultText.includes("\u6b20\u538b")) return "\u6b20\u538b\u4fdd\u62a4";
+  if (faultText.includes("\u8fc7\u6e29")) return "\u6e29\u5ea6\u4fdd\u62a4";
+  if (faultText.includes("\u4f9b\u538b")) return "\u4f9b\u538b\u4fdd\u62a4";
+  return faultText;
+};
+
+const formatDurationText = (durationMs: number): string =>
+  `${Math.max(0, durationMs / 1000).toFixed(1)}s`;
+
+const formatTimeLabel = (receivedAt: number): string =>
+  new Date(receivedAt).toLocaleTimeString("zh-CN", {
+    hour12: false,
+  });
+
+const getActiveFaultCode = (snapshot: ModbusRealtimeSnapshot | null): number => {
+  if (!snapshot) return 0;
+  return snapshot.faultCode12 || snapshot.faultCode11 || 0;
+};
+
+const resetChartSeries = (
+  chart: { categories: string[]; series: Array<{ data: number[] }> },
+): void => {
+  chart.categories.splice(0, chart.categories.length);
+  chart.series.forEach((series) => {
+    series.data.splice(0, series.data.length);
+  });
+};
+
+const pushChartPoint = (
+  chart: { categories: string[]; series: Array<{ data: number[] }> },
+  timeLabel: string,
+  values: number[],
+): void => {
+  chart.categories.push(timeLabel);
+  if (chart.categories.length > chartPointLimit) {
+    chart.categories.splice(0, chart.categories.length - chartPointLimit);
+  }
+  chart.series.forEach((series, index) => {
+    series.data.push(values[index] ?? 0);
+    if (series.data.length > chartPointLimit) {
+      series.data.splice(0, series.data.length - chartPointLimit);
+    }
+  });
+};
+
+const getAxisStep = (range: number): number => {
+  if (range <= 2) return 0.2;
+  if (range <= 5) return 0.5;
+  if (range <= 10) return 1;
+  if (range <= 20) return 2;
+  if (range <= 50) return 5;
+  return 10;
+};
+
+const roundAxisValue = (
+  value: number,
+  step: number,
+  direction: "down" | "up",
+): number => {
+  const ratio = value / step;
+  const rounded = direction === "down" ? Math.floor(ratio) : Math.ceil(ratio);
+  return Number((rounded * step).toFixed(2));
+};
+
+const updateChartAxisRange = (
+  chart: {
+    yMin: number;
+    yMax: number;
+    yInterval?: number;
+    series: Array<{ data: number[] }>;
+  },
+  options: {
+    minSpan: number;
+    minPadding: number;
+    paddingRatio: number;
+    preferZeroFloor?: boolean;
+  },
+): void => {
+  const values = chart.series
+    .flatMap((series) => series.data)
+    .filter((value) => Number.isFinite(value));
+  if (!values.length) return;
+
+  const minValue = Math.min(...values);
+  const maxValue = Math.max(...values);
+  const span = Math.max(maxValue - minValue, options.minSpan);
+  const padding = Math.max(options.minPadding, span * options.paddingRatio);
+
+  let axisMin = minValue - padding;
+  let axisMax = maxValue + padding;
+
+  if (options.preferZeroFloor && minValue >= 0) {
+    axisMin = Math.max(0, axisMin);
+  }
+
+  const currentSpan = axisMax - axisMin;
+  if (currentSpan < options.minSpan) {
+    const extend = (options.minSpan - currentSpan) / 2;
+    axisMin -= extend;
+    axisMax += extend;
+    if (options.preferZeroFloor && minValue >= 0) {
+      axisMin = Math.max(0, axisMin);
+    }
+  }
+
+  const axisStep = getAxisStep(axisMax - axisMin);
+  chart.yMin = roundAxisValue(axisMin, axisStep, "down");
+  chart.yMax = roundAxisValue(axisMax, axisStep, "up");
+  chart.yInterval = axisStep;
+
+  if (chart.yMax <= chart.yMin) {
+    chart.yMax = Number((chart.yMin + axisStep).toFixed(2));
+  }
+};
+
+updateChartAxisRange(voltageChart, {
+  minSpan: 8,
+  minPadding: 1.5,
+  paddingRatio: 0.12,
+  preferZeroFloor: true,
+});
+updateChartAxisRange(currentChart, {
+  minSpan: 4,
+  minPadding: 0.5,
+  paddingRatio: 0.15,
+  preferZeroFloor: true,
+});
+
 const keyMetrics = [
   {
-    name: "电堆电压",
+    name: "\u7535\u5806\u7535\u538b",
     value: "20.4",
     unit: "V",
     symbol: "V",
@@ -717,7 +971,7 @@ const keyMetrics = [
     spark: [28, 36, 30, 46, 24, 39, 31, 44, 35, 41],
   },
   {
-    name: "电堆电流",
+    name: "\u7535\u5806\u7535\u6d41",
     value: "0.0",
     unit: "A",
     symbol: "A",
@@ -725,7 +979,7 @@ const keyMetrics = [
     spark: [22, 29, 23, 36, 24, 38, 27, 35, 25, 31],
   },
   {
-    name: "DCDC输出",
+    name: "DCDC\u8f93\u51fa",
     value: "0.0",
     unit: "V",
     symbol: "DC",
@@ -733,15 +987,15 @@ const keyMetrics = [
     spark: [18, 27, 20, 30, 22, 36, 21, 29, 24, 28],
   },
   {
-    name: "电堆温度",
+    name: "\u7535\u5806\u6e29\u5ea6",
     value: "28.6",
-    unit: "°C",
+    unit: "\u00b0C",
     symbol: "T",
     color: "#20b981",
     spark: [30, 36, 29, 40, 33, 39, 32, 37, 31, 35],
   },
   {
-    name: "供氢压力",
+    name: "\u4f9b\u6c22\u538b\u529b",
     value: "120.5",
     unit: "kPa",
     symbol: "P",
@@ -749,7 +1003,7 @@ const keyMetrics = [
     spark: [43, 48, 46, 55, 50, 58, 52, 59, 54, 57],
   },
   {
-    name: "风扇占空比",
+    name: "\u98ce\u6247\u5360\u7a7a\u6bd4",
     value: "30",
     unit: "%",
     symbol: "F",
@@ -757,182 +1011,565 @@ const keyMetrics = [
     spark: [24, 30, 22, 33, 26, 35, 23, 31, 25, 34],
   },
 ];
+const stackVoltageMetric = keyMetrics[0]!;
+const stackCurrentMetric = keyMetrics[1]!;
+const dcdcVoltageMetric = keyMetrics[2]!;
+const stackTemperatureMetric = keyMetrics[3]!;
+const hydrogenPressureMetric = keyMetrics[4]!;
+const fanDutyMetric = keyMetrics[5]!;
+
 const startupSteps = [
-  { name: "自检完成", time: "10:21:05", status: "pass", mark: "✓" },
-  { name: "进氢阀开", time: "10:21:08", status: "pass", mark: "✓" },
-  { name: "启动吹扫", time: "运行中", status: "wait", mark: "…" },
-  { name: "电压稳定", time: "等待中", status: "wait", mark: "○" },
-  { name: "DCDC启动", time: "等待中", status: "wait", mark: "○" },
-  { name: "运行中", time: "等待中", status: "wait", mark: "○" },
+  { name: "\u81ea\u68c0\u5b8c\u6210", time: "10:21:05", status: "pass", mark: "\u2713" },
+  { name: "\u8fdb\u6c22\u9600\u5f00", time: "10:21:08", status: "pass", mark: "\u2713" },
+  { name: "\u542f\u52a8\u5439\u626b", time: "\u8fd0\u884c\u4e2d", status: "wait", mark: "\u2026" },
+  { name: "\u7535\u538b\u7a33\u5b9a", time: "\u7b49\u5f85\u4e2d", status: "wait", mark: "\u25cb" },
+  { name: "DCDC\u542f\u52a8", time: "\u7b49\u5f85\u4e2d", status: "wait", mark: "\u25cb" },
+  { name: "\u8fd0\u884c\u4e2d", time: "\u7b49\u5f85\u4e2d", status: "wait", mark: "\u25cb" },
 ];
+
 const alerts = [
   {
     level: "fault",
-    levelText: "故障",
-    text: "电堆电压未达到启动条件",
+    levelText: "\u6545\u969c",
+    text: "\u7535\u5806\u7535\u538b\u672a\u8fbe\u5230\u542f\u52a8\u6761\u4ef6",
     time: "10:23:48",
   },
   {
     level: "warning",
-    levelText: "警告",
-    text: "进氢压力偏低",
+    levelText: "\u8b66\u544a",
+    text: "\u8fdb\u6c22\u538b\u529b\u504f\u4f4e",
     time: "10:23:20",
   },
   {
     level: "info",
-    levelText: "提示",
-    text: "风扇占空比调整中",
+    levelText: "\u63d0\u793a",
+    text: "\u98ce\u6247\u5360\u7a7a\u6bd4\u8c03\u6574\u4e2d",
     time: "10:22:50",
   },
 ];
-const diagnosticSummary = [
-  { label: "当前状态", value: "SYSTEM_STARTING", note: "启动流程中" },
-  { label: "阻塞点", value: "等待DCDC启动条件", note: "电压计数未满足" },
-  { label: "状态停留", value: "38.2s", note: "超过建议观察时间" },
-  { label: "最近跳转", value: "STANDBY → STARTING", note: "来自状态机镜像" },
+
+const logStats = [
+  {
+    label: "\u5f53\u524d\u8bb0\u5f55\u4e2d",
+    value: "\u8fd0\u884c\u6279\u6b21 #20260526-003",
+    note: "\u542f\u52a8\u9636\u6bb5",
+    tone: "blue",
+    icon: Document,
+  },
+  {
+    label: "\u5feb\u7167\u6570\u91cf",
+    value: "1280",
+    note: "\u672c\u5730\u7f13\u5b58",
+    tone: "green",
+    icon: Coin,
+  },
+  {
+    label: "\u4e8b\u4ef6\u6570\u91cf",
+    value: "37",
+    note: "\u542b\u63d0\u793a/\u544a\u8b66",
+    tone: "orange",
+    icon: Flag,
+  },
+  {
+    label: "\u6545\u969c\u51bb\u7ed3\u5e27",
+    value: "2",
+    note: "\u53ef\u56de\u653e",
+    tone: "red",
+    icon: WarningFilled,
+  },
 ];
-const startMatrix: Array<{
+
+const timeline = [
+  { time: "10:21:01", type: "\u64cd\u4f5c", text: "\u7528\u6237\u70b9\u51fb\u5f00\u673a", tone: "ok" },
+  { time: "10:21:02", type: "\u72b6\u6001", text: "STANDBY \u2192 STARTING", tone: "info" },
+  { time: "10:21:08", type: "\u52a8\u4f5c", text: "\u8fdb\u6c22\u9600\u6253\u5f00", tone: "ok" },
+  { time: "10:21:12", type: "\u72b6\u6001", text: "\u5439\u626b\u5b8c\u6210", tone: "info" },
+  { time: "10:21:36", type: "\u63d0\u793a", text: "\u7b49\u5f85DCDC\u542f\u52a8\u6761\u4ef6", tone: "info" },
+  { time: "10:24:10", type: "\u6545\u969c", text: "012 \u2192 \u7535\u538b\u8fc7\u538b", tone: "bad" },
+  { time: "10:24:12", type: "\u4fdd\u62a4", text: "\u7cfb\u7edf\u8fdb\u5165\u4fdd\u62a4\u505c\u673a", tone: "warn" },
+  { time: "10:24:35", type: "\u64cd\u4f5c", text: "\u7528\u6237\u70b9\u51fb\u590d\u4f4d", tone: "ok" },
+];
+
+const snapshotRows: TableRow[] = [
+  {
+    "\u65f6\u95f4": "10:24:08",
+    "\u7cfb\u7edf\u72b6\u6001": "RUNNING",
+    "\u7535\u5806\u7535\u538b(V)": "53.9",
+    "\u7535\u5806\u7535\u6d41(A)": "3.1",
+    "DCDC\u8f93\u51fa(V)": "53.8",
+    "\u6e29\u5ea6(\u00b0C)": "31.2",
+    "\u538b\u529b(kPa)": "121",
+    "\u9519\u8bef\u7801": "--",
+    "\u4e8b\u4ef6": "--",
+  },
+  {
+    "\u65f6\u95f4": "10:24:10",
+    "\u7cfb\u7edf\u72b6\u6001": "PROTECT",
+    "\u7535\u5806\u7535\u538b(V)": "57.8",
+    "\u7535\u5806\u7535\u6d41(A)": "3.2",
+    "DCDC\u8f93\u51fa(V)": "54.2",
+    "\u6e29\u5ea6(\u00b0C)": "31.4",
+    "\u538b\u529b(kPa)": "120",
+    "\u9519\u8bef\u7801": "012",
+    "\u4e8b\u4ef6": "\u7535\u538b\u8fc7\u538b",
+  },
+  {
+    "\u65f6\u95f4": "10:24:12",
+    "\u7cfb\u7edf\u72b6\u6001": "FAULT",
+    "\u7535\u5806\u7535\u538b(V)": "0.0",
+    "\u7535\u5806\u7535\u6d41(A)": "0.0",
+    "DCDC\u8f93\u51fa(V)": "0.0",
+    "\u6e29\u5ea6(\u00b0C)": "31.5",
+    "\u538b\u529b(kPa)": "119",
+    "\u9519\u8bef\u7801": "012",
+    "\u4e8b\u4ef6": "\u4fdd\u62a4\u505c\u673a",
+  },
+];
+
+const settingStats = [
+  { label: "\u5f53\u524d\u6a21\u5f0f", value: "\u672c\u5730\u4e32\u53e3\u8c03\u8bd5", note: "\u4e32\u53e3\u8f6c485" },
+  { label: "\u901a\u4fe1\u534f\u8bae", value: "Modbus RTU", note: "9600 8N1" },
+  { label: "\u8bbe\u5907ID", value: "01", note: "\u5355\u8bbe\u5907" },
+  { label: "\u914d\u7f6e\u7248\u672c", value: "CFG V1.0", note: "Mock" },
+];
+
+const configRows: TableRow[] = [
+  {
+    "\u65f6\u95f4": "10:20:11",
+    "\u64cd\u4f5c": "\u5e94\u7528\u76ee\u6807\u53c2\u6570",
+    "\u53c2\u6570": "\u76ee\u6807\u7535\u538b",
+    "\u539f\u503c": "48.0V",
+    "\u65b0\u503c": "54.0V",
+    "\u7ed3\u679c": "\u6210\u529f",
+  },
+  {
+    "\u65f6\u95f4": "10:20:35",
+    "\u64cd\u4f5c": "\u901a\u4fe1\u8bbe\u7f6e",
+    "\u53c2\u6570": "\u8f6e\u8be2\u5468\u671f",
+    "\u539f\u503c": "2.0s",
+    "\u65b0\u503c": "1.0s",
+    "\u7ed3\u679c": "\u6210\u529f",
+  },
+  {
+    "\u65f6\u95f4": "10:21:04",
+    "\u64cd\u4f5c": "\u4fdd\u62a4\u9608\u503c",
+    "\u53c2\u6570": "\u6e29\u5ea6\u4e0a\u9650",
+    "\u539f\u503c": "80\u00b0C",
+    "\u65b0\u503c": "85\u00b0C",
+    "\u7ed3\u679c": "\u5f85\u786e\u8ba4",
+  },
+];
+
+const activeFaultCode = computed(() => getActiveFaultCode(realtimeSnapshot.value));
+const currentFaultText = computed(() => getFaultText(activeFaultCode.value));
+const currentErrorLabel = computed(() => formatFaultCodeLabel(activeFaultCode.value));
+const lastErrorLabel = computed(() => formatFaultCodeLabel(lastNonZeroFaultCode.value));
+const communicationChannelText = computed(() => `Modbus RTU / \u4e32\u53e3\u8f6c${serialLink.value}`);
+const eventLevelText = computed(
+  () => faultLevelTextMap[realtimeSnapshot.value?.faultLevelCode ?? 0] || "\u6b63\u5e38",
+);
+
+const diagnosticSummary = computed(() => {
+  const snapshot = realtimeSnapshot.value;
+  const stackVoltage = snapshot?.stackVoltage ?? 20.4;
+  const blockReason = activeFaultCode.value !== 0
+    ? currentFaultText.value
+    : stackVoltage < 12
+      ? "\u7b49\u5f85DCDC\u542f\u52a8\u6761\u4ef6"
+      : snapshot?.systemStateText === "SYSTEM_RUNNING"
+        ? "\u65e0\u963b\u585e"
+        : "\u542f\u52a8\u4e2d";
+
+  return [
+    {
+      label: "\u5f53\u524d\u72b6\u6001",
+      value: snapshot?.systemStateText ?? "SYSTEM_STARTING",
+      note: snapshot ? "\u6765\u81ea\u5b9e\u65f6\u5feb\u7167" : "\u542f\u52a8\u6d41\u7a0b\u4e2d",
+    },
+    {
+      label: "\u963b\u585e\u70b9",
+      value: blockReason,
+      note: stackVoltage < 12 ? "\u7535\u5806\u7535\u538b\u672a\u8fbe\u5230\u542f\u52a8\u9608\u503c" : "\u5b9e\u65f6\u72b6\u6001\u5206\u6790",
+    },
+    {
+      label: "\u72b6\u6001\u505c\u7559",
+      value: currentStateDurationText.value,
+      note: "\u5f53\u524d\u72b6\u6001\u6301\u7eed\u65f6\u957f",
+    },
+    {
+      label: "\u6700\u8fd1\u8df3\u8f6c",
+      value: lastTransitionText.value,
+      note: "\u6765\u81ea\u72b6\u6001\u673a\u8f68\u8ff9",
+    },
+  ];
+});
+
+const overviewVerdictText = computed(() => {
+  const snapshot = realtimeSnapshot.value;
+  if (!snapshot) return "可启动";
+  if (activeFaultCode.value !== 0) {
+    return snapshot.faultLevelCode >= 2 ? "保护中" : "告警中";
+  }
+  if (snapshot.systemStateText === "SYSTEM_RUNNING") return "运行中";
+  if (
+    snapshot.stackVoltage >= pileLowVoltage.value &&
+    snapshot.hydrogenPressure >= pressureLow.value
+  ) {
+    return "可启动";
+  }
+  if (snapshot.systemStateText === "SYSTEM_STANDBY") return "待机中";
+  return "启动中";
+});
+
+const overviewVerdictNote = computed(() => {
+  const snapshot = realtimeSnapshot.value;
+  if (!snapshot) return "系统状态：待机";
+  return `系统状态：${snapshot.systemStateText}`;
+});
+
+const overviewStatusTags = computed(() => {
+  const snapshot = realtimeSnapshot.value;
+  if (!snapshot) return ["SYSTEM_STANDBY", "串口转485"];
+
+  const tags = [snapshot.systemStateText, `串口转${serialLink.value}`];
+  if (activeFaultCode.value !== 0) {
+    tags.splice(1, 0, currentFaultText.value);
+  } else {
+    tags.splice(1, 0, snapshot.faultLevelText);
+  }
+  return tags;
+});
+
+const getSparkValues = (series: number[], fallback: number[]) =>
+  series.length ? [...series.slice(-10)] : fallback;
+
+const overviewKeyMetrics = computed(() => {
+  const snapshot = realtimeSnapshot.value;
+  const voltagePrimarySpark = voltageChart.series[0]?.data ?? [];
+  const voltageSecondarySpark = voltageChart.series[1]?.data ?? [];
+  const currentSecondarySpark = currentChart.series[1]?.data ?? [];
+  const temperatureSpark = temperatureChart.series[0]?.data ?? [];
+  const pressureSpark = snapshot
+    ? [0, -3, 2, -1, 4, -2, 3, -1, 2, 0].map((delta) =>
+        Math.max(0, snapshot.hydrogenPressure + delta),
+      )
+    : hydrogenPressureMetric.spark;
+  const fanSpark = snapshot
+    ? [0, 3, -2, 5, -3, 4, -1, 5, -4, 3].map((delta) =>
+        Math.max(0, snapshot.fanDuty + delta),
+      )
+    : fanDutyMetric.spark;
+
+  return [
+    {
+      ...stackVoltageMetric,
+      value: snapshot ? snapshot.stackVoltage.toFixed(1) : stackVoltageMetric.value,
+      spark: getSparkValues(voltageSecondarySpark, stackVoltageMetric.spark),
+    },
+    {
+      ...stackCurrentMetric,
+      value: snapshot ? snapshot.stackCurrent.toFixed(1) : stackCurrentMetric.value,
+      spark: getSparkValues(currentSecondarySpark, stackCurrentMetric.spark),
+    },
+    {
+      ...dcdcVoltageMetric,
+      value: snapshot ? snapshot.systemVoltage.toFixed(1) : dcdcVoltageMetric.value,
+      spark: getSparkValues(voltagePrimarySpark, dcdcVoltageMetric.spark),
+    },
+    {
+      ...stackTemperatureMetric,
+      value: snapshot
+        ? snapshot.stackTemperature.toFixed(1)
+        : stackTemperatureMetric.value,
+      spark: getSparkValues(temperatureSpark, stackTemperatureMetric.spark),
+    },
+    {
+      ...hydrogenPressureMetric,
+      value: snapshot
+        ? snapshot.hydrogenPressure.toFixed(1)
+        : hydrogenPressureMetric.value,
+      spark: pressureSpark,
+    },
+    {
+      ...fanDutyMetric,
+      value: snapshot ? String(snapshot.fanDuty) : String(fanDuty.value),
+      spark: fanSpark,
+    },
+  ];
+});
+
+const overviewStartupSteps = computed(() =>
+  realtimeSnapshot.value ? diagnosticStartupSteps.value : startupSteps,
+);
+
+const overviewDiagnosticRows = computed(() => [
+  ["错误码", currentErrorLabel.value],
+  [
+    "保护来源",
+    activeFaultCode.value !== 0
+      ? getProtectionSourceText(currentFaultText.value)
+      : lastProtectionSource.value,
+  ],
+  ["触发次数", String(protectionTriggerCount.value)],
+  ["DCDC故障码", "--"],
+]);
+
+const overviewAlerts = computed(() => {
+  const snapshot = realtimeSnapshot.value;
+  const rows: Array<{
+    level: string;
+    levelText: string;
+    text: string;
+    time: string;
+  }> = [];
+
+  if (snapshot && activeFaultCode.value !== 0) {
+    rows.push({
+      level: "fault",
+      levelText: "故障",
+      text: currentFaultText.value,
+      time: formatTimeLabel(snapshot.receivedAt),
+    });
+  }
+
+  if (snapshot && snapshot.hydrogenPressure < pressureLow.value) {
+    rows.push({
+      level: "warning",
+      levelText: "警告",
+      text: `供氢压力偏低（${snapshot.hydrogenPressure.toFixed(0)} kPa）`,
+      time: formatTimeLabel(snapshot.receivedAt),
+    });
+  }
+
+  if (snapshot) {
+    rows.push({
+      level: "info",
+      levelText: "提示",
+      text: `风扇占空比 ${snapshot.fanDuty}%`,
+      time: formatTimeLabel(snapshot.receivedAt),
+    });
+  }
+
+  return rows.length ? rows.slice(0, 3) : alerts;
+});
+
+const startMatrix = computed<Array<{
   name: string;
   current: string;
   target: string;
   result: ResultState;
   resultText: string;
   note: string;
-}> = [
-  {
-    name: "电堆电压允许",
-    current: "20.4 V",
-    target: ">12.0 V",
-    result: "pass",
-    resultText: "通过",
-    note: "电压已建立",
-  },
-  {
-    name: "吹扫完成",
-    current: "OK",
-    target: "done",
-    result: "pass",
-    resultText: "通过",
-    note: "startBlow=OK",
-  },
-  {
-    name: "启动计数",
-    current: "13/21",
-    target: ">=21",
-    result: "wait",
-    resultText: "等待",
-    note: "继续观察",
-  },
-  {
-    name: "DCDC无故障",
-    current: "SYS_IDLE",
-    target: "no fault",
-    result: "pass",
-    resultText: "通过",
-    note: "未收到故障",
-  },
-  {
-    name: "过压保护",
-    current: "20.4 V",
-    target: "<58.0 V",
-    result: "pass",
-    resultText: "通过",
-    note: "未触发保护",
-  },
-  {
-    name: "启动命令",
-    current: "未发送",
-    target: "sent",
-    result: "wait",
-    resultText: "等待",
-    note: "DCDC_StartCmd",
-  },
-];
-const logStats = [
-  { label: "当前记录中", value: "运行批次 #20260526-003", note: "启动阶段" },
-  { label: "快照数量", value: "1280", note: "本地缓存" },
-  { label: "事件数量", value: "37", note: "含提示/告警" },
-  { label: "故障冻结帧", value: "2", note: "可回放" },
-];
-const timeline = [
-  { time: "10:21:01", type: "操作", text: "用户点击开机", tone: "ok" },
-  { time: "10:21:02", type: "状态", text: "STANDBY → STARTING", tone: "info" },
-  { time: "10:21:08", type: "动作", text: "进氢阀打开", tone: "ok" },
-  { time: "10:21:12", type: "状态", text: "吹扫完成", tone: "info" },
-  { time: "10:21:36", type: "提示", text: "等待DCDC启动条件", tone: "info" },
-  { time: "10:24:10", type: "故障", text: "012 → 电压过压", tone: "bad" },
-  { time: "10:24:12", type: "保护", text: "系统进入保护停机", tone: "warn" },
-  { time: "10:24:35", type: "操作", text: "用户点击复位", tone: "ok" },
-];
-const snapshotRows: TableRow[] = [
-  {
-    时间: "10:24:08",
-    系统状态: "RUNNING",
-    "电堆电压(V)": "53.9",
-    "电堆电流(A)": "3.1",
-    "DCDC输出(V)": "53.8",
-    "温度(°C)": "31.2",
-    "压力(kPa)": "121",
-    错误码: "--",
-    事件: "--",
-  },
-  {
-    时间: "10:24:10",
-    系统状态: "PROTECT",
-    "电堆电压(V)": "57.8",
-    "电堆电流(A)": "3.2",
-    "DCDC输出(V)": "54.2",
-    "温度(°C)": "31.4",
-    "压力(kPa)": "120",
-    错误码: "012",
-    事件: "电压过压",
-  },
-  {
-    时间: "10:24:12",
-    系统状态: "FAULT",
-    "电堆电压(V)": "0.0",
-    "电堆电流(A)": "0.0",
-    "DCDC输出(V)": "0.0",
-    "温度(°C)": "31.5",
-    "压力(kPa)": "119",
-    错误码: "012",
-    事件: "保护停机",
-  },
-];
-const settingStats = [
-  { label: "当前模式", value: "本地串口调试", note: "串口转485" },
-  { label: "通信协议", value: "Modbus RTU", note: "9600 8N1" },
-  { label: "设备ID", value: "01", note: "单设备" },
-  { label: "配置版本", value: "CFG V1.0", note: "Mock" },
-];
-const configRows: TableRow[] = [
-  {
-    时间: "10:20:11",
-    操作: "应用目标参数",
-    参数: "目标电压",
-    原值: "48.0V",
-    新值: "54.0V",
-    结果: "成功",
-  },
-  {
-    时间: "10:20:35",
-    操作: "通信设置",
-    参数: "轮询周期",
-    原值: "2.0s",
-    新值: "1.0s",
-    结果: "成功",
-  },
-  {
-    时间: "10:21:04",
-    操作: "保护阈值",
-    参数: "温度上限",
-    原值: "80°C",
-    新值: "85°C",
-    结果: "待确认",
-  },
-];
-const currentErrorLabel = computed(() => formatSystemErrorCode(0x00));
-const lastErrorLabel = computed(() => formatSystemErrorCode(0x86));
+}>>(() => {
+  const snapshot = realtimeSnapshot.value;
+  if (!snapshot) {
+    return [
+      {
+        name: "电堆电压允许",
+        current: "--",
+        target: `>=${pileLowVoltage.value.toFixed(1)} V`,
+        result: "wait",
+        resultText: "等待",
+        note: "等待实时快照",
+      },
+      {
+        name: "供氢压力允许",
+        current: "--",
+        target: `>=${pressureLow.value.toFixed(0)} kPa`,
+        result: "wait",
+        resultText: "等待",
+        note: "等待实时快照",
+      },
+      {
+        name: "温传值有效",
+        current: "--",
+        target: "可读且 >0 °C",
+        result: "wait",
+        resultText: "等待",
+        note: "等待实时快照",
+      },
+      {
+        name: "压传值有效",
+        current: "--",
+        target: "可读且 >0 kPa",
+        result: "wait",
+        resultText: "等待",
+        note: "等待实时快照",
+      },
+      {
+        name: "进氢阀状态",
+        current: "--",
+        target: "ON",
+        result: "wait",
+        resultText: "等待",
+        note: "等待实时快照",
+      },
+      {
+        name: "排气阀状态",
+        current: "--",
+        target: "OFF",
+        result: "wait",
+        resultText: "等待",
+        note: "等待实时快照",
+      },
+    ];
+  }
+
+  const stackVoltagePass = snapshot.stackVoltage >= pileLowVoltage.value;
+  const hydrogenPressurePass = snapshot.hydrogenPressure >= pressureLow.value;
+  const temperatureSignalReady = snapshot.stackTemperature > 0;
+  const pressureSignalReady = snapshot.hydrogenPressure > 0;
+  const intakeOpen = snapshot.intakeValveCode === 1;
+  const exhaustClosed = snapshot.exhaustValveCode === 0;
+
+  return [
+    {
+      name: "电堆电压允许",
+      current: `${snapshot.stackVoltage.toFixed(1)} V`,
+      target: `>=${pileLowVoltage.value.toFixed(1)} V`,
+      result: stackVoltagePass ? "pass" : "wait",
+      resultText: stackVoltagePass ? "通过" : "等待",
+      note: "直接依据 stackVoltage",
+    },
+    {
+      name: "供氢压力允许",
+      current: `${snapshot.hydrogenPressure.toFixed(0)} kPa`,
+      target: `>=${pressureLow.value.toFixed(0)} kPa`,
+      result: hydrogenPressurePass ? "pass" : "wait",
+      resultText: hydrogenPressurePass ? "通过" : "等待",
+      note: "直接依据 hydrogenPressure",
+    },
+    {
+      name: "温传值有效",
+      current: `${snapshot.stackTemperature.toFixed(1)} °C`,
+      target: "可读且 >0 °C",
+      result: temperatureSignalReady ? "pass" : "wait",
+      resultText: temperatureSignalReady ? "通过" : "等待",
+      note: "当前以 stackTemperature 可读性代替独立自检位",
+    },
+    {
+      name: "压传值有效",
+      current: `${snapshot.hydrogenPressure.toFixed(0)} kPa`,
+      target: "可读且 >0 kPa",
+      result: pressureSignalReady ? "pass" : "wait",
+      resultText: pressureSignalReady ? "通过" : "等待",
+      note: "当前以 hydrogenPressure 可读性代替独立自检位",
+    },
+    {
+      name: "进氢阀状态",
+      current: snapshot.intakeValveText,
+      target: "ON",
+      result: intakeOpen ? "pass" : "wait",
+      resultText: intakeOpen ? "通过" : "等待",
+      note: "直接依据 intakeValveCode",
+    },
+    {
+      name: "排气阀状态",
+      current: snapshot.exhaustValveText,
+      target: "OFF",
+      result: exhaustClosed ? "pass" : "wait",
+      resultText: exhaustClosed ? "通过" : "等待",
+      note: "直接依据 exhaustValveCode",
+    },
+  ];
+});
+
+const errorMappingRows = computed(() => [
+  ["\u5f53\u524d\u9519\u8bef\u7801", currentErrorLabel.value],
+  ["\u5f53\u524d\u6545\u969c", currentFaultText.value],
+  ["\u6700\u8fd1\u9519\u8bef\u7801", lastErrorLabel.value],
+  ["\u6700\u8fd1\u6545\u969c", getFaultText(lastNonZeroFaultCode.value)],
+  ["DCDC\u6545\u969c\u7801", "--"],
+  ["\u4e8b\u4ef6\u7b49\u7ea7", eventLevelText.value],
+]);
+
+const protectRows = computed(() => {
+  const activeProtectionSource = getProtectionSourceText(currentFaultText.value);
+  return [
+    ["\u4fdd\u62a4\u6765\u6e90", activeFaultCode.value !== 0 ? activeProtectionSource : lastProtectionSource.value],
+    ["\u89e6\u53d1\u6b21\u6570", String(protectionTriggerCount.value)],
+    ["\u6700\u8fd1\u4fdd\u62a4", lastProtectionSource.value],
+    ["\u590d\u4f4d\u72b6\u6001", resetStatusText.value],
+  ];
+});
+
+const commRows = computed(() => [
+  ["\u54cd\u5e94", realtimeSnapshot.value?.responseTimeMs != null ? `${realtimeSnapshot.value.responseTimeMs}ms` : "--"],
+  ["CRC", "0"],
+  ["\u8d85\u65f6", serialConnectionState.value === "error" ? "1" : "0"],
+  ["\u4e22\u5305\u7387", realtimeSnapshot.value ? "0%" : "--"],
+]);
+
+const diagnosticStartupSteps = computed(() => {
+  const snapshot = realtimeSnapshot.value;
+  const stackVoltage = snapshot?.stackVoltage ?? 0;
+  const running = snapshot?.systemStateText === "SYSTEM_RUNNING";
+  const intakeOpen = snapshot?.intakeValveCode === 1;
+  const exhaustClosed = snapshot?.exhaustValveCode === 0;
+
+  return [
+    {
+      name: "\u81ea\u68c0\u5b8c\u6210",
+      time: snapshot ? formatTimeLabel(snapshot.receivedAt) : "--",
+      status: snapshot ? "pass" : "wait",
+      mark: snapshot ? "\u2713" : "\u25cb",
+    },
+    {
+      name: "\u8fdb\u6c22\u9600\u6253\u5f00",
+      time: snapshot?.intakeValveText ?? "--",
+      status: intakeOpen ? "pass" : "wait",
+      mark: intakeOpen ? "\u2713" : "\u25cb",
+    },
+    {
+      name: "\u5439\u626b\u5b8c\u6210",
+      time: snapshot?.exhaustValveText ?? "--",
+      status: exhaustClosed ? "pass" : "wait",
+      mark: exhaustClosed ? "\u2713" : "\u25cb",
+    },
+    {
+      name: "\u7535\u538b\u7a33\u5b9a",
+      time: snapshot ? `${stackVoltage.toFixed(1)}V` : "--",
+      status: stackVoltage >= 12 ? "pass" : "wait",
+      mark: stackVoltage >= 12 ? "\u2713" : "\u25cb",
+    },
+    {
+      name: "DCDC\u542f\u52a8",
+      time: snapshot ? `${snapshot.systemVoltage.toFixed(1)}V` : "--",
+      status: running ? "pass" : "wait",
+      mark: running ? "\u2713" : "\u25cb",
+    },
+    {
+      name: "\u8fd0\u884c\u4e2d",
+      time: running ? "\u8fd0\u884c\u4e2d" : "\u7b49\u5f85\u4e2d",
+      status: running ? "pass" : "wait",
+      mark: running ? "\u2713" : "\u25cb",
+    },
+  ];
+});
+
+const serialStatusText = computed(() => {
+  switch (serialConnectionState.value) {
+    case "connecting":
+      return "连接中";
+    case "connected":
+      return "已连接";
+    case "disconnecting":
+      return "断开中";
+    case "error":
+      return "连接异常";
+    case "unsupported":
+      return "浏览器不支持";
+    default:
+      return "未连接";
+  }
+});
+const serialDebugTitle = computed(() => {
+  const parts = [`Web Serial: ${serialStatusText.value}`];
+  if (serialErrorMessage.value) parts.push(serialErrorMessage.value);
+  if (lastSerialFrameAt.value) parts.push(`最近帧 ${lastSerialFrameAt.value}`);
+  if (lastSerialFrameHex.value) parts.push(lastSerialFrameHex.value);
+  return parts.join(" | ");
+});
 
 const sparkPolyline = (values: number[]) => {
   const max = Math.max(...values);
@@ -947,28 +1584,153 @@ const sparkPolyline = (values: number[]) => {
     .join(" ");
 };
 const showMockNotice = () =>
-  ElMessage.info("当前为 Mock UI，真实命令等待协议层接入");
+  ElMessage.info("当前仍为 Mock UI，此按钮仅做演示提示。");
+const handleSerialConnect = async () => {
+  if (!isBrowserSerialSupported()) {
+    ElMessage.error(
+      "当前浏览器不支持 Web Serial，请使用 Chrome 或 Edge。",
+    );
+    return;
+  }
+
+  try {
+    if (serialConnectionState.value === "connected") {
+      await disconnectBrowserSerial();
+      ElMessage.success("串口已断开。");
+      return;
+    }
+
+    ElMessage.info("请在弹窗中选择 COM3 或 COM4。");
+    await connectBrowserSerial({
+      baudRate: Number(baudRate.value),
+      dataBits: Number(dataBits.value),
+      stopBits: Number(stopBits.value) === 2 ? 2 : 1,
+      pollIntervalMs: Math.max(200, Math.round(Number(pollInterval.value) * 1000)),
+      deviceAddress: Number.parseInt(deviceId.value, 10) || 1,
+    });
+    ElMessage.success("串口已连接，正在轮询实时快照。");
+  } catch (error) {
+    if (error instanceof DOMException && error.name === "NotFoundError") {
+      ElMessage.warning("你取消了串口选择。");
+      return;
+    }
+    const message = error instanceof Error ? error.message : "串口连接失败。";
+    ElMessage.error(message);
+  }
+};
+
+let stopSerialStateSync: (() => void) | null = null;
+let stopSerialFrameSync: (() => void) | null = null;
+let stopRealtimeSnapshotSync: (() => void) | null = null;
+
+onMounted(() => {
+  stopSerialStateSync = subscribeSerialConnection((state, errorMessage) => {
+    serialConnectionState.value = state;
+    serialErrorMessage.value = errorMessage;
+  });
+  stopSerialFrameSync = subscribeSerialFrames((chunk) => {
+    lastSerialFrameHex.value = chunk.hex;
+    lastSerialFrameAt.value = new Date(chunk.receivedAt).toLocaleTimeString("zh-CN", {
+      hour12: false,
+    });
+    console.info("[NTP012 serial rx]", chunk.hex, chunk.text);
+  });
+  stopRealtimeSnapshotSync = subscribeRealtimeSnapshots((snapshot: ModbusRealtimeSnapshot) => {
+    const previousState = realtimeSnapshot.value?.systemStateText ?? null;
+    const previousFaultCode = getActiveFaultCode(realtimeSnapshot.value);
+    const nextFaultCode = getActiveFaultCode(snapshot);
+
+    realtimeSnapshot.value = snapshot;
+
+    if (!stateEnteredAt.value || previousState !== snapshot.systemStateText) {
+      if (previousState) {
+        lastTransitionText.value = `${previousState} → ${snapshot.systemStateText}`;
+      }
+      stateEnteredAt.value = snapshot.receivedAt;
+    }
+
+    if (stateEnteredAt.value) {
+      currentStateDurationText.value = formatDurationText(
+        snapshot.receivedAt - stateEnteredAt.value,
+      );
+    }
+
+    if (!hasRealtimeChartData.value) {
+      resetChartSeries(voltageChart);
+      resetChartSeries(currentChart);
+      resetChartSeries(temperatureChart);
+      hasRealtimeChartData.value = true;
+    }
+
+    const timeLabel = formatTimeLabel(snapshot.receivedAt);
+    pushChartPoint(voltageChart, timeLabel, [
+      snapshot.systemVoltage,
+      snapshot.stackVoltage,
+    ]);
+    pushChartPoint(currentChart, timeLabel, [
+      snapshot.systemCurrent,
+      snapshot.stackCurrent,
+    ]);
+    pushChartPoint(temperatureChart, timeLabel, [snapshot.stackTemperature]);
+    updateChartAxisRange(voltageChart, {
+      minSpan: 8,
+      minPadding: 1.5,
+      paddingRatio: 0.12,
+      preferZeroFloor: true,
+    });
+    updateChartAxisRange(currentChart, {
+      minSpan: 4,
+      minPadding: 0.5,
+      paddingRatio: 0.15,
+      preferZeroFloor: true,
+    });
+
+    if (nextFaultCode !== 0) {
+      lastNonZeroFaultCode.value = nextFaultCode;
+      lastProtectionSource.value = getProtectionSourceText(getFaultText(nextFaultCode));
+      resetStatusText.value = "未复位";
+      if (previousFaultCode === 0) {
+        protectionTriggerCount.value += 1;
+      }
+    } else if (lastProtectionSource.value !== "无") {
+      resetStatusText.value = "已复位";
+    }
+
+    console.info("[NTP012 parsed snapshot]", snapshot);
+  });
+});
+
+onBeforeUnmount(() => {
+  stopSerialStateSync?.();
+  stopSerialStateSync = null;
+  stopSerialFrameSync?.();
+  stopSerialFrameSync = null;
+  stopRealtimeSnapshotSync?.();
+  stopRealtimeSnapshotSync = null;
+});
+
 const panel = (title: string, children: any) =>
   h("article", { class: "panel-card" }, [
     h("div", { class: "panel-head" }, h("h2", title)),
     children,
   ]);
 
+const renderHeadIcon = (icon: any, tone: string) =>
+  h("span", { class: ["head-icon", tone] }, [
+    h(ElIcon, { size: 18 }, { default: () => h(icon) }),
+  ]);
+
 const DevDiagnosticCard = defineComponent({
   setup() {
-    const rows = [
-      ["错误码", "--"],
-      ["保护来源", "无"],
-      ["触发次数", "0"],
-      ["DCDC故障码", "--"],
-    ];
     return () =>
       panel(
         "开发诊断信息",
         h(
           "div",
           { class: "diagnostic-mini-grid" },
-          rows.map((row) => h("div", [h("span", row[0]), h("strong", row[1])])),
+          overviewDiagnosticRows.value.map((row) =>
+            h("div", [h("span", row[0]), h("strong", row[1])]),
+          ),
         ),
       );
   },
@@ -981,7 +1743,7 @@ const AlertListCard = defineComponent({
         h(
           "div",
           { class: "alert-list" },
-          alerts.map((item) =>
+          overviewAlerts.value.map((item) =>
             h("div", { class: "alert-row " + item.level }, [
               h("b", item.levelText),
               h("span", item.text),
@@ -1009,7 +1771,7 @@ const StartMatrixCard = defineComponent({
           ),
           h(
             "tbody",
-            startMatrix.map((row) =>
+            startMatrix.value.map((row) =>
               h("tr", [
                 h("td", row.name),
                 h("td", row.current),
@@ -1031,21 +1793,13 @@ const StartMatrixCard = defineComponent({
 });
 const ErrorMappingCard = defineComponent({
   setup() {
-    const rows = [
-      ["当前错误码", currentErrorLabel.value],
-      ["当前故障", "电压过压"],
-      ["最近错误码", lastErrorLabel.value],
-      ["最近故障", "氢气供压不足"],
-      ["DCDC故障码", "--"],
-      ["事件等级", "故障"],
-    ];
     return () =>
       panel(
         "错误码映射",
         h(
           "div",
           { class: "mapping-list" },
-          rows.map((row, index) =>
+          errorMappingRows.value.map((row, index) =>
             h(
               "span",
               { class: index === 1 || index === 3 ? "with-divider" : "" },
@@ -1061,40 +1815,30 @@ const ErrorMappingCard = defineComponent({
 });
 const ProtectCard = defineComponent({
   setup() {
-    const rows = [
-      ["保护来源", "电压保护"],
-      ["触发次数", "1"],
-      ["最近保护", "过压保护"],
-      ["复位状态", "未复位"],
-    ];
     return () =>
       panel(
         "保护/故障",
         h(
           "div",
           { class: "protect-grid" },
-          rows.map((row) => h("span", [h("b", row[0]), h("strong", row[1])])),
+          protectRows.value.map((row) =>
+            h("span", [h("b", row[0]), h("strong", row[1])]),
+          ),
         ),
       );
   },
 });
 const CommStatusCard = defineComponent({
   setup() {
-    const rows = [
-      ["响应", "42ms"],
-      ["CRC", "0"],
-      ["超时", "0"],
-      ["丢包率", "0%"],
-    ];
     return () =>
       panel(
         "通信状态",
         h("div", [
-          h("p", { class: "muted-line" }, "Modbus RTU / 串口转485"),
+          h("p", { class: "muted-line" }, communicationChannelText.value),
           h(
             "div",
             { class: "quality-grid" },
-            rows.map((row) => h("span", [row[0], h("strong", row[1])])),
+            commRows.value.map((row) => h("span", [row[0], h("strong", row[1])])),
           ),
         ]),
       );
@@ -1108,7 +1852,7 @@ const StartupTraceCard = defineComponent({
         h(
           "div",
           { class: "trace-mini arrow-trace" },
-          startupSteps.map((step) =>
+          diagnosticStartupSteps.value.map((step) =>
             h("div", { class: "step " + step.status }, [
               h("span", step.mark),
               h("strong", step.name),
@@ -1123,13 +1867,20 @@ const EventTimelineCard = defineComponent({
   setup() {
     const activeIndex = ref(5);
     return () =>
-      panel("事件时间线", [
-        h("label", { class: "timeline-search" }, [
-          h("span", "搜索"),
-          h("input", {
-            placeholder: "搜索事件 / 错误码",
-            onInput: showMockNotice,
-          }),
+      h("article", { class: "panel-card timeline-card" }, [
+        h("div", { class: "panel-head timeline-head" }, [
+          h("h2", "事件时间线"),
+          h("label", { class: "timeline-search" }, [
+            h(
+              ElIcon,
+              { size: 14 },
+              { default: () => h(Search) },
+            ),
+            h("input", {
+              placeholder: "搜索事件 / 错误码",
+              onInput: showMockNotice,
+            }),
+          ]),
         ]),
         h(
           "div",
@@ -1160,7 +1911,10 @@ const EventTimelineCard = defineComponent({
           h(
             "button",
             { type: "button", onClick: showMockNotice },
-            "跳至最新 ↓",
+            [
+              h(ElIcon, { size: 13 }, { default: () => h(Position) }),
+              h("span", "跳至最新"),
+            ],
           ),
         ]),
       ]);
@@ -1175,11 +1929,16 @@ const FreezeCard = defineComponent({
       ["保护来源", "电压保护"],
     ];
     return () =>
-      panel(
-        "故障冻结帧",
+      h("article", { class: "panel-card freeze-panel" }, [
+        h("div", { class: "panel-head freeze-panel-head" }, [
+          h("div", { class: "head-with-icon" }, [
+            renderHeadIcon(WarningFilled, "red"),
+            h("h2", "故障冻结帧"),
+          ]),
+        ]),
         h("div", { class: "freeze-card" }, [
           h("div", { class: "freeze-head" }, [
-            h("i", { class: "freeze-icon" }),
+            renderHeadIcon(WarningFilled, "red"),
             h("div", [h("strong", "012"), h("b", "电压过压")]),
             h("div", { class: "freeze-meta" }, [
               h("span", "时间"),
@@ -1198,27 +1957,32 @@ const FreezeCard = defineComponent({
             "查看冻结片段",
           ),
         ]),
-      );
+      ]);
   },
 });
 const RecordPolicyCard = defineComponent({
   setup() {
     return () =>
-      panel(
-        "记录策略",
+      h("article", { class: "panel-card record-policy-card" }, [
+        h("div", { class: "panel-head record-policy-head" }, [
+          h("div", { class: "head-with-icon" }, [
+            renderHeadIcon(CollectionTag, "blue"),
+            h("h2", "记录策略"),
+          ]),
+        ]),
         h(
           "div",
           { class: "setting-list" },
           [
-            ["启动阶段", "1s"],
-            ["稳态运行", "5s"],
-            ["故障阶段", "0.5s"],
+            ["启动阶段", `${logStart.value}s`],
+            ["稳态运行", `${logStable.value}s`],
+            ["故障阶段", freezeWindow.value === "10-30" ? "0.5s" : freezeWindow.value],
             ["最大保存", "24h"],
             ["本地缓存", "正常"],
             ["上传策略", "关键事件"],
           ].map((row) => h("span", [row[0], h("strong", row[1])])),
         ),
-      );
+      ]);
   },
 });
 const DataTable = defineComponent({
@@ -1755,11 +2519,13 @@ p {
 }
 .step strong {
   color: #43506a;
-  font-size: 13px;
+  font-size: 12px;
+  white-space: nowrap;
 }
 .step small {
   color: #7d88a0;
-  font-size: 12px;
+  font-size: 11px;
+  white-space: nowrap;
 }
 .diagnostic-mini-grid,
 .quality-grid,
@@ -1913,7 +2679,7 @@ p {
 }
 .trace-mini {
   display: grid;
-  grid-template-columns: repeat(6, minmax(52px, 1fr));
+  grid-template-columns: repeat(6, minmax(64px, 1fr));
   overflow: auto;
 }
 .trace-mini .step {
@@ -2849,7 +3615,7 @@ p {
 }
 .stepper .step:not(:last-child)::after,
 .arrow-trace .step:not(:last-child)::after {
-  content: "→";
+  content: "\2192";
   position: absolute;
   top: 17px;
   right: -10px;
@@ -3052,7 +3818,7 @@ p {
   align-items: start;
 }
 .diagnostic-center {
-  grid-template-columns: minmax(0, 1fr) 630px;
+  grid-template-columns: minmax(0, 1fr) 560px;
   gap: 12px;
   align-items: start;
 }
@@ -3153,13 +3919,13 @@ p {
 }
 .diagnostic-topline {
   position: relative;
-  padding-right: 462px;
+  padding-right: 552px;
 }
 .diagnostic-topline > .panel-card {
   position: absolute;
   top: 0;
   right: 0;
-  width: 450px;
+  width: 540px;
   min-width: 0;
   height: 260px;
   padding: 14px 16px;
@@ -3224,23 +3990,31 @@ p {
   transform: translateY(-50%);
   border: 0;
   border-radius: 0;
-  background: var(--summary-icon) center / contain no-repeat;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: none;
+  color: var(--summary-icon-color, #1f6dff);
+  font-size: 22px;
+  font-weight: 700;
+  line-height: 1;
 }
-.diagnostic-page .diagnostic-stats .summary-card:nth-child(1) {
-  --summary-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%231f6dff' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='6' y='5' width='12' height='16' rx='2'/%3E%3Cpath d='M9 5a3 3 0 0 1 6 0'/%3E%3Cpath d='M9 12h6M9 16h4'/%3E%3C/svg%3E");
+.diagnostic-page .diagnostic-stats .summary-card:nth-child(1)::after {
+  content: "\25A3";
 }
 .diagnostic-page .diagnostic-stats .summary-card:nth-child(2)::before {
   background: #fff6eb;
   box-shadow: inset 0 0 0 1px #ffe0b8;
 }
-.diagnostic-page .diagnostic-stats .summary-card:nth-child(2) {
-  --summary-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23f59e0b' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 3h12M6 21h12M8 3c0 5 8 5 8 9s-8 4-8 9M16 3c0 5-8 5-8 9s8 4 8 9'/%3E%3C/svg%3E");
+.diagnostic-page .diagnostic-stats .summary-card:nth-child(2)::after {
+  content: "\231B";
+  color: #f59e0b;
 }
-.diagnostic-page .diagnostic-stats .summary-card:nth-child(3) {
-  --summary-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%231f6dff' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='8'/%3E%3Cpath d='M12 7v5l3 2'/%3E%3C/svg%3E");
+.diagnostic-page .diagnostic-stats .summary-card:nth-child(3)::after {
+  content: "\25F7";
 }
-.diagnostic-page .diagnostic-stats .summary-card:nth-child(4) {
-  --summary-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%231f6dff' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='8'/%3E%3Cpath d='M9 12h6M13 8l4 4-4 4'/%3E%3C/svg%3E");
+.diagnostic-page .diagnostic-stats .summary-card:nth-child(4)::after {
+  content: "\279C";
 }
 .diagnostic-page .diagnostic-stats .summary-card span,
 .diagnostic-page .diagnostic-stats .summary-card strong,
@@ -3252,7 +4026,7 @@ p {
   font-size: 18px;
 }
 .diagnostic-layout {
-  grid-template-columns: minmax(0, 1fr) 450px;
+  grid-template-columns: minmax(0, 1fr) 540px;
 }
 .diagnostic-center {
   gap: 10px;
@@ -3293,6 +4067,236 @@ p {
 .diagnostic-page .start-matrix-slot .result-pill {
   font-size: 13px;
 }
+.serial-connect-button {
+  position: relative;
+}
+.serial-connect-button small {
+  display: none;
+}
+.serial-connect-button::after {
+  content: attr(data-status);
+  display: block;
+  margin-top: 2px;
+  color: #7f8aa3;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.2;
+}
+.serial-connect-button.connected::after {
+  color: #13945e;
+}
+.tab-strip button span {
+  margin-left: 8px;
+  color: #8d99ae;
+  font-weight: 700;
+}
+.logs-page .page-head {
+  align-items: flex-start;
+}
+.logs-page .tool-row {
+  flex-wrap: nowrap;
+  gap: 10px;
+}
+.logs-main-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 344px;
+  gap: 14px;
+  align-items: start;
+}
+.logs-primary {
+  display: grid;
+  gap: 14px;
+  align-items: start;
+}
+.logs-page .log-tool {
+  height: 40px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 14px;
+  border: 1px solid #dfe7f3;
+  border-radius: 11px;
+  background: #fff;
+  color: #41506e;
+  font-weight: 800;
+  box-shadow: 0 8px 18px rgba(55, 82, 128, 0.04);
+}
+.logs-page .log-tool .el-icon {
+  color: #60728f;
+  font-size: 15px;
+}
+.logs-page .log-tool i {
+  color: #78859c;
+  font-style: normal;
+  font-weight: 900;
+}
+.logs-page .log-stats {
+  grid-template-columns: repeat(4, minmax(0, 1fr)) 330px;
+  align-items: stretch;
+}
+.logs-page .summary-card {
+  min-height: 92px;
+  grid-template-columns: 46px minmax(0, 1fr);
+  column-gap: 14px;
+  padding: 14px 16px;
+}
+.logs-page .summary-card::before {
+  content: none;
+}
+.logs-page .summary-card .stat-icon {
+  grid-row: 1 / 4;
+  width: 42px;
+  height: 42px;
+  display: grid;
+  place-items: center;
+  border-radius: 14px;
+  border: 1px solid #dce7f8;
+  background: #eef5ff;
+  color: #2f73ff;
+}
+.logs-page .summary-card .stat-icon .el-icon {
+  font-size: 20px;
+}
+.logs-page .summary-card .stat-icon.green {
+  border-color: #cfeeda;
+  background: #edf9f1;
+  color: #19a873;
+}
+.logs-page .summary-card .stat-icon.orange {
+  border-color: #ffe0b9;
+  background: #fff6eb;
+  color: #f59e0b;
+}
+.logs-page .summary-card .stat-icon.red {
+  border-color: #ffd3cd;
+  background: #fff0ee;
+  color: #ef3d32;
+}
+.logs-page .summary-card span,
+.logs-page .summary-card strong,
+.logs-page .summary-card p {
+  grid-column: 2;
+}
+.logs-page .summary-card strong {
+  margin: 4px 0 2px;
+  font-size: 16px;
+}
+.logs-page .summary-card p {
+  margin: 0;
+}
+.logs-page .log-filter-card {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 14px 16px;
+}
+.logs-page .log-tabs {
+  width: 100%;
+  gap: 8px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+.logs-page .log-tabs button {
+  flex: 1;
+  height: 40px;
+  padding: 0 6px;
+  border-radius: 11px;
+}
+.logs-page .log-tabs .active {
+  box-shadow: inset 0 0 0 1px #cfe0ff;
+}
+.logs-primary > .history-trend-card {
+  min-height: 408px;
+}
+.logs-primary > .history-trend-card .history-trend-chart {
+  height: 318px;
+}
+.logs-page .log-layout {
+  grid-template-columns: minmax(0, 1fr) 352px;
+  gap: 14px;
+  align-items: start;
+}
+.logs-page .log-bottom {
+  grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr);
+  gap: 14px;
+  align-items: start;
+}
+.logs-main-grid > .timeline-card {
+  min-height: 650px;
+  display: grid;
+  align-content: start;
+}
+.logs-main-grid > .timeline-card .event-timeline {
+  min-height: 470px;
+  align-content: start;
+}
+.logs-main-grid > .timeline-card .timeline-footer {
+  margin-top: 12px;
+}
+.timeline-card .panel-head,
+.freeze-panel .panel-head,
+.record-policy-card .panel-head {
+  margin-bottom: 14px;
+}
+.timeline-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.timeline-head .timeline-search {
+  min-width: 172px;
+  margin: 0;
+}
+.head-with-icon {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+.head-icon {
+  width: 30px;
+  height: 30px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  border: 1px solid #dce7f8;
+  background: #eef5ff;
+  color: #2f73ff;
+}
+.head-icon.red {
+  border-color: #ffd3cd;
+  background: #fff0ee;
+  color: #ef3d32;
+}
+.head-icon .el-icon {
+  font-size: 16px;
+}
+.timeline-card .timeline-search {
+  height: 36px;
+  padding: 0 12px;
+}
+.timeline-card .timeline-search span {
+  display: none;
+}
+.timeline-card .timeline-footer button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.timeline-card .event-item span {
+  line-height: 1.35;
+}
+.freeze-panel .freeze-card {
+  gap: 14px;
+}
+.freeze-panel .freeze-head > .head-icon {
+  width: 28px;
+  height: 28px;
+}
+.record-policy-card .setting-list {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
 @media (max-width: 1500px) {
   .top-actions .status-pill:nth-child(3),
   .search-box {
@@ -3301,6 +4305,9 @@ p {
   .overview-page,
   .diagnostic-layout,
   .log-layout {
+    grid-template-columns: 1fr;
+  }
+  .logs-main-grid {
     grid-template-columns: 1fr;
   }
   .settings-layout {
@@ -3323,3 +4330,4 @@ p {
   }
 }
 </style>
+
