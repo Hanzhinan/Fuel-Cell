@@ -11,10 +11,15 @@
         </div>
       </div>
       <div class="trend-actions" aria-label="chart time range">
-        <span class="is-active">实时</span>
-        <span>1分钟</span>
-        <span>5分钟</span>
-        <span>10分钟</span>
+        <button
+          v-for="item in rangeOptions"
+          :key="item.key"
+          type="button"
+          :class="{ 'is-active': activeRange === item.key }"
+          @click="activeRange = item.key"
+        >
+          {{ item.label }}
+        </button>
       </div>
     </div>
     <div ref="chartEl" class="trend-chart"></div>
@@ -22,7 +27,7 @@
 </template>
 
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import * as echarts from "echarts";
 
 interface TrendSeries {
@@ -50,11 +55,59 @@ const props = defineProps<{
 }>();
 
 const chartEl = ref<HTMLDivElement | null>(null);
+const activeRange = ref<"live" | "1m" | "5m" | "10m">("live");
 let chart: echarts.ECharts | null = null;
+const rangeOptions = [
+  { key: "live", label: "实时", maxPoints: null },
+  { key: "1m", label: "1分钟", maxPoints: 60 },
+  { key: "5m", label: "5分钟", maxPoints: 300 },
+  { key: "10m", label: "10分钟", maxPoints: 600 },
+] as const;
+
+const formatAxisTimeLabel = (value: number): string => {
+  const date = new Date(value);
+  const pad = (item: number) => item.toString().padStart(2, "0");
+  return `${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
+};
+
+const buildFallbackCategories = (): string[] => {
+  const now = Date.now();
+  const stepMs = 12_000;
+  return Array.from({ length: 6 }, (_, index) =>
+    formatAxisTimeLabel(now - stepMs * (5 - index)),
+  );
+};
+
+const currentRangeMaxPoints = computed(() => {
+  const current = rangeOptions.find((item) => item.key === activeRange.value);
+  return current?.maxPoints ?? null;
+});
+
+const displayedCategories = computed(() => {
+  const baseCategories = props.categories.length
+    ? props.categories
+    : buildFallbackCategories();
+  const maxPoints = currentRangeMaxPoints.value;
+  return maxPoints == null ? baseCategories : baseCategories.slice(-maxPoints);
+});
+
+const displayedSeries = computed(() => {
+  const maxPoints = currentRangeMaxPoints.value;
+  return props.series.map((item) => ({
+    ...item,
+    data: maxPoints == null ? item.data : item.data.slice(-maxPoints),
+  }));
+});
 
 const renderChart = () => {
   if (!chartEl.value) return;
   if (!chart) chart = echarts.init(chartEl.value);
+  const axisCategories = displayedCategories.value;
+  const visibleLabelCount = 6;
+  const xAxisInterval =
+    axisCategories.length > visibleLabelCount
+      ? Math.ceil(axisCategories.length / visibleLabelCount) - 1
+      : 0;
 
   const thresholdData = props.thresholds?.map((line) => ({
     yAxis: line.value,
@@ -64,7 +117,7 @@ const renderChart = () => {
   }));
 
   chart.setOption({
-    color: props.series.map((item) => item.color),
+    color: displayedSeries.value.map((item) => item.color),
     tooltip: {
       trigger: "axis",
       backgroundColor: "rgba(255,255,255,0.96)",
@@ -79,14 +132,27 @@ const renderChart = () => {
       itemHeight: 3,
       textStyle: { color: "#5a6680", fontSize: 12 },
     },
-    grid: { left: 42, right: 18, top: 42, bottom: 30 },
+    grid: {
+      left: 34,
+      right: 14,
+      top: 42,
+      bottom: 30,
+    },
     xAxis: {
       type: "category",
       boundaryGap: false,
-      data: props.categories,
+      data: axisCategories,
       axisLine: { lineStyle: { color: "#d8e0ee" } },
       axisTick: { show: false },
-      axisLabel: { color: "#78849c", fontSize: 11 },
+      axisLabel: {
+        color: "#78849c",
+        fontSize: 11,
+        interval: xAxisInterval,
+        hideOverlap: false,
+        showMinLabel: true,
+        showMaxLabel: true,
+        margin: 8,
+      },
     },
     yAxis: {
       type: "value",
@@ -94,11 +160,12 @@ const renderChart = () => {
       min: props.yMin,
       max: props.yMax,
       interval: props.yInterval,
-      nameTextStyle: { color: "#78849c", padding: [0, 28, 0, 0] },
+      nameGap: 10,
+      nameTextStyle: { color: "#78849c", padding: [0, 0, 4, 0] },
       splitLine: { lineStyle: { color: "#edf2fa" } },
-      axisLabel: { color: "#78849c", fontSize: 11 },
+      axisLabel: { color: "#78849c", fontSize: 11, margin: 8 },
     },
-    series: props.series.map((item, index) => ({
+    series: displayedSeries.value.map((item, index) => ({
       name: item.name,
       type: "line",
       smooth: true,
@@ -119,7 +186,15 @@ onMounted(() => {
 });
 
 watch(
-  () => [props.categories, props.series, props.thresholds, props.yMin, props.yMax, props.yInterval],
+  () => [
+    props.categories,
+    props.series,
+    props.thresholds,
+    props.yMin,
+    props.yMax,
+    props.yInterval,
+    activeRange.value,
+  ],
   renderChart,
   { deep: true },
 );
@@ -198,9 +273,14 @@ onBeforeUnmount(() => {
   white-space: nowrap;
 }
 
-.trend-actions span {
+.trend-actions button {
   padding: 4px 8px;
   border-radius: 7px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
 }
 
 .trend-actions .is-active {
@@ -211,11 +291,11 @@ onBeforeUnmount(() => {
 
 .trend-chart {
   width: 100%;
-  height: 220px;
+  height: 228px;
 }
 
 @media (max-width: 1100px) {
-  .trend-actions span:not(.is-active) {
+  .trend-actions button:not(.is-active) {
     display: none;
   }
 }

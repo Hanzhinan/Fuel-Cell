@@ -34,6 +34,7 @@ export interface TrendChartData {
   series: TrendSeries[];
   yMin?: number;
   yMax?: number;
+  yInterval?: number;
   thresholds?: ThresholdLine[];
 }
 
@@ -72,6 +73,7 @@ export interface MetricCard {
   value: string;
   unit: string;
   symbol: string;
+  icon: string;
   color: string;
   spark: number[];
 }

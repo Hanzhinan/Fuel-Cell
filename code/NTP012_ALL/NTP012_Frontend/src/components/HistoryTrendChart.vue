@@ -4,36 +4,25 @@
       <h2>历史趋势回放</h2>
       <span>故障冻结前后关键量</span>
     </div>
+    <div v-if="!hasHistoryData" class="history-empty">暂无历史回放数据</div>
     <div ref="chartEl" class="history-trend-chart"></div>
   </section>
 </template>
 
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import * as echarts from "echarts";
 
-const categories = ["10:20", "10:20:20", "10:20:40", "10:21", "10:21:20", "10:21:40", "10:22", "10:22:20", "10:22:40", "10:23", "10:23:20", "10:23:40", "10:24", "10:24:20", "10:24:40", "10:25", "10:25:20", "10:25:40", "10:26"];
+const categories: string[] = [];
 const colors = ["#1f6dff", "#7c3aed", "#06b6d4", "#14b8a6", "#16a34a", "#f59e0b"];
 
 const chartEl = ref<HTMLDivElement | null>(null);
 let chart: echarts.ECharts | null = null;
 
-const markerLine = [
-  { xAxis: "10:21", name: "开机", label: { formatter: "开机", color: "#13945e", backgroundColor: "#eafaf1" } },
-  { xAxis: "10:21:20", name: "吹扫完成", label: { formatter: "吹扫完成", color: "#13945e", backgroundColor: "#eafaf1" } },
-  { xAxis: "10:23", name: "DCDC启动", label: { formatter: "DCDC启动", color: "#7c3aed", backgroundColor: "#f1edff" } },
-  { xAxis: "10:24", name: "故障012", label: { formatter: "故障012", color: "#ef3d32", backgroundColor: "#ffe8e5" } },
-  { xAxis: "10:25:20", name: "复位", label: { formatter: "复位", color: "#1f6dff", backgroundColor: "#eef5ff" } },
-];
+const markerLine: Array<Record<string, unknown>> = [];
 
-const series = [
-  { name: "电堆电压", unit: "V", grid: 0, data: [2, 5, 8, 42, 56, 44, 43, 49, 55, 57, 58, 60, 57.8, 33, 28, 30, 26, 18, 6] },
-  { name: "DCDC输出电压", unit: "V", grid: 0, data: [0, 0, 1, 5, 8, 7, 8, 10, 14, 24, 42, 41, 54.2, 18, 8, 6, 5, 3, 0] },
-  { name: "电堆电流", unit: "A", grid: 1, data: [0, 1, 4, 14, 7, 10, 4, 3, 2, 3, 5, 8, 3.2, 1, 1, 4, 1, 0, 0] },
-  { name: "DCDC输出电流", unit: "A", grid: 1, data: [0, 0, 0, 1, 2, 2, 1, 1, 1, 2, 3, 4, 3.1, 1, 0, 0, 0, 0, 0] },
-  { name: "电堆温度", unit: "°C", grid: 2, data: [28, 29, 30, 31, 32, 32, 32, 33, 34, 35, 36, 37, 31.4, 36, 35, 34, 33, 32, 31] },
-  { name: "供氢压力", unit: "kPa", grid: 3, data: [118, 122, 130, 150, 152, 152, 150, 148, 150, 160, 178, 180, 120.5, 150, 130, 122, 118, 114, 110] },
-];
+const series: Array<{ name: string; unit: string; grid: number; data: number[] }> = [];
+const hasHistoryData = computed(() => series.some((item) => item.data.length > 0));
 
 const renderChart = () => {
   if (!chartEl.value) return;
@@ -160,5 +149,12 @@ onBeforeUnmount(() => {
 .history-trend-chart {
   width: 100%;
   height: 276px;
+}
+
+.history-empty {
+  color: #8a95ab;
+  font-size: 13px;
+  font-weight: 700;
+  padding: 12px 4px 0;
 }
 </style>
