@@ -9,8 +9,8 @@ void Pile_Protect(void)
 {
     static uint8_t PileVoltTH = 0, PileCurrTH = 0, PileTempTH = 0, InH2PressureTH = 0, H2PressureTH = 0,
                    H2ContentTH = 0;
-    // ��ѵ�ѹ��ֵ
-    if (DCDC_Voltage_IN >= PileVoltTHMax[1]) // ����
+
+    if (DCDC_Voltage_IN >= PileVoltTHMax[1])
     {
         PileVoltTH &= 0x0F;
         PileVoltTH++;
@@ -19,7 +19,7 @@ void Pile_Protect(void)
             PileVoltTH |= 0x80;
         }
     }
-    else if (DCDC_Voltage_IN >= PileVoltTHMax[0]) // ����
+    else if (DCDC_Voltage_IN >= PileVoltTHMax[0])
     {
         PileVoltTH &= 0x0F;
         PileVoltTH++;
@@ -86,7 +86,6 @@ void Pile_Protect(void)
         DiagnosticRecordEvent(kDiagnosticProtectPileUnderVoltage, kDiagnosticSeverityWarning, System_ParaStructure.BugNumber);
     }
 
-    // ��ѵ�����ֵ
     if (DCDC_Current_IN >= PileCurrTHMax[1])
     {
         PileCurrTH &= 0x0F;
@@ -126,7 +125,6 @@ void Pile_Protect(void)
         DiagnosticRecordEvent(kDiagnosticProtectPileOverCurrent, kDiagnosticSeverityWarning, System_ParaStructure.BugNumber);
     }
 
-    // ����¶���ֵ
     if (Pile_Temperature >= PileTempTHMax[1])
     {
         PileTempTH &= 0x0F;
@@ -186,7 +184,6 @@ void Pile_Protect(void)
         return;
     }
 
-    // ����ѹ����ֵ
     if (InH2PressProtSW)
     {
         if (inH2Pressure >= InH2PressureTHMax[1])
@@ -263,7 +260,6 @@ void Pile_Protect(void)
         }
     }
 
-    // ��ƿѹ����ֵ
     if (H2BotPrseeProtSW)
     {
         if (H2Pressure <= H2PressureTHMin[1])
@@ -308,7 +304,6 @@ void Pile_Protect(void)
         }
     }
 
-    // ����й©��ֵ
     H2ConceProtSW = 0;
     if (H2ConceProtSW)
     {
@@ -364,7 +359,7 @@ void Pile_Protect(void)
 void DCDC_Protect(void)
 {
     static uint8_t DcTempTH = 0;
-    // dc�¶���ֵ
+
     if (DC_Temperature >= DcTempTHMax[1])
     {
         DcTempTH &= 0x0F;
@@ -411,7 +406,7 @@ void Battery_Protect(void)
 void EVN_Temp_Protect(void)
 {
     static uint8_t EvnTempTH = 0;
-    // �����¶���ֵ
+
     if (System_ParaStructure.ENVtemperature >= EvnTempTHMax[1])
     {
         EvnTempTH &= 0x0F;
@@ -461,7 +456,7 @@ void EVN_Temp_Protect(void)
 
 ErrorStatus Fan_Sensor_Check(void)
 {
-    // ���ȹ���
+
     ErrorStatus value;
     uint8_t success_accum = 0, timeout = 20;
     PWM_SETState(PWM_FAN_ctrl1, 25000, FanMinSpeed1, 1);
@@ -482,14 +477,14 @@ ErrorStatus Fan_Sensor_Check(void)
 
 ErrorStatus DC_TempSensor_Check(void)
 {
-    // DC�¶ȴ���������
+
     ErrorStatus value;
     uint8_t success_accum = 0, timeout = 10;
 
     while (timeout--)
     {
         // DC_Temperature = ;
-        if ((DC_Temperature > -40) || (DC_Temperature < 150))
+        if ((DC_Temperature > -40) && (DC_Temperature < 150))
             success_accum++;
         HAL_Delay(100);
     }
@@ -501,14 +496,14 @@ ErrorStatus DC_TempSensor_Check(void)
 
 ErrorStatus Pile_TempSensor_Check(void)
 {
-    // ����¶ȴ���������
+
     ErrorStatus value;
     uint8_t success_accum = 0, timeout = 10;
 
     while (timeout--)
     {
         Pile_Temperature = (int16_t)Get_SC_Temp(SC_FCtemp);
-        if ((Pile_Temperature > -40) || (Pile_Temperature < 150))
+        if ((Pile_Temperature > -40) && (Pile_Temperature < 150))
             success_accum++;
         HAL_Delay(100);
     }
@@ -520,7 +515,7 @@ ErrorStatus Pile_TempSensor_Check(void)
 
 ErrorStatus InH2_PressSensor_Check(void)
 {
-    // ����ѹ������������
+
     ErrorStatus value;
     uint8_t success_accum = 0, timeout = 10;
 
@@ -539,7 +534,7 @@ ErrorStatus InH2_PressSensor_Check(void)
 
 ErrorStatus H2_PressSensor_Check(void)
 {
-    // ��ƿѹ������������
+
     ErrorStatus value;
     uint8_t success_accum = 0, timeout = 10;
 
@@ -558,19 +553,19 @@ ErrorStatus H2_PressSensor_Check(void)
 
 // ErrorStatus H2_ContentSensor_Check(void)
 //{
-//     // ����Ũ�ȴ���������  SC_Press_H2leak
+
 // }
 
 ErrorStatus Evn_TempSensor_Check(void)
 {
-    // �����¶ȴ���������
+
     ErrorStatus value;
     uint8_t success_accum = 0, timeout = 10;
 
     while (timeout--)
     {
         System_ParaStructure.ENVtemperature = (int16_t)Get_SC_Temp(SC_AMtemp);
-        if ((System_ParaStructure.ENVtemperature > -40) || (System_ParaStructure.ENVtemperature < 150))
+        if ((System_ParaStructure.ENVtemperature > -40) && (System_ParaStructure.ENVtemperature < 150))
             success_accum++;
         HAL_Delay(100);
     }
@@ -582,8 +577,8 @@ ErrorStatus Evn_TempSensor_Check(void)
 
 void Pile_Alarm(void)
 {
-    // ��ѵ�ѹ��ֵ
-    if ((DCDC_Voltage_IN < PileVoltTHMax[0]) && (DCDC_Voltage_IN > PileVoltTHMin[0])) // ����
+
+    if ((DCDC_Voltage_IN < PileVoltTHMax[0]) && (DCDC_Voltage_IN > PileVoltTHMin[0]))
     {
         if ((System_ParaStructure.BugNumber == Pile_OV_Warning) || (System_ParaStructure.BugNumber == Pile_UV_Warning))
         {
@@ -591,8 +586,7 @@ void Pile_Alarm(void)
         }
     }
 
-    // ��ѵ�����ֵ
-    if (DCDC_Current_IN < PileCurrTHMax[0]) // ����
+    if (DCDC_Current_IN < PileCurrTHMax[0])
     {
         if (System_ParaStructure.BugNumber == Pile_OC_Warning)
         {
@@ -600,8 +594,7 @@ void Pile_Alarm(void)
         }
     }
 
-    // ����¶���ֵ
-    if (Pile_Temperature < PileTempTHMax[0]) // ����
+    if (Pile_Temperature < PileTempTHMax[0])
     {
         if (System_ParaStructure.BugNumber == Pile_OT_Warning)
         {
@@ -609,8 +602,7 @@ void Pile_Alarm(void)
         }
     }
 
-    // ����ѹ����ֵ
-    if ((inH2Pressure < InH2PressureTHMax[0]) && (inH2Pressure > InH2PressureTHMin[0])) // ����
+    if ((inH2Pressure < InH2PressureTHMax[0]) && (inH2Pressure > InH2PressureTHMin[0]))
     {
         if ((System_ParaStructure.BugNumber == InH2_OP_Warning) || (System_ParaStructure.BugNumber == InH2_UP_Warning))
         {
@@ -618,8 +610,7 @@ void Pile_Alarm(void)
         }
     }
 
-    // ��ƿѹ����ֵ
-    if (H2Pressure < H2PressureTHMin[0]) // ����
+    if (H2Pressure < H2PressureTHMin[0])
     {
         if (System_ParaStructure.BugNumber == H2_UP_Warning)
         {
@@ -627,8 +618,7 @@ void Pile_Alarm(void)
         }
     }
 
-    // ����й©��ֵ
-    if (System_ParaStructure.HydrogenContent < H2ContentTHMax[0]) // ����
+    if (System_ParaStructure.HydrogenContent < H2ContentTHMax[0])
     {
         if (System_ParaStructure.BugNumber == H2_Leak_Warning)
         {
@@ -639,8 +629,8 @@ void Pile_Alarm(void)
 
 void DCDC_Alarm(void)
 {
-    // dc�¶���ֵ
-    if (DC_Temperature < DcTempTHMax[0]) // ����
+
+    if (DC_Temperature < DcTempTHMax[0])
     {
         if (System_ParaStructure.BugNumber == DC_OT_Warning)
         {
@@ -651,8 +641,8 @@ void DCDC_Alarm(void)
 
 void EVN_Temp_Alarm(void)
 {
-    // �����¶���ֵ
-    if (System_ParaStructure.ENVtemperature < EvnTempTHMax[0]) // ����
+
+    if (System_ParaStructure.ENVtemperature < EvnTempTHMax[0])
     {
         if (System_ParaStructure.BugNumber == Evn_OT_Warning)
         {

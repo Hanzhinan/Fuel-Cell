@@ -118,19 +118,17 @@ void CAN_Filter_Init(void)
 {
     CAN_FilterTypeDef sFilterConfig;
 
-    /*CAN��������ʼ��*/
-    sFilterConfig.FilterBank = 14;                      // ��������1
-    sFilterConfig.FilterMode = CAN_FILTERMODE_IDMASK;  // �����ڱ�ʶ������λģʽ
-    sFilterConfig.FilterScale = CAN_FILTERSCALE_32BIT; // ������λ��Ϊ����32λ��
-    /* ʹ�ܱ��ı�ʾ�����������ձ�ʾ�������ݽ��бȶԹ��ˣ���չID�������µľ����������ǵĻ��������FIFO0�� */
+    sFilterConfig.FilterBank = 14;
+    sFilterConfig.FilterMode = CAN_FILTERMODE_IDMASK;
+    sFilterConfig.FilterScale = CAN_FILTERSCALE_32BIT;
 
-    sFilterConfig.FilterIdHigh = (((uint32_t)0x18F68000 << 3) & 0xFFFF0000) >> 16;                  // Ҫ���˵�ID��λ
-    sFilterConfig.FilterIdLow = (((uint32_t)0x18F68000 << 3) | CAN_ID_EXT | CAN_RTR_DATA) & 0xFFFF; // Ҫ���˵�ID��λ
-    sFilterConfig.FilterMaskIdHigh = (((uint32_t)0xFFFFFF00 << 3) & 0xFFFF0000) >> 16;              // Ҫ���˵�ID��λ
+    sFilterConfig.FilterIdHigh = (((uint32_t)0x18F68000 << 3) & 0xFFFF0000) >> 16;
+    sFilterConfig.FilterIdLow = (((uint32_t)0x18F68000 << 3) | CAN_ID_EXT | CAN_RTR_DATA) & 0xFFFF;
+    sFilterConfig.FilterMaskIdHigh = (((uint32_t)0xFFFFFF00 << 3) & 0xFFFF0000) >> 16;
     sFilterConfig.FilterMaskIdLow =
-        (((uint32_t)0xFFFFFF00 << 3) | CAN_ID_EXT | CAN_RTR_DATA) & 0xFFFF; // Ҫ���˵�ID��λ
-    sFilterConfig.FilterFIFOAssignment = CAN_FILTER_FIFO1;                  // ��������������FIFO 0
-    sFilterConfig.FilterActivation = CAN_FILTER_ENABLE;                     // ʹ�ܹ�����
+        (((uint32_t)0xFFFFFF00 << 3) | CAN_ID_EXT | CAN_RTR_DATA) & 0xFFFF;
+    sFilterConfig.FilterFIFOAssignment = CAN_FILTER_FIFO1;
+    sFilterConfig.FilterActivation = CAN_FILTER_ENABLE;
 	sFilterConfig.SlaveStartFilterBank = 0;
 
 	if (HAL_CAN_ConfigFilter(&hcan1, &sFilterConfig) != HAL_OK)
@@ -138,19 +136,17 @@ void CAN_Filter_Init(void)
 		Error_Handler();
 	}
 
-    /*CAN��������ʼ��*/
-    sFilterConfig.FilterBank = 15;                      // ��������2
-    sFilterConfig.FilterMode = CAN_FILTERMODE_IDLIST;  // �����ڱ�ʶ������λģʽ
-    sFilterConfig.FilterScale = CAN_FILTERSCALE_32BIT; // ������λ��Ϊ����32λ��
-    /* ʹ�ܱ��ı�ʾ�����������ձ�ʾ�������ݽ��бȶԹ��ˣ���չID�������µľ����������ǵĻ��������FIFO0�� */
+    sFilterConfig.FilterBank = 15;
+    sFilterConfig.FilterMode = CAN_FILTERMODE_IDLIST;
+    sFilterConfig.FilterScale = CAN_FILTERSCALE_32BIT;
 
-    sFilterConfig.FilterIdHigh = (((uint32_t)0x18F68800 << 3) & 0xFFFF0000) >> 16;                  // Ҫ���˵�ID��λ
-    sFilterConfig.FilterIdLow = (((uint32_t)0x18F68800 << 3) | CAN_ID_EXT | CAN_RTR_DATA) & 0xFFFF; // Ҫ���˵�ID��λ
-    sFilterConfig.FilterMaskIdHigh = (((uint32_t)0xFFFFFF00 << 3) & 0xFFFF0000) >> 16;              // Ҫ���˵�ID��λ
+    sFilterConfig.FilterIdHigh = (((uint32_t)0x18F68800 << 3) & 0xFFFF0000) >> 16;
+    sFilterConfig.FilterIdLow = (((uint32_t)0x18F68800 << 3) | CAN_ID_EXT | CAN_RTR_DATA) & 0xFFFF;
+    sFilterConfig.FilterMaskIdHigh = (((uint32_t)0xFFFFFF00 << 3) & 0xFFFF0000) >> 16;
     sFilterConfig.FilterMaskIdLow =
-        (((uint32_t)0xFFFFFF00 << 3) | CAN_ID_EXT | CAN_RTR_DATA) & 0xFFFF; // Ҫ���˵�ID��λ
-    sFilterConfig.FilterFIFOAssignment = CAN_FILTER_FIFO1;                  // ��������������FIFO 0
-    sFilterConfig.FilterActivation = CAN_FILTER_ENABLE;                     // ʹ�ܹ�����
+        (((uint32_t)0xFFFFFF00 << 3) | CAN_ID_EXT | CAN_RTR_DATA) & 0xFFFF;
+    sFilterConfig.FilterFIFOAssignment = CAN_FILTER_FIFO1;
+    sFilterConfig.FilterActivation = CAN_FILTER_ENABLE;
 
 	if (HAL_CAN_ConfigFilter(&hcan1, &sFilterConfig) != HAL_OK)
 	{

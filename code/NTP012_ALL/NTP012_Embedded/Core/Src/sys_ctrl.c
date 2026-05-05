@@ -61,11 +61,201 @@ uint8_t TestFanSpeed = 0, TestBlowInterval = 0, TestBlowTime = 0;               
 uint16_t TestPulseInterval = 0, TestPulseTime = 0;                                                      /* 测试模式脉冲参数 */
 uint8_t pulse_test_flag = 0;                                                                            /* 测试模式脉冲输出使能标志 */
 uint8_t StandbyFlag = 0, StandbyCNT = 0;                                                                /* 待机检测状态 */
-uint16_t motor_vol = 0, motor_cur = 0;                                                                  /* 负载电机反馈量 */
-
+uint16_t motor_vol = 0, motor_cur = 0;                                                                  /* 负载电压电流 */
+uint8_t ui_stack_temp_sensor_ok = 0U;
+uint8_t ui_in_h2_pressure_sensor_ok = 0U;
+uint8_t ui_env_temp_sensor_ok = 0U;
+uint8_t ui_bottle_h2_pressure_sensor_ok = 0U;
+uint8_t ui_blow_complete = 0U;
+uint8_t ui_dcdc_input_voltage_ok = 0U;
+uint8_t ui_dcdc_start_allowed = 0U;
+uint16_t ui_sensor_self_check_bits = 0U;
+uint16_t ui_start_condition_bits = 0U;
+uint16_t ui_start_block_reason = UI_START_BLOCK_NONE;
+uint16_t ui_reset_reason = UI_RESET_REASON_NONE;
 static HydrogenControlState gHydrogenControlState;       /* 氢控/吹扫运行态缓存，保存跨周期阀门状态和定时器 */
-static TemperatureControlState gTemperatureControlState; /* 温控运行态缓存，保存跨周期 PID 历史量 */
+static TemperatureControlState gTemperatureControlState; /* 温控状态缓存，持有风扇 PID 历史量 */
+static uint16_t gUiStartBlockReasonLatched = UI_START_BLOCK_NONE;
 
+static uint8_t UiIsTemperatureValid(int16_t temperature)
+{
+    return ((temperature > -40) && (temperature < 150)) ? 1U : 0U;
+}
+
+static uint8_t UiIsPressureSensorVoltageValid(float voltage)
+{
+    return ((voltage > PressureVol_L) && (voltage < PressureVol_H)) ? 1U : 0U;
+}
+
+static uint8_t UiIsInH2PressureReady(void)
+{
+    if (InH2PressProtSW == 0U)
+    {
+        return 1U;
+    }
+
+    return ((inH2Pressure < InH2PressureTHMax[0]) && (inH2Pressure > InH2PressureTHMin[0])) ? 1U : 0U;
+}
+
+static void UiRefreshStartInterface(uint8_t dcStartVolCnt)
+{
+    uint16_t conditionBits = 0U;
+    uint16_t blockReason = UI_START_BLOCK_NONE;
+    uint8_t intakeValveOk = 0U;
+    uint8_t exhaustValveOk = 0U;
+    uint8_t inH2PressureOk = 0U;
+    float inH2SensorVoltage = 0.0f;
+    float bottleH2SensorVoltage = 0.0f;
+
+    inH2SensorVoltage = Get_SC_Voltage(SC_Press_H2);
+    bottleH2SensorVoltage = Get_SC_Voltage(SC_Press_H2bottle);
+
+    ui_stack_temp_sensor_ok = UiIsTemperatureValid(Pile_Temperature);
+    ui_in_h2_pressure_sensor_ok = UiIsPressureSensorVoltageValid(inH2SensorVoltage);
+    ui_env_temp_sensor_ok = UiIsTemperatureValid(System_ParaStructure.ENVtemperature);
+    ui_bottle_h2_pressure_sensor_ok = UiIsPressureSensorVoltageValid(bottleH2SensorVoltage);
+
+    ui_sensor_self_check_bits = 0U;
+    if (ui_stack_temp_sensor_ok != 0U)
+    {
+        ui_sensor_self_check_bits |= UI_SENSOR_SELF_CHECK_STACK_TEMP_OK;
+    }
+    if (ui_in_h2_pressure_sensor_ok != 0U)
+    {
+        ui_sensor_self_check_bits |= UI_SENSOR_SELF_CHECK_IN_H2_PRESSURE_OK;
+    }
+    if (ui_env_temp_sensor_ok != 0U)
+    {
+        ui_sensor_self_check_bits |= UI_SENSOR_SELF_CHECK_ENV_TEMP_OK;
+    }
+    if (ui_bottle_h2_pressure_sensor_ok != 0U)
+    {
+        ui_sensor_self_check_bits |= UI_SENSOR_SELF_CHECK_BOTTLE_H2_PRESSURE_OK;
+    }
+
+    ui_dcdc_input_voltage_ok = (DCDC_Voltage_IN > 12.0f) ? 1U : 0U;
+    ui_blow_complete = (dcStartVolCnt != 0U) ? 1U : 0U;
+    intakeValveOk = (HAL_GPIO_ReadPin(GPIOB, GPIO_PIN_5) == GPIO_PIN_SET) ? 1U : 0U;
+    exhaustValveOk = (HAL_GPIO_ReadPin(GPIOB, GPIO_PIN_6) == GPIO_PIN_SET) ? 1U : 0U;
+    inH2PressureOk = UiIsInH2PressureReady();
+
+    if (ui_dcdc_input_voltage_ok != 0U)
+    {
+        conditionBits |= UI_START_CONDITION_STACK_VOLTAGE_OK;
+    }
+    if (inH2PressureOk != 0U)
+    {
+        conditionBits |= UI_START_CONDITION_IN_H2_PRESSURE_OK;
+    }
+    if (ui_stack_temp_sensor_ok != 0U)
+    {
+        conditionBits |= UI_START_CONDITION_STACK_TEMP_SENSOR_OK;
+    }
+    if (ui_in_h2_pressure_sensor_ok != 0U)
+    {
+        conditionBits |= UI_START_CONDITION_IN_H2_PRESSURE_SENSOR_OK;
+    }
+    if (intakeValveOk != 0U)
+    {
+        conditionBits |= UI_START_CONDITION_INTAKE_VALVE_OK;
+    }
+    if (exhaustValveOk != 0U)
+    {
+        conditionBits |= UI_START_CONDITION_EXHAUST_VALVE_OK;
+    }
+    if (ui_blow_complete != 0U)
+    {
+        conditionBits |= UI_START_CONDITION_BLOW_COMPLETE;
+    }
+    if (ui_env_temp_sensor_ok != 0U)
+    {
+        conditionBits |= UI_START_CONDITION_ENV_TEMP_SENSOR_OK;
+    }
+    if (ui_bottle_h2_pressure_sensor_ok != 0U)
+    {
+        conditionBits |= UI_START_CONDITION_BOTTLE_H2_PRESSURE_SENSOR_OK;
+    }
+
+    ui_dcdc_start_allowed = ((ui_blow_complete != 0U) && (ui_dcdc_input_voltage_ok != 0U)) ? 1U : 0U;
+    if (ui_dcdc_start_allowed != 0U)
+    {
+        conditionBits |= UI_START_CONDITION_DCDC_START_ALLOWED;
+    }
+    ui_start_condition_bits = conditionBits;
+
+    switch (BAT_realtimeInfo.systemStatus)
+    {
+    case SYSTEM_SELF_TESTING:
+        if (ui_stack_temp_sensor_ok == 0U)
+        {
+            blockReason = UI_START_BLOCK_STACK_TEMP_SENSOR_FAULT;
+        }
+        else if ((InH2PressProtSW != 0U) && (ui_in_h2_pressure_sensor_ok == 0U))
+        {
+            blockReason = UI_START_BLOCK_IN_H2_PRESSURE_SENSOR_FAULT;
+        }
+        else if ((EvnTempProtSW != 0U) && (ui_env_temp_sensor_ok == 0U))
+        {
+            blockReason = UI_START_BLOCK_ENV_TEMP_SENSOR_FAULT;
+        }
+        else if ((H2BotPrseeProtSW != 0U) && (ui_bottle_h2_pressure_sensor_ok == 0U))
+        {
+            blockReason = UI_START_BLOCK_BOTTLE_H2_PRESSURE_SENSOR_FAULT;
+        }
+        break;
+    case SYSTEM_STARTING:
+        if (ui_stack_temp_sensor_ok == 0U)
+        {
+            blockReason = UI_START_BLOCK_STACK_TEMP_SENSOR_FAULT;
+        }
+        else if (ui_in_h2_pressure_sensor_ok == 0U)
+        {
+            blockReason = UI_START_BLOCK_IN_H2_PRESSURE_SENSOR_FAULT;
+        }
+        else if (inH2PressureOk == 0U)
+        {
+            blockReason = UI_START_BLOCK_IN_H2_PRESSURE_LOW;
+        }
+        else if (intakeValveOk == 0U)
+        {
+            blockReason = UI_START_BLOCK_VALVE_STATE_NOT_READY;
+        }
+        else if (ui_blow_complete == 0U)
+        {
+            blockReason = UI_START_BLOCK_BLOW_NOT_COMPLETE;
+        }
+        else if (ui_dcdc_input_voltage_ok == 0U)
+        {
+            blockReason = UI_START_BLOCK_STACK_VOLTAGE_LOW;
+        }
+        else if (ui_dcdc_start_allowed == 0U)
+        {
+            blockReason = UI_START_BLOCK_DCDC_NOT_ALLOWED;
+        }
+        break;
+    case SYSTEM_STARTUP_FAILURE:
+        if (gUiStartBlockReasonLatched != UI_START_BLOCK_NONE)
+        {
+            blockReason = gUiStartBlockReasonLatched;
+        }
+        else
+        {
+            blockReason = UI_START_BLOCK_STARTUP_FAILURE_LATCHED;
+        }
+        break;
+    default:
+        blockReason = UI_START_BLOCK_NONE;
+        break;
+    }
+
+    if ((blockReason != UI_START_BLOCK_NONE) &&
+        ((BAT_realtimeInfo.systemStatus == SYSTEM_SELF_TESTING) || (BAT_realtimeInfo.systemStatus == SYSTEM_STARTING)))
+    {
+        gUiStartBlockReasonLatched = blockReason;
+    }
+
+    ui_start_block_reason = blockReason;
+}
 /* 计算系统 tick 差值，并兼容 32 位计数回绕。 */
 static uint32_t safe_time_diff(uint32_t current, uint32_t previous)
 {
@@ -296,117 +486,121 @@ void System_StatusSW(void)
                    shutdownCNT = 0, DcClose = 0, AlarmCnt = 0, AlarmTimeFlag = 0, TempTimeFlag = 0;
     static uint16_t cnt = 0;
     ErrorStatus self_Status;
+
     DiagnosticSyncStatus();
     StandbyCheck();
     switch (BAT_realtimeInfo.systemStatus)
     {
     case SYSTEM_STANDBY:
-        // ????????
         if (System_Start == 1)
         {
             BAT_realtimeInfo.systemStatus = SYSTEM_STARTING;
-
+            gUiStartBlockReasonLatched = UI_START_BLOCK_NONE;
+            ui_start_block_reason = UI_START_BLOCK_NONE;
+            ui_reset_reason = UI_RESET_REASON_NONE;
             System_Start = 0;
         }
-        else if (System_Start == 2 || StandbyFlag == 1)
+        else if ((System_Start == 2) || (StandbyFlag == 1))
         {
             System_Start = 0;
             EnterLP();
         }
-
         break;
+
     case SYSTEM_SELF_TESTING:
         self_Status = Pile_TempSensor_Check();
         if (self_Status == ERROR)
         {
             System_ParaStructure.BugNumber = Pile_TempSensor_Error;
             DiagnosticRecordEvent(kDiagnosticProtectSelfTestPileTemp, kDiagnosticSeverityError, System_ParaStructure.BugNumber);
+            gUiStartBlockReasonLatched = UI_START_BLOCK_STACK_TEMP_SENSOR_FAULT;
+            ui_start_block_reason = gUiStartBlockReasonLatched;
             goto error;
         }
 
-        if (InH2PressProtSW)
+        if (InH2PressProtSW != 0U)
         {
             self_Status = InH2_PressSensor_Check();
             if (self_Status == ERROR)
             {
                 System_ParaStructure.BugNumber = InH2_PressSensor_Error;
                 DiagnosticRecordEvent(kDiagnosticProtectSelfTestInH2Press, kDiagnosticSeverityError, System_ParaStructure.BugNumber);
+                gUiStartBlockReasonLatched = UI_START_BLOCK_IN_H2_PRESSURE_SENSOR_FAULT;
+                ui_start_block_reason = gUiStartBlockReasonLatched;
                 goto error;
             }
         }
 
         H2BotPrseeProtSW = 0;
-        if (H2BotPrseeProtSW)
+        if (H2BotPrseeProtSW != 0U)
         {
             self_Status = H2_PressSensor_Check();
             if (self_Status == ERROR)
             {
                 System_ParaStructure.BugNumber = H2_PressSensor_Error;
                 DiagnosticRecordEvent(kDiagnosticProtectSelfTestBottleH2Press, kDiagnosticSeverityError, System_ParaStructure.BugNumber);
+                gUiStartBlockReasonLatched = UI_START_BLOCK_BOTTLE_H2_PRESSURE_SENSOR_FAULT;
+                ui_start_block_reason = gUiStartBlockReasonLatched;
                 goto error;
             }
         }
 
         EvnTempProtSW = 0;
-        if (EvnTempProtSW)
+        if (EvnTempProtSW != 0U)
         {
             self_Status = Evn_TempSensor_Check();
             if (self_Status == ERROR)
             {
                 System_ParaStructure.BugNumber = Evn_TempSensor_Error;
                 DiagnosticRecordEvent(kDiagnosticProtectSelfTestEnvTemp, kDiagnosticSeverityError, System_ParaStructure.BugNumber);
+                gUiStartBlockReasonLatched = UI_START_BLOCK_ENV_TEMP_SENSOR_FAULT;
+                ui_start_block_reason = gUiStartBlockReasonLatched;
                 goto error;
             }
         }
 
-        // ???????
         if (delay_ms(2000) == SUCCESS)
+        {
             BAT_realtimeInfo.systemStatus = SYSTEM_STANDBY;
+        }
         break;
 
-        // ?????
-    error:
+error:
+        ui_reset_reason = UI_RESET_REASON_STARTUP_FAILURE;
         BAT_realtimeInfo.systemStatus = SYSTEM_STARTUP_FAILURE;
         break;
+
     case SYSTEM_STARTING:
-    {
-        /* 启动阶段沿用旧行为，每轮都重置温控历史量，避免启动前残留积分影响起机。 */
         TemperatureControlInit(&gTemperatureControlState);
-    }
         HSD_H2in_ctrl_ENABLE;
-        //        PWM_SETState(PWM_FAN_ctrl1, 25000, FanMinSpeed1, 1);
         PWM_SETState(PWM_FAN_ctrl1, 25000, 30, 1);
         if (Time_JumpEdge(&BlowTimeFlag, &time_100ms) != 0)
         {
-            // 启动吹扫完成后，再进入 DCDC 起机判断，保持旧启动节拍不变。
-            if (DcStartVolCnt == 0 && HydrogenControlStartBlow(&gHydrogenControlState) != ERROR)
+            if ((DcStartVolCnt == 0U) && (HydrogenControlStartBlow(&gHydrogenControlState) != ERROR))
             {
-                DcStartVolCnt = 1;
+                DcStartVolCnt = 1U;
             }
             else
             {
-                if (DCDC_Voltage_IN > 12)
+                if (DCDC_Voltage_IN > 12.0f)
                 {
                     DcStartVolCnt++;
-                    if (DcStartVolCnt >= 21) // ????? 20 (?? 2 ????????)
+                    if (DcStartVolCnt >= 21U)
                     {
-                        // 1. ???????????????????????? DCDC ?·????????
                         DCDC_Start();
-
-                        // 2. ??????????????????????
                         BAT_realtimeInfo.systemStatus = SYSTEM_RUNNING;
-                        DcStartVolCnt = 0; // ???ü?????????????
+                        DcStartVolCnt = 0U;
                     }
                 }
                 else
                 {
-                    DcStartVolCnt = 1; // ?????????????ü?????
+                    DcStartVolCnt = 1U;
                 }
             }
         }
         break;
-    case SYSTEM_RUNNING:
 
+    case SYSTEM_RUNNING:
         if (Time_JumpEdge(&BlowTimeFlag, &time_100ms) != 0)
         {
             HydrogenControlProcess(&gHydrogenControlState);
@@ -416,50 +610,47 @@ void System_StatusSW(void)
         if (Time_JumpEdge(&TempTimeFlag, &time_1sec) != 0)
         {
             float temp_current = (float)Get_SC_Temp(SC_FCtemp);
-
-            /* 温控已改成轻量封装，sys_ctrl 只负责提供当前温度输入。 */
             (void)TemperatureControlStep(&gTemperatureControlState, temp_current);
         }
         if (Time_JumpEdge(&DCTimeFlag, &time_100ms) != 0)
         {
-
-            // todo ??DCDC??API??δ??????????
-            if (DcStartVolCnt >= 10 && sys_data.dcdc_ctrl != 0)
+            if ((DcStartVolCnt >= 10U) && (sys_data.dcdc_ctrl != 0U))
             {
-                // updateRunCurrent(motor_vol,motor_cur);
                 runCurrent = (sys_data.dcdc_ctrl >> 8);
                 TargetVoltage = (sys_data.dcdc_ctrl & 0xFF);
-                if (cnt++ < 600)
+                if (cnt++ < 600U)
                 {
-                    // CurrentInc(runCurrent, TargetVoltage);
                     DCDC_Control(runCurrent, TargetVoltage, 1);
                 }
                 else
                 {
                     DCDC_Control(20, TargetVoltage, 1);
-                    cnt = 0;
+                    cnt = 0U;
                 }
-                DcClose = 0;
+                DcClose = 0U;
             }
         }
-        if (System_Start == 2 || StandbyFlag == 1 || DCDC_Fault_num != 0)
+        if ((System_Start == 2U) || (StandbyFlag == 1U) || (DCDC_Fault_num != 0U))
         {
-            if (DCDC_Fault_num != 0)
+            if (DCDC_Fault_num != 0U)
             {
                 BAT_realtimeInfo.DcState = 1;
                 BAT_realtimeInfo.DcErrFlag = DCDC_Fault_num;
                 DiagnosticRecordEvent(kDiagnosticProtectDcdcFault, kDiagnosticSeverityError, DCDC_Fault_num);
+                ui_reset_reason = UI_RESET_REASON_PROTECT_SHUTDOWN;
                 BAT_realtimeInfo.systemStatus = SYSTEM_SHUTTING_DOWN;
             }
 
-            if ((StandbyFlag == 1) && ((uint32_t)DCDC_Voltage_OUT >= constVol2))
+            if ((StandbyFlag == 1U) && ((uint32_t)DCDC_Voltage_OUT >= constVol2))
+            {
                 BAT_realtimeInfo.systemStatus = SYSTEM_SHUTTING_DOWN;
+            }
             System_Start = 0;
         }
         break;
-    case SYSTEM_SHUTTING_DOWN:
 
-        if (System_Start == 3)
+    case SYSTEM_SHUTTING_DOWN:
+        if (System_Start == 3U)
         {
             DCDC_SoftStop();
             System_Start = 0;
@@ -467,38 +658,44 @@ void System_StatusSW(void)
 
         if (Time_JumpEdge(&DCTimeFlag, &time_50ms) != 0)
         {
-            if (((DcClose & 0x80) == 0) && (CurrentDec(TargetVoltage) != 0))
+            if (((DcClose & 0x80U) == 0U) && (CurrentDec(TargetVoltage) != 0U))
             {
-                DcClose |= 0x80;
+                DcClose |= 0x80U;
                 BAT_realtimeInfo.Hy_TotalWh += BAT_realtimeInfo.Hy_CurrentWh;
                 BAT_realtimeInfo.Hy_CurrentWh = 0;
-                DcStartVolCnt = 0;
+                DcStartVolCnt = 0U;
             }
         }
 
-        if ((DcClose & 0x80) != 0)
+        if ((DcClose & 0x80U) != 0U)
         {
             HSD_H2in_ctrl_DISABLE;
-            PWM_SETState(PWM_FAN_ctrl1, 25000, 60, 1); // must be run to fall temp
+            PWM_SETState(PWM_FAN_ctrl1, 25000, 60, 1);
             if (Time_JumpEdge(&BlowTimeFlag, &time_100ms) != 0)
             {
                 HydrogenControlShutBlow(&gHydrogenControlState);
                 shutdownCNT++;
             }
-            if ((Pile_Temperature <= 40) || (shutdownCNT >= 100))
+            if ((Pile_Temperature <= 40) || (shutdownCNT >= 100U))
             {
                 PWM_SETState(PWM_FAN_ctrl1, 25000, 0, 1);
                 HSD_H2out_ctrl_DISABLE;
                 sys_stopping_flag = 0;
-                if (sys_error == 0)
+                if (sys_error == 0U)
+                {
                     BAT_realtimeInfo.systemStatus = SYSTEM_SHUTDOWN;
+                }
                 else
+                {
+                    ui_reset_reason = UI_RESET_REASON_PROTECT_SHUTDOWN;
                     BAT_realtimeInfo.systemStatus = SYSTEM_PROTECT_SHUTDOWN;
-                shutdownCNT = 0;
-                DcClose = 0;
+                }
+                shutdownCNT = 0U;
+                DcClose = 0U;
             }
         }
         break;
+
     case SYSTEM_SHUTDOWN:
         if (delay_ms(3000) == SUCCESS)
         {
@@ -507,18 +704,22 @@ void System_StatusSW(void)
             flash_helper_update();
         }
         break;
+
     case SYSTEM_PROTECT_SHUTDOWN:
         if (delay_ms(2000) == SUCCESS)
         {
             DCDC_Stop();
             flash_helper_update();
-            if (StandbyFlag == 1)
+            if (StandbyFlag == 1U)
+            {
                 ProtectEnterLP();
+            }
         }
         break;
+
     case SYSTEM_CRITICAL_SHUTDOWN:
-        //
         break;
+
     case SYSTEM_ALARM:
         if (Time_JumpEdge(&DCTimeFlag, &time_100ms) != 0)
         {
@@ -527,13 +728,17 @@ void System_StatusSW(void)
         }
         if (Time_JumpEdge(&AlarmTimeFlag, &time_1sec) != 0)
         {
-            if (System_ParaStructure.BugNumber == 0)
-                AlarmCnt++;
-            else
-                AlarmCnt = 0;
-            if (AlarmCnt >= 10)
+            if (System_ParaStructure.BugNumber == 0U)
             {
-                AlarmCnt = 0;
+                AlarmCnt++;
+            }
+            else
+            {
+                AlarmCnt = 0U;
+            }
+            if (AlarmCnt >= 10U)
+            {
+                AlarmCnt = 0U;
                 BAT_realtimeInfo.systemStatus = SYSTEM_RUNNING;
             }
             Pile_Alarm();
@@ -546,23 +751,25 @@ void System_StatusSW(void)
         if (Time_JumpEdge(&TempTimeFlag, &time_50ms) != 0)
         {
             float temp_current = (float)Get_SC_Temp(SC_FCtemp);
-
-            /* 运行/告警阶段沿用同一温控运行态，便于后续状态机直接接管。 */
             (void)TemperatureControlStep(&gTemperatureControlState, temp_current);
             Pile_Protect();
             DCDC_Protect();
         }
-        if (DCDC_Fault_num != 0)
+        if (DCDC_Fault_num != 0U)
         {
             DiagnosticRecordEvent(kDiagnosticProtectDcdcFault, kDiagnosticSeverityError, DCDC_Fault_num);
+            ui_reset_reason = UI_RESET_REASON_PROTECT_SHUTDOWN;
             BAT_realtimeInfo.systemStatus = SYSTEM_SHUTTING_DOWN;
         }
         break;
+
     case SYSTEM_STARTUP_FAILURE:
+        ui_reset_reason = UI_RESET_REASON_STARTUP_FAILURE;
         ProtectEnterLP();
         break;
+
     case SYSTEM_TEST:
-        if (IO_TypeStructure.bit.bit2 == 1)
+        if (IO_TypeStructure.bit.bit2 == 1U)
         {
             HSD_H2in_ctrl_ENABLE;
             DC_FAN_ENABLE;
@@ -572,7 +779,7 @@ void System_StatusSW(void)
             HSD_H2in_ctrl_DISABLE;
             DC_FAN_DISABLE;
         }
-        if (IO_TypeStructure.bit.bit3 == 1)
+        if (IO_TypeStructure.bit.bit3 == 1U)
         {
             PWM_SETState(PWM_FAN_ctrl1, 25000, TestFanSpeed, 1);
         }
@@ -580,9 +787,9 @@ void System_StatusSW(void)
         {
             PWM_SETState(PWM_FAN_ctrl1, 25000, 0, 1);
         }
-        if (IO_TypeStructure.bit.bit8 == 0)
+        if (IO_TypeStructure.bit.bit8 == 0U)
         {
-            if (IO_TypeStructure.bit.bit4 == 1)
+            if (IO_TypeStructure.bit.bit4 == 1U)
             {
                 HSD_H2out_ctrl_ENABLE;
             }
@@ -593,7 +800,7 @@ void System_StatusSW(void)
         }
         else
         {
-            if (IO_TypeStructure.bit.bit9 == 1)
+            if (IO_TypeStructure.bit.bit9 == 1U)
             {
                 if (Time_JumpEdge(&TestBlowTimeFlag, &time_100ms) != 0)
                 {
@@ -606,7 +813,7 @@ void System_StatusSW(void)
             }
         }
 
-        if (IO_TypeStructure.bit.bit5 == 1)
+        if (IO_TypeStructure.bit.bit5 == 1U)
         {
             HSD_heat_ctrl_ENABLE;
         }
@@ -614,7 +821,7 @@ void System_StatusSW(void)
         {
             HSD_heat_ctrl_DISABLE;
         }
-        if (IO_TypeStructure.bit.bit6 == 1)
+        if (IO_TypeStructure.bit.bit6 == 1U)
         {
             if (Time_JumpEdge(&DCTimeFlag, &time_100ms) != 0)
             {
@@ -628,35 +835,41 @@ void System_StatusSW(void)
                 CurrentDec(TestTargetVoltage);
             }
         }
-        if (IO_TypeStructure.bit.bit10 == 1)
+        if (IO_TypeStructure.bit.bit10 == 1U)
         {
             Test_pulse_control_process();
-            if (pulse_test_flag == 0)
+            if (pulse_test_flag == 0U)
             {
                 Pulse_GPIO_Init();
-                pulse_test_flag = 1;
+                pulse_test_flag = 1U;
             }
         }
         else
         {
-            if (pulse_test_flag == 1)
+            if (pulse_test_flag == 1U)
             {
-                pulse_test_flag = 0;
+                pulse_test_flag = 0U;
                 HAL_GPIO_WritePin(GPIOE, GPIO_PIN_10, GPIO_PIN_RESET);
                 TIM1_Base_MspInit(&htim1);
             }
         }
         break;
+
     default:
         break;
     }
+
     if (Time_JumpEdge(&SampleTimeFlag, &time_100ms) != 0)
     {
         uint16_t temp = BAT_realtimeInfo.Hy_TotalWh + BAT_realtimeInfo.Hy_CurrentWh;
         if (temp > HyCylinderCapacity)
+        {
             BAT_realtimeInfo.Hy_SOC = 0;
+        }
         else
+        {
             BAT_realtimeInfo.Hy_SOC = (HyCylinderCapacity - temp) * 100 / HyCylinderCapacity;
+        }
         Pile_Temperature = (int16_t)Get_SC_Temp(SC_FCtemp);
         DC_Temperature = (int16_t)Get_SC_Temp(SC_Press_H2leak);
         System_ParaStructure.ENVtemperature = (int16_t)Get_SC_Temp(SC_AMtemp);
@@ -669,6 +882,8 @@ void System_StatusSW(void)
         BAT_realtimeInfo.DcOutVoltage = (uint16_t)(DCDC_Voltage_OUT * 10);
         BAT_realtimeInfo.DcOutCurrent = (uint16_t)(DCDC_Current_OUT * 10);
     }
+
+    UiRefreshStartInterface(DcStartVolCnt);
     DiagnosticSyncStatus();
 }
 

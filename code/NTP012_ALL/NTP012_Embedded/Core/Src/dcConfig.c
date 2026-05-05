@@ -1,24 +1,85 @@
 #include "dcConfig.h"
 #include "user.h"
 #include "ecu_handle.h"
+#include "RS485_Driver.h"
 
 extern void SerialProtocol_Simple_ProcessByte(uint8_t byte);
+extern void Modbus_Reset_Rx_Buffer(void);
 
 #if (MOUDLE_TEST_ENABLE == 1)
-void HAL_UART_RxCpltCallback(UART_HandleTypeDef *huart) //485
+static uint16_t g_usart1RxDmaLastPos = 0U;
+
+static void USART1_ProcessRxDmaRange(uint16_t start_pos, uint16_t end_pos)
 {
-    if (huart->Instance == USART1)
+    uint16_t index;
+
+    if ((start_pos >= USART1_RX_DMA_BUFFER_SIZE) ||
+        (end_pos > USART1_RX_DMA_BUFFER_SIZE) ||
+        (start_pos >= end_pos))
     {
-        /* USER CODE BEGIN USART1_IRQn 0 */
-#if 0
-		SerialProtocol_ProcessByte(uartRxData);
-#endif
-//		checkUartUpdateComm(uartRxData);
-		/* USER CODE END USART1_IRQn 0 */
-//		DcTest_ProcessByte(uartRxData);
-		SerialProtocol_Simple_ProcessByte(uartRxData);
-		HAL_UART_Receive_IT(&huart1, &uartRxData, 1);
+        return;
     }
+
+    for (index = start_pos; index < end_pos; index++)
+    {
+        /* Reuse the existing byte-wise Modbus parser so upper layers stay unchanged. */
+        uartRxData = usart1RxDmaBuffer[index];
+        SerialProtocol_Simple_ProcessByte(uartRxData);
+    }
+}
+
+void HAL_UARTEx_RxEventCallback(UART_HandleTypeDef *huart, uint16_t Size)
+{
+    uint16_t current_pos;
+
+    if ((huart == NULL) || (huart->Instance != USART1))
+    {
+        return;
+    }
+
+    current_pos = Size;
+    if (current_pos > USART1_RX_DMA_BUFFER_SIZE)
+    {
+        current_pos = USART1_RX_DMA_BUFFER_SIZE;
+    }
+
+    if (current_pos == g_usart1RxDmaLastPos)
+    {
+        return;
+    }
+
+    if (current_pos > g_usart1RxDmaLastPos)
+    {
+        USART1_ProcessRxDmaRange(g_usart1RxDmaLastPos, current_pos);
+    }
+    else
+    {
+        /* Circular DMA wrapped, so feed the tail first and then the head. */
+        USART1_ProcessRxDmaRange(g_usart1RxDmaLastPos, USART1_RX_DMA_BUFFER_SIZE);
+        USART1_ProcessRxDmaRange(0U, current_pos);
+    }
+
+    g_usart1RxDmaLastPos = current_pos;
+}
+
+void HAL_UART_TxCpltCallback(UART_HandleTypeDef *huart)
+{
+    RS485_HandleTxComplete(huart);
+}
+void HAL_UART_ErrorCallback(UART_HandleTypeDef *huart)
+{
+    if ((huart == NULL) || (huart->Instance != USART1))
+    {
+        return;
+    }
+
+    RS485_HandleUartError(huart);
+    __HAL_UART_CLEAR_PEFLAG(huart);
+    huart->ErrorCode = HAL_UART_ERROR_NONE;
+    g_usart1RxDmaLastPos = 0U;
+    Modbus_Reset_Rx_Buffer();
+    (void)HAL_UART_DMAStop(huart);
+    (void)USART1_StartRxToIdleDma();
 }
 #endif
 
@@ -53,8 +114,8 @@ void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim)
     }
 		if (htim->Instance == TIM5)
     {
-        // 电流环 / 调度
-			USER_TIM5_PeriodElapsedCallback(htim);
+        // TIM5 service
+            USER_TIM5_PeriodElapsedCallback(htim);
     }
 	if(htim->Instance == TIM3)
 	{

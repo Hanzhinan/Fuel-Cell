@@ -33,6 +33,7 @@ extern "C" {
 /* USER CODE END Includes */
 
 extern UART_HandleTypeDef huart1;
+extern DMA_HandleTypeDef hdma_usart1_rx;
 
 /* USER CODE BEGIN Private defines */
 typedef enum
@@ -46,7 +47,12 @@ typedef enum
 void MX_USART1_UART_Init(void);
 
 /* USER CODE BEGIN Prototypes */
+#define USART1_RX_DMA_BUFFER_SIZE 256U
+
 extern uint8_t uartRxData;
+extern uint8_t usart1RxDmaBuffer[USART1_RX_DMA_BUFFER_SIZE];
+
+HAL_StatusTypeDef USART1_StartRxToIdleDma(void);
 /* USER CODE END Prototypes */
 
 #ifdef __cplusplus

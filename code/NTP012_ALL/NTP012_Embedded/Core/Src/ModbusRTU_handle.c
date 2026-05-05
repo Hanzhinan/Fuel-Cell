@@ -6,54 +6,63 @@
 #include "dcConfig.h"
 #include "DCDC_TEST_Driver.h"
 
-/* Modbus RTU Í¨Ñ¶´¦ÀíÎÄ¼þ¡£
- * ±¾ÎÄ¼þ¸ºÔð USART1/RS485 ÊÕµ½ Modbus RTU ×Ö½ÚºóµÄ×éÖ¡¡¢CRC Ð£Ñé¡¢¶ÁÐ´¼Ä´æÆ÷´¦ÀíºÍÏìÓ¦·¢ËÍ¡£
- * µäÐÍµ÷ÓÃË³ÐòÎª£º
- * 1. ÉÏµçºóµ÷ÓÃ ModbusRTU_Simple_Init() ³õÊ¼»¯´ÓÕ¾µØÖ·ºÍ»º´æ¡£
- * 2. UART ½ÓÊÕÖÐ¶ÏÖð×Ö½Úµ÷ÓÃ SerialProtocol_Simple_ProcessByte()¡£
- * 3. Ö÷Ñ­»·µ÷ÓÃ HyBMS_Simple_Callback() ´¦ÀíÍêÕûÖ¡²¢·¢ËÍÏìÓ¦¡£
- * 4. ¹¦ÄÜÂë 0x04 ¶ÁÈ¡ÊäÈë¼Ä´æÆ÷Ê±£¬0x0000~0x000E ±£³Ö¾ÉÍøÒ³Êý¾Ý£¬0x0010 Æð·µ»ØÐÂÔöÕï¶Ï×Ö¶Î¡£
- */
+/* Modbus RTU core for USART1 RS485. */
 
-#define MODBUS_DIAG_REGISTER_VERSION 1U /* Õï¶Ï¼Ä´æÆ÷±í°æ±¾£¬Ç°¶Ë¾Ý´ËÅÐ¶Ï×Ö¶Î²¼¾Ö */
+#define MODBUS_DIAG_REGISTER_VERSION 4U
 
-/* È«ï¿½Ö±ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ */
 volatile uint8_t modbus_frame_ready = 0;
 SystemData sys_data;
 uint8_t modbus_slave_address = 0x01;
 extern uint16_t FAN_Duty_Data;
 uint8_t DCDC_Test_Contrl_Flag = 0;
 
-/* Ë½ï¿½Ð±ï¿½ï¿½ï¿½ */
 static uint8_t rx_buffer[MODBUS_RX_BUFFER_SIZE];
 static uint16_t rx_index = 0;
 static ModbusFrame received_frame;
+static uint8_t pending_response_buffer[MODBUS_TX_BUFFER_SIZE];
+static uint8_t pending_response_length = 0U;
+static uint16_t ui_inject_enable = 0U;
+static uint16_t ui_inject_registers[REG_UI_INJECT_REGISTER_COUNT];
+static uint8_t ui_inject_dirty = 0U;
 
-static uint16_t ModbusGetValveStatusBits(const StateMachineOutput *stateOutput); /* ´ò°ü·§ÃÅ¾µÏñÎ»Í¼ */
-static uint16_t ModbusGetDiagnosticRegisterValue(uint16_t regAddr, const DiagnosticInfo *diagnosticInfo, const StateMachineOutput *stateOutput); /* »ñÈ¡Õï¶ÏÊäÈë¼Ä´æÆ÷Öµ */
+static uint16_t ModbusGetValveStatusBits(const StateMachineOutput *stateOutput);
+static uint16_t ModbusGetDeviceIdHigh(void);
+static uint16_t ModbusGetDeviceIdLow(void);
+static uint16_t ModbusGetHardwareVersion(void);
+static uint16_t ModbusParseSoftwareVersionPart(uint8_t startIndex);
+static uint8_t ModbusIsControlHoldingRange(uint16_t startAddr, uint16_t regCount);
+static uint8_t ModbusIsUiInjectHoldingRange(uint16_t startAddr, uint16_t regCount);
+static uint16_t ModbusGetHoldingRegisterValue(uint16_t regAddr);
+static uint8_t ModbusValidateHoldingRegisterValue(uint16_t regAddr, uint16_t regValue);
+static void ModbusSetHoldingRegisterValue(uint16_t regAddr, uint16_t regValue);
+static uint16_t ModbusGetUiLiveRegisterValue(uint16_t regAddr,
+                                             const DiagnosticInfo *diagnosticInfo,
+                                             const StateMachineOutput *stateOutput);
+static uint16_t ModbusGetUiRegisterValue(uint16_t regAddr,
+                                         const DiagnosticInfo *diagnosticInfo,
+                                         const StateMachineOutput *stateOutput);
+static void ModbusSyncUiInjectRegisters(void);
+static void execute_system_command(SystemCommand cmd);
 
-/**
- * @brief  ï¿½ï¿½Î»ï¿½ï¿½ï¿½Õ»ï¿½ï¿½ï¿½ï¿½ï¿½
- * @retval ï¿½ï¿½
- */
+/* Reset the temporary RX assembly buffer. */
 void Modbus_Reset_Rx_Buffer(void)
 {
     rx_index = 0;
     memset(rx_buffer, 0, MODBUS_RX_BUFFER_SIZE);
 }
 
-/**
- * @brief  ï¿½ï¿½Ê¼ï¿½ï¿½Modbus RTU
- * @param  slave_address: ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½Õ¾ï¿½ï¿½Ö·
- * @retval ï¿½ï¿½
- */
+/* Initialize Modbus slave context and cached data. */
 void ModbusRTU_Simple_Init(uint8_t slave_address)
 {
     modbus_slave_address = slave_address;
     Modbus_Reset_Rx_Buffer();
     modbus_frame_ready = 0;
+    pending_response_length = 0U;
+    ui_inject_enable = 0U;
+    ui_inject_dirty = 0U;
+    memset(ui_inject_registers, 0, sizeof(ui_inject_registers));
 
-    // ï¿½ï¿½Ê¼ï¿½ï¿½ÏµÍ³ï¿½ï¿½ï¿½ï¿½
+    
     memset(&sys_data, 0, sizeof(SystemData));
     sys_data.system_status = STATUS_INIT;
     sys_data.fault_level = FAULT_NONE;
@@ -61,12 +70,7 @@ void ModbusRTU_Simple_Init(uint8_t slave_address)
     sys_data.request_power = 0;
 }
 
-/**
- * @brief  CRC16ï¿½ï¿½ï¿½ã£¨ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½Ö¡ï¿½ï¿½ï¿½ï¿½ã£?
- * @param  data: ï¿½ï¿½ï¿½Ý»ï¿½ï¿½ï¿½ï¿½ï¿½
- * @param  length: ï¿½ï¿½ï¿½Ý³ï¿½ï¿½ï¿½
- * @retval CRC16Öµ
- */
+/* Calculate CRC16 for a Modbus RTU frame. */
 uint16_t modbus_crc16(uint8_t *data, uint16_t length)
 {
     uint16_t crc = 0xFFFF;
@@ -75,10 +79,10 @@ uint16_t modbus_crc16(uint8_t *data, uint16_t length)
         crc ^= (uint16_t)data[i];
         for (uint8_t j = 0; j < 8; j++)
         {
-            if (crc & 0x0001)
+            if (crc & 0x0001U)
             {
                 crc >>= 1;
-                crc ^= 0xA001;
+                crc ^= 0xA001U;
             }
             else
             {
@@ -89,85 +93,68 @@ uint16_t modbus_crc16(uint8_t *data, uint16_t length)
     return crc;
 }
 
-/**
- * @brief  ï¿½ï¿½ï¿½Ö¡ï¿½Ç·ï¿½ï¿½ï¿½ï¿½ï¿?
- * @param  buffer: ï¿½ï¿½ï¿½Õ»ï¿½ï¿½ï¿½ï¿½ï¿½
- * @param  length: ï¿½Ñ½ï¿½ï¿½Õ³ï¿½ï¿½ï¿½
- * @retval 1:ï¿½ï¿½ï¿½ï¿½Ö¡ï¿½ï¿½0:ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½
- */
+/* Decide whether the current RX bytes already form a full frame. */
 uint8_t check_frame_complete(uint8_t *buffer, uint16_t length)
 {
-    // ï¿½ï¿½Ð¡Ö¡ï¿½ï¿½ï¿½ï¿½ï¿?
     if (length < MODBUS_MIN_FRAME_LEN)
     {
-        return 0;
+        return 0U;
     }
 
-    // ï¿½ï¿½ï¿½ï¿½Ö·ï¿½Ç·ï¿½Æ¥ï¿½ä£¨ï¿½Ç±ï¿½ï¿½è£¬ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½Ç°ï¿½ï¿½ï¿½Ë£ï¿½
-    if (buffer[0] != modbus_slave_address && buffer[0] != 0xFF)
+    if ((buffer[0] != modbus_slave_address) && (buffer[0] != 0xFFU))
     {
-        // ï¿½ï¿½ï¿½Ç·ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½Ö¡ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½Ã»ï¿½ï¿½ï¿½ï¿½ï¿½
         Modbus_Reset_Rx_Buffer();
-        return 0; // ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½Ú´ï¿½ï¿½ï¿½Ê±ï¿½ï¿½ï¿½ï¿½
+        return 0U;
     }
 
-    // ï¿½ï¿½ï¿½Ú¹Ì¶ï¿½ï¿½ï¿½ï¿½ÈµÄ¹ï¿½ï¿½ï¿½ï¿½ë£¬ï¿½ï¿½ï¿½ï¿½Ç·ï¿½ïµ½Ô¤ï¿½Ú³ï¿½ï¿½ï¿½
-    uint8_t func_code = buffer[1];
-
-    // ï¿½ï¿½ï¿½Ý¹ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½Ð¶ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½
-    switch (func_code)
+    switch (buffer[1])
     {
-    case 0x03: // ï¿½ï¿½ï¿½ï¿½ï¿½Ö¼Ä´ï¿½ï¿½ï¿½
-    case 0x04: // ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½Ä´ï¿½ï¿½ï¿?
-    case 0x10: // Ð´ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½Ö¼Ä´ï¿½ï¿½ï¿½
-        // ï¿½Ì¶ï¿½8ï¿½Ö½Ú£ï¿½ï¿½ï¿½Ö·1+ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½1+ï¿½ï¿½ï¿½ï¿½4+CRC2
-        return (length >= 8);
+    case 0x03:
+    case 0x04:
+        return (length >= 8U) ? 1U : 0U;
+
+    case 0x10:
+        if (length < 7U)
+        {
+            return 0U;
+        }
+        return (length >= (uint16_t)(9U + buffer[6])) ? 1U : 0U;
 
     default:
-        // ï¿½ï¿½Ö§ï¿½ÖµÄ¹ï¿½ï¿½ï¿½ï¿½ë£¬ï¿½Þ·ï¿½ï¿½Ð¶Ï³ï¿½ï¿½ï¿½
-        // ï¿½ï¿½ï¿½Ô·ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½È»ï¿½ï¿½ï¿½Ú´ï¿½ï¿½ï¿½Ê±ï¿½ï¿½ï¿½ï¿½ï¿½ì³£ï¿½ï¿½Ó¦
-        return 1;
+        return 1U;
     }
 }
 
-/**
- * @brief  ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½Õµï¿½ï¿½ï¿½ï¿½Ö½Ú£ï¿½ï¿½ï¿½UARTï¿½Ð¶ï¿½ï¿½Ðµï¿½ï¿½Ã£ï¿½
- * @param  byte: ï¿½ï¿½ï¿½Õµï¿½ï¿½ï¿½ï¿½Ö½ï¿½
- * @retval ï¿½ï¿½
- */
+/* Feed one received byte into the frame assembler. */
 void SerialProtocol_Simple_ProcessByte(uint8_t byte)
 {
-    // ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿?
+    
     if (rx_index >= MODBUS_RX_BUFFER_SIZE)
     {
         Modbus_Reset_Rx_Buffer();
     }
 
-    // ï¿½æ´¢ï¿½Ö½ï¿½
+    
     rx_buffer[rx_index++] = byte;
 
-    // ï¿½ï¿½ï¿½ï¿½Ç·ï¿½ï¿½Õµï¿½ï¿½ï¿½ï¿½ï¿½Ö?
-    if (check_frame_complete(rx_buffer, rx_index))
+    
+    if (check_frame_complete(rx_buffer, rx_index) != 0U)
     {
-        // ï¿½ï¿½ï¿½Æµï¿½ï¿½ï¿½ï¿½ï¿½Ö¡ï¿½á¹¹
-        memcpy(received_frame.buffer, rx_buffer, rx_index);
-        received_frame.length = rx_index;
-        received_frame.slave_address = rx_buffer[0];
-        received_frame.function_code = rx_buffer[1];
+        if ((modbus_frame_ready == 0U) && (pending_response_length == 0U))
+        {
+            memcpy(received_frame.buffer, rx_buffer, rx_index);
+            received_frame.length = rx_index;
+            received_frame.slave_address = rx_buffer[0];
+            received_frame.function_code = rx_buffer[1];
+            modbus_frame_ready = 1U;
+        }
 
-        // ï¿½ï¿½ï¿½ï¿½Ö¡ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½Ö¾
-        modbus_frame_ready = 1;
-
-        // ï¿½ï¿½ï¿½Ã½ï¿½ï¿½Õ»ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½×¼ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½Ò»Ö¡
+        
         Modbus_Reset_Rx_Buffer();
     }
 }
 
-/**
- * @brief  Ö´ï¿½ï¿½ÏµÍ³ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½
- * @param  cmd: ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½
- * @retval ï¿½ï¿½
- */
+/* Apply system command side effects used by holding-register writes. */
 static void execute_system_command(SystemCommand cmd)
 {
     switch (cmd)
@@ -175,237 +162,371 @@ static void execute_system_command(SystemCommand cmd)
     case CMD_SHUTDOWN:
         sys_data.system_status = STATUS_STANDBY;
         BAT_realtimeInfo.systemStatus = SYSTEM_SHUTTING_DOWN;
-				System_Start = 3;
+        System_Start = 3;
         break;
     case CMD_POWERON:
         sys_data.system_status = STATUS_RUNNING;
         BAT_realtimeInfo.systemStatus = SYSTEM_STANDBY;
+        ui_reset_reason = UI_RESET_REASON_NONE;
         System_Start = 1;
         break;
     case CMD_EMERGENCY_STOP:
         sys_data.system_status = STATUS_FAULT;
         sys_data.fault_level = FAULT_ERROR;
+        ui_reset_reason = UI_RESET_REASON_EMERGENCY_STOP;
         BAT_realtimeInfo.systemStatus = SYSTEM_PROTECT_SHUTDOWN;
         break;
     case CMD_RESET:
         sys_data.system_status = STATUS_INIT;
         sys_data.fault_level = FAULT_NONE;
-        sys_data.fault_code1 = 0;
-        sys_data.fault_code2 = 0;
-        BAT_realtimeInfo.systemStatus = SYSTEM_SHUTTING_DOWN; // need add dcdc,fan reset
+        sys_data.fault_code1 = 0U;
+        sys_data.fault_code2 = 0U;
+        ui_reset_reason = UI_RESET_REASON_CMD_RESET;
+        BAT_realtimeInfo.systemStatus = SYSTEM_SHUTTING_DOWN; 
         System_Start = 1;
+        break;
+    default:
         break;
     }
 }
 
-/* ´ò°ü·§ÃÅ¾µÏñ×´Ì¬£¬bit0 ±íÊ¾½øÇâ·§£¬bit1 ±íÊ¾ÅÅÇâ·§¡£ */
 static uint16_t ModbusGetValveStatusBits(const StateMachineOutput *stateOutput)
 {
     uint16_t value = 0U;
 
     if (stateOutput == NULL)
     {
-        /* ¸úÅÜÊä³öÎª¿ÕËµÃ÷×´Ì¬»ú¾µÏñÉÐÎ´³õÊ¼»¯£¬·µ»Ø 0 ±ÜÃâÇ°¶ËÎóÅÐ·§ÃÅ´ò¿ª¡£ */
         return 0U;
     }
 
     if (stateOutput->h2InletValveOn != 0U)
     {
-        /* bit0 ¹Ì¶¨¸ø½øÇâ·§£¬±ãÓÚÍøÒ³°´Î»½âÎö¡£ */
         value |= 0x0001U;
     }
 
     if (stateOutput->purgeValveOn != 0U)
     {
-        /* bit1 ¹Ì¶¨¸øÅÅÇâ/´µÉ¨·§£¬ºóÐøÐÂÔö·§ÃÅÊ±¼ÌÐøÏò¸ßÎ»À©Õ¹¡£ */
         value |= 0x0002U;
     }
 
     return value;
 }
 
-/* »ñÈ¡ÐÂÔöÕï¶ÏÊäÈë¼Ä´æÆ÷Öµ£¬ËùÓÐ×Ö¶Î¾ùÎªÖ»¶Á¿ìÕÕ»ò¸úÅÜ¾µÏñ¡£ */
-static uint16_t ModbusGetDiagnosticRegisterValue(uint16_t regAddr, const DiagnosticInfo *diagnosticInfo, const StateMachineOutput *stateOutput)
+static uint16_t ModbusGetDeviceIdHigh(void)
+{
+    const uint32_t uidWord0 = HAL_GetUIDw0();
+    return (uint16_t)((uidWord0 >> 16U) & 0xFFFFU);
+}
+
+static uint16_t ModbusGetDeviceIdLow(void)
+{
+    const uint32_t uidWord0 = HAL_GetUIDw0();
+    return (uint16_t)(uidWord0 & 0xFFFFU);
+}
+
+static uint16_t ModbusGetHardwareVersion(void)
+{
+#if defined(NT20AUI_V2_1)
+    return 0x0201U;
+#elif defined(NT20AUI_V2_0)
+    return 0x0200U;
+#elif defined(NT30AUDI_V2_1)
+    return 0x0201U;
+#elif defined(NT30AUDI_V2_0)
+    return 0x0200U;
+#elif defined(NT30AUDI_V1_0)
+    return 0x0100U;
+#else
+    return 0x0000U;
+#endif
+}
+
+static uint16_t ModbusParseSoftwareVersionPart(uint8_t startIndex)
 {
     uint16_t value = 0U;
+    uint8_t index = 0U;
 
+    while (index < 4U)
+    {
+        const char ch = FCU_VER[startIndex + index];
+
+        if ((ch < '0') || (ch > '9'))
+        {
+            break;
+        }
+
+        value = (uint16_t)((value * 10U) + (uint16_t)(ch - '0'));
+        index++;
+    }
+
+    return value;
+}
+
+static uint8_t ModbusIsControlHoldingRange(uint16_t startAddr, uint16_t regCount)
+{
+    if ((regCount == 0U) || (startAddr > REG_HOLDING_CONTROL_END))
+    {
+        return 0U;
+    }
+
+    return (regCount <= (uint16_t)(REG_HOLDING_CONTROL_END - startAddr + 1U)) ? 1U : 0U;
+}
+
+static uint8_t ModbusIsUiInjectHoldingRange(uint16_t startAddr, uint16_t regCount)
+{
+    if ((regCount == 0U) || (startAddr < REG_UI_INJECT_ENABLE) || (startAddr > REG_UI_INJECT_END))
+    {
+        return 0U;
+    }
+
+    return (regCount <= (uint16_t)(REG_UI_INJECT_END - startAddr + 1U)) ? 1U : 0U;
+}
+
+static uint16_t ModbusGetHoldingRegisterValue(uint16_t regAddr)
+{
+    switch (regAddr)
+    {
+    case REG_SYS_CONTROL:
+        return sys_data.system_control;
+    case REG_SYS_REQUEST_POWER:
+        return sys_data.request_power;
+    case REG_INLET_VALVE_CONTRL:
+        return sys_data.inlet_valve_in;
+    case REG_EXHAUST_VALVE_CONTRL:
+        return sys_data.exhaust_valve_in;
+    case REG_FAN_CONTRL:
+        return sys_data.fan_ctrl;
+    case REG_DCDC_CONTRL:
+        return sys_data.dcdc_ctrl;
+    case REG_UI_INJECT_ENABLE:
+        return ui_inject_enable;
+    default:
+        if ((regAddr >= REG_UI_INJECT_START) && (regAddr <= REG_UI_INJECT_END))
+        {
+            return ui_inject_registers[regAddr - REG_UI_INJECT_START];
+        }
+        return 0U;
+    }
+}
+
+static uint8_t ModbusValidateHoldingRegisterValue(uint16_t regAddr, uint16_t regValue)
+{
+    switch (regAddr)
+    {
+    case REG_SYS_CONTROL:
+        return (((regValue == 0x55U) || (regValue == 0xAAU) ||
+                 (regValue == 0xCCU) || (regValue == 0x66U)) ? 1U : 0U);
+    case REG_SYS_REQUEST_POWER:
+        return (regValue <= 3000U) ? 1U : 0U;
+    case REG_INLET_VALVE_CONTRL:
+    case REG_EXHAUST_VALVE_CONTRL:
+    case REG_FAN_CONTRL:
+    case REG_DCDC_CONTRL:
+        return 1U;
+    case REG_UI_INJECT_ENABLE:
+        return (regValue <= 1U) ? 1U : 0U;
+    default:
+        if ((regAddr >= REG_UI_INJECT_START) && (regAddr <= REG_UI_INJECT_END))
+        {
+            return 1U;
+        }
+        return 0U;
+    }
+}
+
+static void ModbusSetHoldingRegisterValue(uint16_t regAddr, uint16_t regValue)
+{
+    switch (regAddr)
+    {
+    case REG_SYS_CONTROL:
+        sys_data.system_control = regValue;
+        execute_system_command((SystemCommand)regValue);
+        break;
+    case REG_SYS_REQUEST_POWER:
+        sys_data.request_power = regValue;
+        break;
+    case REG_INLET_VALVE_CONTRL:
+        sys_data.inlet_valve_in = regValue;
+        if (regValue != 0U)
+        {
+            HSD_H2in_ctrl_ENABLE;
+        }
+        else
+        {
+            HSD_H2in_ctrl_DISABLE;
+        }
+        break;
+    case REG_EXHAUST_VALVE_CONTRL:
+        sys_data.exhaust_valve_in = regValue;
+        if (regValue != 0U)
+        {
+            HSD_H2out_ctrl_ENABLE;
+        }
+        else
+        {
+            HSD_H2out_ctrl_DISABLE;
+        }
+        break;
+    case REG_FAN_CONTRL:
+        sys_data.fan_ctrl = regValue;
+        PWM_SETState(PWM_FAN_ctrl1, 25000U, regValue, 1U);
+        break;
+    case REG_DCDC_CONTRL:
+        sys_data.dcdc_ctrl = regValue;
+        DCDC_Test_Contrl_Flag = 1U;
+        break;
+    case REG_UI_INJECT_ENABLE:
+        ui_inject_enable = (regValue != 0U) ? 1U : 0U;
+        if (ui_inject_enable == 0U)
+        {
+            ui_inject_dirty = 0U;
+        }
+        break;
+    default:
+        if ((regAddr >= REG_UI_INJECT_START) && (regAddr <= REG_UI_INJECT_END))
+        {
+            ui_inject_registers[regAddr - REG_UI_INJECT_START] = regValue;
+            ui_inject_dirty = 1U;
+        }
+        break;
+    }
+}
+
+/* Map one compact UI register address to the current exported live value. */
+static uint16_t ModbusGetUiLiveRegisterValue(uint16_t regAddr,
+                                             const DiagnosticInfo *diagnosticInfo,
+                                             const StateMachineOutput *stateOutput)
+{
     if ((diagnosticInfo == NULL) || (stateOutput == NULL))
     {
-        /* Õï¶Ï¿ìÕÕ»ò×´Ì¬¾µÏñÎª¿ÕÊ±·µ»Ø 0£¬±ÜÃâ Modbus ¶ÁÇëÇó·ÃÎÊ·Ç·¨µØÖ·¡£ */
         return 0U;
     }
 
     switch (regAddr)
     {
-    case REG_DIAG_PAYLOAD_VERSION:
-        value = MODBUS_DIAG_REGISTER_VERSION;
-        break;
-    case REG_DIAG_CURRENT_STATUS:
-        value = diagnosticInfo->currentStatus;
-        break;
-    case REG_DIAG_LAST_STATUS:
-        value = diagnosticInfo->lastStatus;
-        break;
-    case REG_DIAG_ACTIVE_BUG_NUMBER:
-        value = diagnosticInfo->activeBugNumber;
-        break;
-    case REG_DIAG_LAST_BUG_NUMBER:
-        value = diagnosticInfo->lastBugNumber;
-        break;
-    case REG_DIAG_DCDC_FAULT_CODE:
-        value = diagnosticInfo->dcdcFaultCode;
-        break;
-    case REG_DIAG_SEVERITY:
-        value = diagnosticInfo->severity;
-        break;
-    case REG_DIAG_PROTECT_ID:
-        value = diagnosticInfo->protectId;
-        break;
-    case REG_DIAG_TRIGGER_COUNT:
-        value = diagnosticInfo->triggerCount;
-        break;
-    case REG_DIAG_TICK_HIGH:
-        /* 32 Î»Ê±¼ä´Á²ð³É¸ßµÍÁ½¸ö¼Ä´æÆ÷£¬Ç°¶Ë°´ÎÞ·ûºÅ 32 Î»Æ´»ØºÁÃëÖµ¡£ */
-        value = (uint16_t)((diagnosticInfo->tickMs >> 16U) & 0xFFFFU);
-        break;
-    case REG_DIAG_TICK_LOW:
-        value = (uint16_t)(diagnosticInfo->tickMs & 0xFFFFU);
-        break;
-    case REG_DIAG_PILE_VOLTAGE_10X:
-        value = diagnosticInfo->pileVoltage10x;
-        break;
-    case REG_DIAG_PILE_CURRENT_10X:
-        value = diagnosticInfo->pileCurrent10x;
-        break;
-    case REG_DIAG_DC_VOLTAGE_10X:
-        value = diagnosticInfo->dcVoltage10x;
-        break;
-    case REG_DIAG_DC_CURRENT_10X:
-        value = diagnosticInfo->dcCurrent10x;
-        break;
-    case REG_DIAG_PILE_TEMP_C:
-        value = (uint16_t)diagnosticInfo->pileTempC;
-        break;
-    case REG_DIAG_DC_TEMP_C:
-        value = (uint16_t)diagnosticInfo->dcTempC;
-        break;
-    case REG_DIAG_ENV_TEMP_C:
-        value = (uint16_t)diagnosticInfo->envTempC;
-        break;
-    case REG_DIAG_IN_H2_PRESSURE_10X:
-        value = diagnosticInfo->inH2Pressure10x;
-        break;
-    case REG_DIAG_BOTTLE_H2_PRESSURE_10X:
-        value = diagnosticInfo->bottleH2Pressure10x;
-        break;
-    case REG_DIAG_FAN_DUTY_PCT:
-        value = stateOutput->fanDutyPct;
-        break;
-    case REG_DIAG_VALVE_STATUS_BITS:
-        value = ModbusGetValveStatusBits(stateOutput);
-        break;
-    case REG_DIAG_STATE_MACHINE_STATE:
-        value = stateOutput->state;
-        break;
-    case REG_DIAG_STATE_MACHINE_LAST:
-        value = stateOutput->lastState;
-        break;
-    case REG_DIAG_LEGACY_STATUS:
-        value = stateOutput->legacyStatus;
-        break;
-    case REG_DIAG_LEGACY_LAST_STATUS:
-        value = stateOutput->legacyLastStatus;
-        break;
-    case REG_DIAG_DCDC_ENABLE:
-        value = stateOutput->dcdcEnable;
-        break;
-    case REG_DIAG_DCDC_TARGET_VOLTAGE_10X:
-        value = stateOutput->dcdcTargetV10x;
-        break;
-    case REG_DIAG_DCDC_TARGET_CURRENT_10X:
-        value = stateOutput->dcdcTargetI10x;
-        break;
+    case REG_UI_PAYLOAD_VERSION:
+        return MODBUS_DIAG_REGISTER_VERSION;
+    case REG_UI_CURRENT_STATUS:
+        return diagnosticInfo->currentStatus;
+    case REG_UI_LAST_STATUS:
+        return diagnosticInfo->lastStatus;
+    case REG_UI_SEVERITY:
+        return diagnosticInfo->severity;
+    case REG_UI_SYSTEM_VOLTAGE_10X:
+        return sys_data.system_voltage;
+    case REG_UI_SYSTEM_CURRENT_10X:
+        return sys_data.system_current;
+    case REG_UI_STACK_VOLTAGE_10X:
+        return sys_data.stack_voltage;
+    case REG_UI_STACK_CURRENT_10X:
+        return sys_data.stack_current;
+    case REG_UI_STACK_TEMP_C:
+        return (uint16_t)sys_data.stack_temp;
+    case REG_UI_IN_H2_PRESSURE_KPA:
+        return sys_data.hydrogen_pressure;
+    case REG_UI_FAN_DUTY_PCT:
+        return sys_data.fan_opening;
+    case REG_UI_VALVE_STATUS_BITS:
+        return ModbusGetValveStatusBits(stateOutput);
+    case REG_UI_CURRENT_FAULT_CODE:
+        return diagnosticInfo->activeBugNumber;
+    case REG_UI_LAST_FAULT_CODE:
+        return diagnosticInfo->lastBugNumber;
+    case REG_UI_DCDC_FAULT_CODE:
+        return diagnosticInfo->dcdcFaultCode;
+    case REG_UI_PROTECT_SOURCE:
+        return diagnosticInfo->protectId;
+    case REG_UI_PROTECTION_TRIGGER_COUNT:
+        return diagnosticInfo->triggerCount;
+    case REG_UI_SENSOR_SELF_CHECK_BITS:
+        return ui_sensor_self_check_bits;
+    case REG_UI_START_CONDITION_BITS:
+        return ui_start_condition_bits;
+    case REG_UI_START_BLOCK_REASON:
+        return ui_start_block_reason;
+    case REG_UI_RESET_REASON:
+        return ui_reset_reason;
+    case REG_UI_STATE_MACHINE_STATE:
+        return stateOutput->state;
+    case REG_UI_STATE_MACHINE_LAST:
+        return stateOutput->lastState;
+    case REG_UI_DCDC_ENABLE:
+        return stateOutput->dcdcEnable;
+    case REG_UI_DCDC_TARGET_VOLTAGE_10X:
+        return stateOutput->dcdcTargetV10x;
+    case REG_UI_DCDC_TARGET_CURRENT_10X:
+        return stateOutput->dcdcTargetI10x;
+    case REG_UI_EVENT_TICK_HIGH:
+        return (uint16_t)((diagnosticInfo->tickMs >> 16U) & 0xFFFFU);
+    case REG_UI_EVENT_TICK_LOW:
+        return (uint16_t)(diagnosticInfo->tickMs & 0xFFFFU);
+    case REG_UI_SNAPSHOT_PILE_VOLTAGE_10X:
+        return diagnosticInfo->pileVoltage10x;
+    case REG_UI_SNAPSHOT_PILE_CURRENT_10X:
+        return diagnosticInfo->pileCurrent10x;
+    case REG_UI_SNAPSHOT_DC_VOLTAGE_10X:
+        return diagnosticInfo->dcVoltage10x;
+    case REG_UI_SNAPSHOT_DC_CURRENT_10X:
+        return diagnosticInfo->dcCurrent10x;
+    case REG_UI_SNAPSHOT_PILE_TEMP_C:
+        return (uint16_t)diagnosticInfo->pileTempC;
+    case REG_UI_SNAPSHOT_DC_TEMP_C:
+        return (uint16_t)diagnosticInfo->dcTempC;
+    case REG_UI_SNAPSHOT_ENV_TEMP_C:
+        return (uint16_t)diagnosticInfo->envTempC;
+    case REG_UI_SNAPSHOT_IN_H2_PRESSURE_10X:
+        return diagnosticInfo->inH2Pressure10x;
+    case REG_UI_SNAPSHOT_BOTTLE_H2_PRESSURE_10X:
+        return diagnosticInfo->bottleH2Pressure10x;
+    case REG_UI_DEVICE_ID_HIGH:
+        return ModbusGetDeviceIdHigh();
+    case REG_UI_DEVICE_ID_LOW:
+        return ModbusGetDeviceIdLow();
+    case REG_UI_HARDWARE_VERSION:
+        return ModbusGetHardwareVersion();
+    case REG_UI_SOFTWARE_VERSION_HIGH:
+        return ModbusParseSoftwareVersionPart(0U);
+    case REG_UI_SOFTWARE_VERSION_LOW:
+        return ModbusParseSoftwareVersionPart(4U);
     default:
-        /* Î´¶¨ÒåÕï¶Ï¼Ä´æÆ÷Í³Ò»·µ»Ø 0£¬±£³Ö Modbus ¶ÁÁ¬ÐøµØÖ·Ê±µÄ¼æÈÝÐÔ¡£ */
-        value = 0U;
-        break;
+        return 0U;
     }
-
-    return value;
 }
 
-/**
- * @brief  ï¿½ï¿½È¡ï¿½ï¿½ï¿½ï¿½Ä´ï¿½ï¿½ï¿½Ö?
- * @param  reg_addr: ï¿½Ä´ï¿½ï¿½ï¿½ï¿½ï¿½Ö·
- * @retval ï¿½Ä´ï¿½ï¿½ï¿½Öµ
- */
-static uint16_t get_input_register_value(uint16_t reg_addr, const DiagnosticInfo *diagnosticInfo, const StateMachineOutput *stateOutput)
+/* Map one compact UI register address to the currently visible value. */
+static uint16_t ModbusGetUiRegisterValue(uint16_t regAddr,
+                                         const DiagnosticInfo *diagnosticInfo,
+                                         const StateMachineOutput *stateOutput)
 {
-    uint16_t value = 0;
-
-    switch (reg_addr)
+    if ((ui_inject_enable != 0U) &&
+        (regAddr >= REG_UI_CURRENT_STATUS) &&
+        (regAddr < MODBUS_INPUT_REGISTER_COUNT))
     {
-    case REG_SYS_STATUS:
-        value = sys_data.system_status;
-        break;
-    case REG_FAULT_LEVEL:
-        value = sys_data.fault_level;
-        break;
-    case REG_OUTPUT_POWER:
-        value = sys_data.output_power;
-        break;
-    case REG_SYS_VOLTAGE:
-        value = sys_data.system_voltage;
-        break;
-    case REG_SYS_CURRENT:
-        value = sys_data.system_current;
-        break;
-    case REG_STACK_VOLTAGE:
-        value = sys_data.stack_voltage;
-        break;
-    case REG_STACK_CURRENT:
-        value = sys_data.stack_current;
-        break;
-    case REG_STACK_TEMP:
-        value = (uint16_t)sys_data.stack_temp;
-        break;
-    case REG_HYDROGEN_PRESSURE:
-        value = sys_data.hydrogen_pressure;
-        break;
-    case REG_FAN_OPENING:
-        value = sys_data.fan_opening;
-        break;
-    case REG_BLOWER_OPENING:
-        value = sys_data.blower_opening;
-        break;
-    case REG_INLET_VALVE_STAT:
-        sys_data.inlet_valve = HAL_GPIO_ReadPin(GPIOB, GPIO_PIN_5);
-        value = sys_data.inlet_valve;
-        break;
-    case REG_EXHAUST_VALVE_STAT:
-        sys_data.exhaust_valve = HAL_GPIO_ReadPin(GPIOB, GPIO_PIN_6);
-        value = sys_data.exhaust_valve;
-        break;
-    case REG_FAULT_CODE1:
-        value = sys_data.fault_code1;
-        break;
-    case REG_FAULT_CODE2:
-        value = sys_data.fault_code2;
-        break;
-    default:
-        /* ¾ÉÍøÒ³Ö»¶ÁÈ¡ 0x0000~0x000E£»0x0010 Æð½»¸øÕï¶Ï¼Ä´æÆ÷Çø´¦Àí¡£ */
-        value = ModbusGetDiagnosticRegisterValue(reg_addr, diagnosticInfo, stateOutput);
-        break;
+        return ui_inject_registers[regAddr - REG_UI_CURRENT_STATUS];
     }
 
-    return value;
+    return ModbusGetUiLiveRegisterValue(regAddr, diagnosticInfo, stateOutput);
 }
 
-/**
- * @brief  ï¿½ï¿½ï¿½ï¿½ÏµÍ³ï¿½ï¿½ï¿½Ý£ï¿½ï¿½ï¿½ï¿½ï¿½Ä´ï¿½ï¿½ï¿½ï¿½ï¿?
- * @retval ï¿½ï¿½
- * @note
- */
+static void ModbusSyncUiInjectRegisters(void)
+{
+    DiagnosticInfo diagnosticInfo = {0U};
+    StateMachineOutput stateOutput = {0U};
+    uint16_t regAddr = 0U;
+
+    DiagnosticGetInfo(&diagnosticInfo);
+    StateMachineGetOutput(&stateOutput);
+
+    for (regAddr = REG_UI_CURRENT_STATUS; regAddr < MODBUS_INPUT_REGISTER_COUNT; regAddr++)
+    {
+        ui_inject_registers[regAddr - REG_UI_CURRENT_STATUS] =
+            ModbusGetUiLiveRegisterValue(regAddr, &diagnosticInfo, &stateOutput);
+    }
+
+    ui_inject_dirty = 0U;
+}
+
+/* Refresh live measurements used by the compact UI register map. */
 void update_system_data(void)
 {
     if (BAT_realtimeInfo.systemStatus == SYSTEM_SELF_TESTING)
@@ -413,7 +534,8 @@ void update_system_data(void)
         sys_data.system_status = STATUS_INIT;
         sys_data.fault_level = FAULT_NONE;
     }
-    else if (BAT_realtimeInfo.systemStatus == SYSTEM_STANDBY || BAT_realtimeInfo.systemStatus == SYSTEM_STARTING)
+    else if ((BAT_realtimeInfo.systemStatus == SYSTEM_STANDBY) ||
+             (BAT_realtimeInfo.systemStatus == SYSTEM_STARTING))
     {
         sys_data.system_status = STATUS_STANDBY;
         sys_data.fault_level = FAULT_NONE;
@@ -433,277 +555,258 @@ void update_system_data(void)
             sys_data.fault_level = FAULT_WARNING;
         }
     }
+
     extern uint16_t debug_step;
     extern SystemState_t system_state;
     extern float duty_cyclexx;
+    (void)debug_step;
+    (void)system_state;
+    (void)duty_cyclexx;
 
     sys_data.output_power = DCDC_Current_OUT * DCDC_Voltage_OUT;
     sys_data.system_voltage = DCDC_Voltage_OUT * 10;
     sys_data.system_current = DCDC_Current_OUT * 10;
     sys_data.stack_voltage = DCDC_Voltage_IN * 10;
     sys_data.stack_current = DCDC_Current_IN * 10;
-
-     sys_data.stack_temp = Pile_Temperature;
-
+    sys_data.stack_temp = Pile_Temperature;
     sys_data.hydrogen_pressure = inH2Pressure;
-
-     sys_data.fan_opening = FAN_Duty_Data;
-
-    sys_data.blower_opening =system_state;// FIXEME: 
-		
-		sys_data.fault_code1 = System_ParaStructure.BugNumber;
+    sys_data.fan_opening = FAN_Duty_Data;
+    sys_data.fault_code1 = System_ParaStructure.BugNumber;
 }
 
-/**
- * @brief  ï¿½ï¿½ï¿½ï¿½Modbusï¿½ï¿½ï¿½ï¿½
- * @param  request: ï¿½ï¿½ï¿½ï¿½Ö¡ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½
- * @param  req_len: ï¿½ï¿½ï¿½ï¿½Ö¡ï¿½ï¿½ï¿½ï¿½
- * @param  response: ï¿½ï¿½Ó¦ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½
- * @retval ï¿½ï¿½Ó¦ï¿½ï¿½ï¿½Ý³ï¿½ï¿½È£ï¿½ï¿½ï¿½ï¿½ï¿½CRCï¿½ï¿½
- */
+/* Parse one Modbus request and build the response payload without CRC. */
 uint8_t process_modbus_request(uint8_t *request, uint16_t req_len, uint8_t *response)
 {
     if ((request == NULL) || (response == NULL))
     {
-        /* Modbus ´¦ÀíÈë¿ÚÓÉÖÐ¶Ï»º´æÇý¶¯£¬¿ÕÖ¸ÕëËµÃ÷µ÷ÓÃÁ´Òì³££¬Ö±½Ó¶ªÖ¡±ÜÃâ·ÃÎÊ·Ç·¨µØÖ·¡£ */
+        
         return 0U;
     }
 
     if (req_len < 2U)
     {
-        /* Ö¡³¤¶È²»×ãÒÔÐ¯´ø CRC Ê±²»ÄÜ¼ÌÐøÈ¡µØÖ·ºÍ¹¦ÄÜÂë£¬·ÀÖ¹¶ÌÖ¡Ô½½ç·ÃÎÊ¡£ */
+        
         return 0U;
     }
 
-    // ï¿½ï¿½ï¿½ï¿½Ö·
-    if (request[0] != modbus_slave_address && request[0] != 0xFF)
+    
+    if ((request[0] != modbus_slave_address) && (request[0] != 0xFFU))
     {
-        return 0; // ï¿½ï¿½ï¿½Ç·ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½Ö¡
+        return 0U; 
     }
 
-    uint16_t crc_calc = modbus_crc16(request, req_len - 2);
-    uint16_t crc_received = (request[req_len - 1] << 8) | request[req_len - 2];
+    uint16_t crc_calc = modbus_crc16(request, req_len - 2U);
+    uint16_t crc_received = (uint16_t)((request[req_len - 1U] << 8U) | request[req_len - 2U]);
 
     if (crc_calc != crc_received)
     {
-        return 0; // CRCï¿½ï¿½ï¿½ï¿½
+        return 0U; 
     }
 
     uint8_t func_code = request[1];
-    uint8_t response_len = 0;
+    uint8_t response_len = 0U;
 
     switch (func_code)
     {
     case 0x03:
-    { // ï¿½ï¿½ï¿½ï¿½ï¿½Ö¼Ä´ï¿½ï¿½ï¿½
-        uint16_t start_addr = (request[2] << 8) | request[3];
-        uint16_t reg_count = (request[4] << 8) | request[5];
+    { 
+        uint16_t start_addr = (uint16_t)((request[2] << 8U) | request[3]);
+        uint16_t reg_count = (uint16_t)((request[4] << 8U) | request[5]);
 
-        // ï¿½ï¿½ï¿½ï¿½Ö·ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½
-        if (reg_count == 0 || reg_count > 2 || start_addr + reg_count > 2)
+        if ((reg_count == 0U) ||
+            ((((uint32_t)reg_count) * 2U) + 5U > MODBUS_TX_BUFFER_SIZE) ||
+            ((ModbusIsControlHoldingRange(start_addr, reg_count) == 0U) &&
+             (ModbusIsUiInjectHoldingRange(start_addr, reg_count) == 0U)))
         {
             response[0] = modbus_slave_address;
-            response[1] = 0x83;
-            response[2] = 0x02;
-            return 3;
+            response[1] = 0x83U;
+            response[2] = 0x02U;
+            return 3U;
         }
 
         response[0] = modbus_slave_address;
-        response[1] = 0x03;
-        response[2] = reg_count * 2;
-        response_len = 3;
+        response[1] = 0x03U;
+        response[2] = (uint8_t)(reg_count * 2U);
+        response_len = 3U;
 
-        for (uint16_t i = 0; i < reg_count; i++)
+        for (uint16_t i = 0U; i < reg_count; i++)
         {
             uint16_t reg_addr = start_addr + i;
-            uint16_t reg_value = 0;
+            uint16_t reg_value = ModbusGetHoldingRegisterValue(reg_addr);
 
-            switch (reg_addr)
-            {
-            case REG_SYS_CONTROL:
-                reg_value = sys_data.system_control;
-                break;
-            case REG_SYS_REQUEST_POWER:
-                reg_value = sys_data.request_power;
-                break;
-            }
-
-            response[response_len++] = (reg_value >> 8) & 0xFF;
-            response[response_len++] = reg_value & 0xFF;
+            response[response_len++] = (uint8_t)((reg_value >> 8U) & 0xFFU);
+            response[response_len++] = (uint8_t)(reg_value & 0xFFU);
         }
         break;
     }
 
     case 0x04:
-    { // ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½Ä´ï¿½ï¿½ï¿?
-        uint16_t start_addr = (request[2] << 8) | request[3];
-        uint16_t reg_count = (request[4] << 8) | request[5];
+    { 
+        uint16_t start_addr = (uint16_t)((request[2] << 8U) | request[3]);
+        uint16_t reg_count = (uint16_t)((request[4] << 8U) | request[5]);
         DiagnosticInfo diagnosticInfo = {0U};
         StateMachineOutput stateOutput = {0U};
 
-        // ï¿½ï¿½ï¿½ï¿½Ö·ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½
+        
         if ((reg_count == 0U) ||
             (reg_count > MODBUS_MAX_READ_INPUT_REGS) ||
             (start_addr >= MODBUS_INPUT_REGISTER_COUNT) ||
             (reg_count > (MODBUS_INPUT_REGISTER_COUNT - start_addr)))
         {
-            /* ÇëÇó³¬³öÒÑ¶¨ÒåÊäÈë¼Ä´æÆ÷±íÊ±·µ»Ø·Ç·¨µØÖ·£¬±ÜÃâÇ°¶ËÎó¶ÁÎ´¶¨ÒåÄÚ´æ¡£ */
+            
             response[0] = modbus_slave_address;
-            response[1] = 0x84;
-            response[2] = 0x02;
-            return 3;
+            response[1] = 0x84U;
+            response[2] = 0x02U;
+            return 3U;
         }
 
-        /* ½øÈë×é°üÇ°Ö»²É¼¯Ò»´Î¿ìÕÕ£¬±£Ö¤Í¬Ò»Ö¡ÀïµÄÕï¶Ï×Ö¶ÎÀ´×ÔÍ¬Ò»¸öÊ±¿Ì¡£ */
+        
         DiagnosticGetInfo(&diagnosticInfo);
         StateMachineGetOutput(&stateOutput);
 
         response[0] = modbus_slave_address;
-        response[1] = 0x04;
+        response[1] = 0x04U;
         response[2] = (uint8_t)(reg_count * 2U);
-        response_len = 3;
+        response_len = 3U;
 
-        for (uint16_t i = 0; i < reg_count; i++)
+        for (uint16_t i = 0U; i < reg_count; i++)
         {
             uint16_t reg_addr = start_addr + i;
-            uint16_t reg_value = get_input_register_value(reg_addr, &diagnosticInfo, &stateOutput);
+            uint16_t reg_value = ModbusGetUiRegisterValue(reg_addr, &diagnosticInfo, &stateOutput);
 
-            response[response_len++] = (reg_value >> 8) & 0xFF;
-            response[response_len++] = reg_value & 0xFF;
+            response[response_len++] = (uint8_t)((reg_value >> 8U) & 0xFFU);
+            response[response_len++] = (uint8_t)(reg_value & 0xFFU);
         }
         break;
     }
 
     case 0x10:
-    { // Ð´ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½Ö¼Ä´ï¿½ï¿½ï¿½
-        uint16_t reg_addr = (request[2] << 8) | request[3];
-        uint16_t reg_value = (request[4] << 8) | request[5];
+    {
+        uint16_t start_addr = (uint16_t)((request[2] << 8U) | request[3]);
+        uint16_t reg_count = (uint16_t)((request[4] << 8U) | request[5]);
+        uint8_t byte_count = request[6];
+        uint16_t reg_values[MODBUS_MAX_WRITE_HOLDING_REGS] = {0U};
+        uint8_t write_success = 1U;
+        uint8_t sync_ui_inject_before_write = 0U;
 
-        // ï¿½ï¿½ï¿½Ä´ï¿½ï¿½ï¿½ï¿½ï¿½Ö·
-        if (reg_addr > 5)
+        if ((req_len < 9U) ||
+            (reg_count == 0U) ||
+            (reg_count > MODBUS_MAX_WRITE_HOLDING_REGS) ||
+            (byte_count != (uint8_t)(reg_count * 2U)) ||
+            (req_len != (uint16_t)(9U + byte_count)) ||
+            ((ModbusIsControlHoldingRange(start_addr, reg_count) == 0U) &&
+             (ModbusIsUiInjectHoldingRange(start_addr, reg_count) == 0U)))
         {
             response[0] = modbus_slave_address;
-            response[1] = 0x90;
-            response[2] = 0x02;
-            return 3;
+            response[1] = 0x90U;
+            response[2] = 0x02U;
+            return 3U;
         }
 
-        // Ð´ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½
-        uint8_t write_success = 0;
-        switch (reg_addr)
+        for (uint16_t i = 0U; i < reg_count; i++)
         {
-        case REG_SYS_CONTROL:
-            if (reg_value == 0x55 || reg_value == 0xAA ||
-                reg_value == 0xCC || reg_value == 0x66)
+            reg_values[i] = (uint16_t)((request[7U + i * 2U] << 8U) | request[8U + i * 2U]);
+            if (ModbusValidateHoldingRegisterValue((uint16_t)(start_addr + i), reg_values[i]) == 0U)
             {
-                sys_data.system_control = reg_value;
-                execute_system_command((SystemCommand)reg_value);
-                write_success = 1;
+                write_success = 0U;
             }
-            break;
 
-        case REG_SYS_REQUEST_POWER:
-            if (reg_value <= 3000)
+            if ((start_addr + i == REG_UI_INJECT_ENABLE) &&
+                (reg_values[i] != 0U) &&
+                (ui_inject_enable == 0U) &&
+                (ui_inject_dirty == 0U))
             {
-                sys_data.request_power = reg_value;
-                write_success = 1;
+                sync_ui_inject_before_write = 1U;
             }
-            break;
 
-        /*ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½*/
-        case REG_INLET_VALVE_CONTRL:
-            if (reg_value)
+            if (write_success == 0U)
             {
-                HSD_H2in_ctrl_ENABLE;
+                break;
             }
-            else
-            {
-                HSD_H2in_ctrl_DISABLE;
-            }
-            write_success = 1;
-            break;
-        case REG_EXHAUST_VALVE_CONTRL:
-            if (reg_value)
-            {
-                HSD_H2out_ctrl_ENABLE;
-            }
-            else
-            {
-                HSD_H2out_ctrl_DISABLE;
-            }
-            write_success = 1;
-            break;
-        case REG_FAN_CONTRL:
-            sys_data.fan_ctrl = (100 - reg_value);
-            PWM_SETState(PWM_FAN_ctrl1, 25000, reg_value, 1);
-            write_success = 1;
-            break;
-        case REG_DCDC_CONTRL:
-            sys_data.dcdc_ctrl = reg_value;
-            DCDC_Test_Contrl_Flag = 1;
-            write_success = 1;
-            break;
         }
 
-        if (!write_success)
+        if (write_success == 0U)
         {
             response[0] = modbus_slave_address;
-            response[1] = 0x90;
-            response[2] = 0x03;
-            return 3;
+            response[1] = 0x90U;
+            response[2] = 0x03U;
+            return 3U;
         }
 
-        // ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½Ó¦
+        if (sync_ui_inject_before_write != 0U)
+        {
+            ModbusSyncUiInjectRegisters();
+        }
+
+        for (uint16_t i = 0U; i < reg_count; i++)
+        {
+            uint16_t reg_addr = (uint16_t)(start_addr + i);
+            uint16_t reg_value = reg_values[i];
+            ModbusSetHoldingRegisterValue(reg_addr, reg_value);
+        }
+
         response[0] = modbus_slave_address;
-        response[1] = 0x10;
+        response[1] = 0x10U;
         response[2] = request[2];
         response[3] = request[3];
         response[4] = request[4];
         response[5] = request[5];
-        response_len = 6;
+        response_len = 6U;
         break;
     }
 
-    default: // ï¿½ï¿½Ö§ï¿½ÖµÄ¹ï¿½ï¿½ï¿½ï¿½ï¿½
+    default: 
         response[0] = modbus_slave_address;
-        response[1] = func_code | 0x80;
-        response[2] = 0x01;
-        response_len = 3;
+        response[1] = (uint8_t)(func_code | 0x80U);
+        response[2] = 0x01U;
+        response_len = 3U;
         break;
     }
 
     return response_len;
 }
 
-/**
- * @brief  ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ModbusÖ¡ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½Ñ­ï¿½ï¿½ï¿½Ðµï¿½ï¿½Ã£ï¿½
- * @retval ï¿½ï¿½
- */
+/* Handle one completed Modbus frame in the main loop. */
 void HyBMS_Simple_Callback(void)
 {
-    if (!modbus_frame_ready)
+    HAL_StatusTypeDef tx_status;
+
+    if (pending_response_length > 0U)
+    {
+        tx_status = RS485_SendResponse_IT(pending_response_buffer, pending_response_length);
+        if (tx_status == HAL_OK)
+        {
+            pending_response_length = 0U;
+        }
+        return;
+    }
+
+    if (modbus_frame_ready == 0U)
     {
         return;
     }
 
     uint8_t response[MODBUS_TX_BUFFER_SIZE];
-    uint8_t response_len = 0;
+    uint8_t response_len = 0U;
 
-    // ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½
+    
     response_len = process_modbus_request(received_frame.buffer, received_frame.length, response);
 
-    // ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½Ó¦ï¿½ï¿½ï¿½ï¿½ï¿½ï¿?
-    if (response_len > 0)
+    
+    if (response_len > 0U)
     {
-        // ï¿½ï¿½ï¿½ã²¢ï¿½ï¿½ï¿½CRC
         uint16_t crc = modbus_crc16(response, response_len);
-        response[response_len++] = crc & 0xFF;
-        response[response_len++] = (crc >> 8) & 0xFF;
+        response[response_len++] = (uint8_t)(crc & 0xFFU);
+        response[response_len++] = (uint8_t)((crc >> 8U) & 0xFFU);
 
-        // ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½Ó¦
-        RS485_SendResponse_IT(response, response_len);
+        tx_status = RS485_SendResponse_IT(response, response_len);
+        if (tx_status != HAL_OK)
+        {
+            memcpy(pending_response_buffer, response, response_len);
+            pending_response_length = response_len;
+        }
     }
 
-    // ï¿½ï¿½ï¿½ï¿½ï¿½Ö?
-    modbus_frame_ready = 0;
+    
+    modbus_frame_ready = 0U;
 }

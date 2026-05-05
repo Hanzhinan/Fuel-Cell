@@ -50,22 +50,18 @@ extern "C"
 #define DCDC_MaxCurrent 26
 #define NTC_Point_Total 39
 
-// 输入欠压保护值
 #define UV_in_prot_val 2
-// 输入过压保护值
+
 #define OV_in_prot_val 40
 
-// 输出欠压保护值
 #define UV_out_prot_val 10
-// 输出过压保护值
+
 #define OV_out_prot_val 80
-// 输出过流保护值
+
 #define OC_out_I_prot_val 25
-// DCL欠压保护值
+
 #define UV_dcl_prot_val 10
 
-
-// 输入过流保护值
 #define OC_in_I_prot_val 35
 
 #define UT_prot_val 70

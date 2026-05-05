@@ -12,24 +12,22 @@ uint8_t HwVer[3]={3,2,1};
 
 HAL_StatusTypeDef SendResponse_IT(uint8_t command, uint8_t *data, uint8_t length)
 {
-    static uint8_t tx_buffer[300]; // ��̬����������С����ʵ���������
+    static uint8_t tx_buffer[300];
     uint8_t checksum = H2BMS_Addr + command + length;
 
-    // ����֡����
-    tx_buffer[0] = 0xAA;       // ֡ͷ1
-    tx_buffer[1] = 0x55;       // ֡ͷ2
-    tx_buffer[2] = H2BMS_Addr; // ��ַ
-    tx_buffer[3] = command;    // ����
-    tx_buffer[4] = length;     // ���ݳ���
+    tx_buffer[0] = 0xAA;
+    tx_buffer[1] = 0x55;
+    tx_buffer[2] = H2BMS_Addr;
+    tx_buffer[3] = command;
+    tx_buffer[4] = length;
 
-    // ������ݲ�����У���
     for (int i = 0; i < length; i++)
     {
         tx_buffer[5 + i] = data[i];
         checksum += data[i];
     }
 
-    tx_buffer[5 + length] = checksum; // У���
+    tx_buffer[5 + length] = checksum;
 
     return RS485_SendResponse_IT(tx_buffer,6 + length);
 }
@@ -42,7 +40,7 @@ void SerialProtocol_Reset(void)
     memset(&current_frame, 0, sizeof(SerialFrame));
 }
 
-char FCU_Info[17];  // ȷ���㹻��Ļ�����
+char FCU_Info[17];
 
 void build_fcu_info(void) {
     sprintf(FCU_Info, "%s%s%s%s%s%s",FCU_Type, FCU_hardwareVer, FCU_wakeup, FCU_dclType, FCU_softwareTime, FCU_softwareVer);
@@ -172,7 +170,6 @@ void HyBMS_Callback(void)
 			SendResponse_IT(process_frame.command, tx_buffer, length);
             break;
 
-
         case DEBUG_PROTOCOL_CMD_DIAGNOSTIC:
             length = DebugBuildDiagnosticPayload(tx_buffer, sizeof(tx_buffer));
             if (length != 0U)
@@ -281,7 +278,6 @@ void SerialProtocol_ProcessByte(uint8_t byte)
     case WAIT_CHECKSUM:
         current_frame.checksum = byte;
 
-        // ��֤У���
         if (calculated_checksum == byte)
         {
             memcpy(&process_frame, &current_frame, sizeof(SerialFrame));
