@@ -39,29 +39,29 @@ float FanSpeed;
 System_ParaTypeDef System_ParaStructure;
 Battery_ParaTypeDef Battery_ParaStructure;
 int16_t DC_Temperature, Pile_Temperature;
-uint8_t FanMinSpeed1, FanMinSpeed2, FanMinSpeed3;                                                       /* ·çÉÈ·Ö¶Î×îÐ¡Õ¼¿Õ±È²ÎÊý */
-float SpeedCurrent1, SpeedCurrent2, SpeedCurrent3;                                                      /* ·çÉÈ·Ö¶ÎµçÁ÷ãÐÖµ²ÎÊý */
-int16_t PileTargetTempterature;                                                                         /* µç¶ÑÄ¿±êÎÂ¶È²ÎÊý */
-float DcDcStartVoltage;                                                                                 /* DCDC Æô¶¯ÊäÈëµçÑ¹ãÐÖµ²ÎÊý */
-float CurrentIncrease;                                                                                  /* DCDC µçÁ÷Ð±ÆÂÉÏÉý²½³¤²ÎÊý */
-float TargetVoltage;                                                                                    /* DCDC Ä¿±êÊä³öµçÑ¹²ÎÊý */
-float TargetCurrent, runCurrent;                                                                        /* DCDC Ä¿±êµçÁ÷ºÍÔËÐÐµçÁ÷²ÎÊý */
-Blow_ParaTypeDef Blow_ParaStructure[BlowPara_Num];                                                      /* ´µÉ¨²ÎÊý±í */
-int16_t DcTempTHMax[2], PileTempTHMax[2], PileTempTHMin, EvnTempTHMax[2], EvnTempTHMin;                 /* ÎÂ¶È±£»¤ãÐÖµ²ÎÊý */
-uint8_t H2ContentTHMax[2];                                                                              /* ÇâÅ¨¶È±£»¤ãÐÖµ²ÎÊý */
-float PileCurrTHMax[2], PileVoltTHMax[2], PileVoltTHMin[2], H2PressureTHMin[2];                         /* µç¶ÑµçÁ÷µçÑ¹Ñ¹Á¦ãÐÖµ²ÎÊý */
-float InH2PressureTHMax[2], InH2PressureTHMin[2], LoadVoltTHMax[2], LoadVoltTHMin[2], LoadCurrTHMax[2]; /* ½øÇâºÍ¸ºÔØãÐÖµ²ÎÊý */
-uint8_t constVol1, constPower1, constVol2, constPower2;                                                 /* ºã¹¦ÂÊ²¹³¥·Ö¶Î²ÎÊý */
-uint8_t EvnTempProtSW, H2ConceProtSW, InH2PressProtSW, H2BotPrseeProtSW;                                /* ±£»¤¿ª¹Ø²ÎÊý */
-uint8_t System_Start = 0;                                                                               /* ÏµÍ³ÆôÍ£ÃüÁî×´Ì¬ */
-float TestTargetVoltage;                                                                                /* ²âÊÔÄ£Ê½Ä¿±êµçÑ¹ */
-float TestTargetCurrent;                                                                                /* ²âÊÔÄ£Ê½Ä¿±êµçÁ÷ */
-IO_TypeDef IO_TypeStructure;                                                                            /* ²âÊÔÄ£Ê½ IO ¿ØÖÆ×Ö */
-uint8_t TestFanSpeed = 0, TestBlowInterval = 0, TestBlowTime = 0;                                       /* ²âÊÔÄ£Ê½·çÉÈºÍ´µÉ¨²ÎÊý */
-uint16_t TestPulseInterval = 0, TestPulseTime = 0;                                                      /* ²âÊÔÄ£Ê½Âö³å²ÎÊý */
-uint8_t pulse_test_flag = 0;                                                                            /* ²âÊÔÄ£Ê½Âö³åÊä³öÊ¹ÄÜ±êÖ¾ */
-uint8_t StandbyFlag = 0, StandbyCNT = 0;                                                                /* ´ý»ú¼ì²â×´Ì¬ */
-uint16_t motor_vol = 0, motor_cur = 0;                                                                  /* ¸ºÔØµçÑ¹µçÁ÷ */
+uint8_t FanMinSpeed1, FanMinSpeed2, FanMinSpeed3;                                                       /* ï¿½ï¿½ï¿½È·Ö¶ï¿½ï¿½ï¿½Ð¡Õ¼ï¿½Õ±È²ï¿½ï¿½ï¿½ */
+float SpeedCurrent1, SpeedCurrent2, SpeedCurrent3;                                                      /* ï¿½ï¿½ï¿½È·Ö¶Îµï¿½ï¿½ï¿½ï¿½ï¿½Öµï¿½ï¿½ï¿½ï¿½ */
+int16_t PileTargetTempterature;                                                                         /* ï¿½ï¿½ï¿½Ä¿ï¿½ï¿½ï¿½Â¶È²ï¿½ï¿½ï¿½ */
+float DcDcStartVoltage;                                                                                 /* DCDC ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½Ñ¹ï¿½ï¿½Öµï¿½ï¿½ï¿½ï¿½ */
+float CurrentIncrease;                                                                                  /* DCDC ï¿½ï¿½ï¿½ï¿½Ð±ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ */
+float TargetVoltage;                                                                                    /* DCDC Ä¿ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½Ñ¹ï¿½ï¿½ï¿½ï¿½ */
+float TargetCurrent, runCurrent;                                                                        /* DCDC Ä¿ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½Ðµï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ */
+Blow_ParaTypeDef Blow_ParaStructure[BlowPara_Num];                                                      /* ï¿½ï¿½É¨ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ */
+int16_t DcTempTHMax[2], PileTempTHMax[2], PileTempTHMin, EvnTempTHMax[2], EvnTempTHMin;                 /* ï¿½Â¶È±ï¿½ï¿½ï¿½ï¿½ï¿½Öµï¿½ï¿½ï¿½ï¿½ */
+uint8_t H2ContentTHMax[2];                                                                              /* ï¿½ï¿½Å¨ï¿½È±ï¿½ï¿½ï¿½ï¿½ï¿½Öµï¿½ï¿½ï¿½ï¿½ */
+float PileCurrTHMax[2], PileVoltTHMax[2], PileVoltTHMin[2], H2PressureTHMin[2];                         /* ï¿½ï¿½Ñµï¿½ï¿½ï¿½ï¿½ï¿½Ñ¹Ñ¹ï¿½ï¿½ï¿½ï¿½Öµï¿½ï¿½ï¿½ï¿½ */
+float InH2PressureTHMax[2], InH2PressureTHMin[2], LoadVoltTHMax[2], LoadVoltTHMin[2], LoadCurrTHMax[2]; /* ï¿½ï¿½ï¿½ï¿½Í¸ï¿½ï¿½ï¿½ï¿½ï¿½Öµï¿½ï¿½ï¿½ï¿½ */
+uint8_t constVol1, constPower1, constVol2, constPower2;                                                 /* ï¿½ã¹¦ï¿½Ê²ï¿½ï¿½ï¿½ï¿½Ö¶Î²ï¿½ï¿½ï¿½ */
+uint8_t EvnTempProtSW, H2ConceProtSW, InH2PressProtSW, H2BotPrseeProtSW;                                /* ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½Ø²ï¿½ï¿½ï¿½ */
+uint8_t System_Start = 0;                                                                               /* ÏµÍ³ï¿½ï¿½Í£ï¿½ï¿½ï¿½ï¿½×´Ì¬ */
+float TestTargetVoltage;                                                                                /* ï¿½ï¿½ï¿½ï¿½Ä£Ê½Ä¿ï¿½ï¿½ï¿½Ñ¹ */
+float TestTargetCurrent;                                                                                /* ï¿½ï¿½ï¿½ï¿½Ä£Ê½Ä¿ï¿½ï¿½ï¿½ï¿½ï¿½ */
+IO_TypeDef IO_TypeStructure;                                                                            /* ï¿½ï¿½ï¿½ï¿½Ä£Ê½ IO ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ */
+uint8_t TestFanSpeed = 0, TestBlowInterval = 0, TestBlowTime = 0;                                       /* ï¿½ï¿½ï¿½ï¿½Ä£Ê½ï¿½ï¿½ï¿½ÈºÍ´ï¿½É¨ï¿½ï¿½ï¿½ï¿½ */
+uint16_t TestPulseInterval = 0, TestPulseTime = 0;                                                      /* ï¿½ï¿½ï¿½ï¿½Ä£Ê½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ */
+uint8_t pulse_test_flag = 0;                                                                            /* ï¿½ï¿½ï¿½ï¿½Ä£Ê½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½Ê¹ï¿½Ü±ï¿½Ö¾ */
+uint8_t StandbyFlag = 0, StandbyCNT = 0;                                                                /* ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½×´Ì¬ */
+uint16_t motor_vol = 0, motor_cur = 0;                                                                  /* ï¿½ï¿½ï¿½Øµï¿½Ñ¹ï¿½ï¿½ï¿½ï¿½ */
 uint8_t ui_stack_temp_sensor_ok = 0U;
 uint8_t ui_in_h2_pressure_sensor_ok = 0U;
 uint8_t ui_env_temp_sensor_ok = 0U;
@@ -73,8 +73,8 @@ uint16_t ui_sensor_self_check_bits = 0U;
 uint16_t ui_start_condition_bits = 0U;
 uint16_t ui_start_block_reason = UI_START_BLOCK_NONE;
 uint16_t ui_reset_reason = UI_RESET_REASON_NONE;
-static HydrogenControlState gHydrogenControlState;       /* Çâ¿Ø/´µÉ¨ÔËÐÐÌ¬»º´æ£¬±£´æ¿çÖÜÆÚ·§ÃÅ×´Ì¬ºÍ¶¨Ê±Æ÷ */
-static TemperatureControlState gTemperatureControlState; /* ÎÂ¿Ø×´Ì¬»º´æ£¬³ÖÓÐ·çÉÈ PID ÀúÊ·Á¿ */
+static HydrogenControlState gHydrogenControlState;       /* ï¿½ï¿½ï¿½/ï¿½ï¿½É¨ï¿½ï¿½ï¿½ï¿½Ì¬ï¿½ï¿½ï¿½æ£¬ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½Ú·ï¿½ï¿½ï¿½×´Ì¬ï¿½Í¶ï¿½Ê±ï¿½ï¿½ */
+static TemperatureControlState gTemperatureControlState; /* ï¿½Â¿ï¿½×´Ì¬ï¿½ï¿½ï¿½æ£¬ï¿½ï¿½ï¿½Ð·ï¿½ï¿½ï¿½ PID ï¿½ï¿½Ê·ï¿½ï¿½ */
 static uint16_t gUiStartBlockReasonLatched = UI_START_BLOCK_NONE;
 
 static uint8_t UiIsTemperatureValid(int16_t temperature)
@@ -95,6 +95,16 @@ static uint8_t UiIsInH2PressureReady(void)
     }
 
     return ((inH2Pressure < InH2PressureTHMax[0]) && (inH2Pressure > InH2PressureTHMin[0])) ? 1U : 0U;
+}
+
+static float UiSafeDivideFloat(float numerator, float denominator)
+{
+    if ((denominator < 0.0001f) && (denominator > -0.0001f))
+    {
+        return 0.0f;
+    }
+
+    return numerator / denominator;
 }
 
 static void UiRefreshStartInterface(uint8_t dcStartVolCnt)
@@ -256,7 +266,7 @@ static void UiRefreshStartInterface(uint8_t dcStartVolCnt)
 
     ui_start_block_reason = blockReason;
 }
-/* ¼ÆËãÏµÍ³ tick ²îÖµ£¬²¢¼æÈÝ 32 Î»¼ÆÊý»ØÈÆ¡£ */
+/* ï¿½ï¿½ï¿½ï¿½ÏµÍ³ tick ï¿½ï¿½Öµï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ 32 Î»ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½Æ¡ï¿½ */
 static uint32_t safe_time_diff(uint32_t current, uint32_t previous)
 {
     return (current >= previous) ? (current - previous) : (UINT32_MAX - previous + current + 1U);
@@ -286,7 +296,7 @@ void Test_pulse_control_process(void)
 
     if (first_run)
     {
-        // ?????????????????¨®????
+        // ?????????????????ï¿½ï¿½????
         set_pulse_state(0);
         last_switch_time = current_time;
         first_run = 0;
@@ -379,10 +389,10 @@ ErrorStatus delay_ms(uint32_t ms)
 
     if (!in_delay)
     {
-        // ????¦Ì????
+        // ????ï¿½ï¿½????
         delay_start_time = current_time;
         in_delay = 1;
-        return ERROR; // ????????????¦Ä???
+        return ERROR; // ????????????ï¿½ï¿½???
     }
 
     uint32_t elapsed_time = safe_time_diff(current_time, delay_start_time);
@@ -479,7 +489,8 @@ void gpio_reset(void)
 
 uint8_t PileStableFlag = 0;
 uint32_t PileStartupTime = 0;
-
+static uint8_t dcdc_start = 0;
+static uint8_t dcdc_start_haha = 0;
 void System_StatusSW(void)
 {
     static uint8_t BlowTimeFlag = 0, DCTimeFlag = 0, DcStartVolCnt = 0, TestBlowTimeFlag = 0, SampleTimeFlag = 0,
@@ -574,33 +585,58 @@ error:
         TemperatureControlInit(&gTemperatureControlState);
         HSD_H2in_ctrl_ENABLE;
         PWM_SETState(PWM_FAN_ctrl1, 25000, 30, 1);
-        if (Time_JumpEdge(&BlowTimeFlag, &time_100ms) != 0)
+		
+		  if (Time_JumpEdge(&BlowTimeFlag, &time_100ms) != 0)
         {
-            if ((DcStartVolCnt == 0U) && (HydrogenControlStartBlow(&gHydrogenControlState) != ERROR))
-            {
-                DcStartVolCnt = 1U;
-            }
-            else
-            {
-                if (DCDC_Voltage_IN > 12.0f)
-                {
-                    DcStartVolCnt++;
-                    if (DcStartVolCnt >= 21U)
-                    {
-                        DCDC_Start();
-                        BAT_realtimeInfo.systemStatus = SYSTEM_RUNNING;
-                        DcStartVolCnt = 0U;
-                    }
-                }
-                else
-                {
-                    DcStartVolCnt = 1U;
-                }
-            }
+            if (HydrogenControlStartBlow(&gHydrogenControlState) != ERROR)
+						{
+							BAT_realtimeInfo.systemStatus = SYSTEM_RUNNING;
+							if(dcdc_start ==0){
+							
+							}
+							
+						}
+                
         }
+//        if (Time_JumpEdge(&BlowTimeFlag, &time_100ms) != 0)
+//        {
+//            if ((DcStartVolCnt == 0U) && (HydrogenControlStartBlow(&gHydrogenControlState) != ERROR))
+//            {
+//                DcStartVolCnt = 1U;
+//            }
+//            else
+//            {
+//                if (DCDC_Voltage_IN > 12.0f)
+//                {
+//                    DcStartVolCnt++;
+//                    if (DcStartVolCnt >= 21U)
+//                    {
+////                        DCDC_Start();
+//                        BAT_realtimeInfo.systemStatus = SYSTEM_RUNNING;
+//                        DcStartVolCnt = 0U;
+//                    }
+//                }
+//                else
+//                {
+//                    DcStartVolCnt = 1U;
+//                }
+//            }
+//         }
         break;
 
     case SYSTEM_RUNNING:
+			
+				if(DCDC_Voltage_IN < 18U){
+				
+				}else{
+						dcdc_start = 1;
+				}
+					if(dcdc_start == 1){
+						DCDC_Start();	
+					dcdc_start= 0;								 
+				 }	
+	
+	
         if (Time_JumpEdge(&BlowTimeFlag, &time_100ms) != 0)
         {
             HydrogenControlProcess(&gHydrogenControlState);
@@ -866,6 +902,10 @@ error:
         {
             BAT_realtimeInfo.Hy_SOC = 0;
         }
+        else if (HyCylinderCapacity == 0U)
+        {
+            BAT_realtimeInfo.Hy_SOC = 0;
+        }
         else
         {
             BAT_realtimeInfo.Hy_SOC = (HyCylinderCapacity - temp) * 100 / HyCylinderCapacity;
@@ -912,15 +952,15 @@ void updateRunCurrent(uint16_t vol, uint16_t cur)
     float power = vol * cur * 0.01f;
     if (DCDC_Voltage_OUT <= constVol1)
     {
-        runCurrent = (power + constPower1 * 10) / DCDC_Voltage_IN;
+        runCurrent = UiSafeDivideFloat((power + constPower1 * 10), DCDC_Voltage_IN);
     }
     else if (DCDC_Voltage_OUT <= constVol2)
     {
-        runCurrent = (power + constPower2 * 10) / DCDC_Voltage_IN;
+        runCurrent = UiSafeDivideFloat((power + constPower2 * 10), DCDC_Voltage_IN);
     }
     else
     {
-        runCurrent = power / DCDC_Voltage_IN;
+        runCurrent = UiSafeDivideFloat(power, DCDC_Voltage_IN);
     }
     if (runCurrent > TargetCurrent)
     {
@@ -974,14 +1014,14 @@ void EnterSleep(void)
 }
 
 /**
- * @brief ?????????ËÝ??
- * @note  ?? while(1) ????§Ö????????????§Ø???????????????
+ * @brief ?????????ï¿½ï¿½??
+ * @note  ?? while(1) ????ï¿½ï¿½????????????ï¿½ï¿½???????????????
  */
 void DCDC_Error_Monitor_Task(System_Interface_t *interface)
 {
     static DCDC_Error_t reported_error = DCDC_OK;
 
-    // 1. ?????ï“?????§Õ???????????????? CPU
+    // 1. ?????ï¿½?????ï¿½ï¿½???????????????? CPU
     if (interface->error_code == reported_error)
     {
         return;
@@ -989,10 +1029,10 @@ void DCDC_Error_Monitor_Task(System_Interface_t *interface)
 
     reported_error = interface->error_code;
 
-    // 3. ??§Ù????????????¡ä????????? switch
+    // 3. ??ï¿½ï¿½????????????ï¿½ï¿½????????? switch
     if (reported_error != DCDC_OK)
     {
-        // ??????????????¦Ë??????
+        // ??????????????ï¿½ï¿½??????
         interface->enable_cmd = false;
 
         switch (reported_error)
@@ -1012,6 +1052,6 @@ void DCDC_Error_Monitor_Task(System_Interface_t *interface)
     }
     else
     {
-        // ?????????????????¦Ë????????????
+        // ?????????????????ï¿½ï¿½????????????
     }
 }
