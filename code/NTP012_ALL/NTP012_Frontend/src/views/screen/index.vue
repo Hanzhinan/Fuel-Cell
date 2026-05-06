@@ -90,6 +90,10 @@
                   <div>
                     <span>运行结论</span><strong>{{ overviewVerdictText }}</strong>
                     <p>{{ overviewVerdictNote }}</p>
+                    <div class="runtime-meta">
+                      <b>启动计时</b><strong>{{ startupTimerText }}</strong>
+                      <small>{{ startupTimerHint }}</small>
+                    </div>
                     <div class="tag-row">
                       <em v-for="tag in overviewStatusTags" :key="tag">{{ tag }}</em>
                     </div>
@@ -204,7 +208,7 @@
                     <strong>OTA 固件升级</strong>
                     <p>当前版本 SW {{ softwareVersionDisplayText }}</p>
                   </div>
-                  <button type="button" @click="showMockNotice">›</button>
+                  <button type="button" disabled title="OTA功能待接入">›</button>
                 </div>
               </article>
             </aside>
@@ -220,9 +224,9 @@
                 <p>实时曲线 / 启动条件 / 错误码映射 / 保护故障</p>
               </div>
               <div class="tool-row">
-                <button type="button" @click="showMockNotice">抓取快照</button
-                ><button type="button" @click="showMockNotice">暂停刷新</button
-                ><button type="button" @click="showMockNotice">
+                <button type="button" disabled title="功能待接入">抓取快照</button
+                ><button type="button" disabled title="功能待接入">暂停刷新</button
+                ><button type="button" disabled title="功能待接入">
                   导出诊断包</button
                 ><span>低速链路模式：仅刷新关键诊断量</span>
               </div>
@@ -273,13 +277,13 @@
                 >
               </div>
               <div class="tool-row">
-                <button class="log-tool time-range" type="button" @click="showMockNotice">
+                <button class="log-tool time-range" type="button" disabled title="功能待接入">
                   <el-icon><Calendar /></el-icon><span>选择时间段</span><i>▾</i></button
-                ><button class="log-tool" type="button" @click="showMockNotice">
+                ><button class="log-tool" type="button" disabled title="功能待接入">
                   <el-icon><Download /></el-icon><span>导出CSV</span></button
-                ><button class="log-tool" type="button" @click="showMockNotice">
+                ><button class="log-tool" type="button" disabled title="功能待接入">
                   <el-icon><Upload /></el-icon><span>导出诊断包</span></button
-                ><button class="log-tool" type="button" @click="showMockNotice">
+                ><button class="log-tool" type="button" disabled title="功能待接入">
                   <el-icon><FolderOpened /></el-icon><span>载入历史文件</span>
                 </button>
               </div>
@@ -331,12 +335,12 @@
                 <p>通信方式 / 目标参数 / 保护阈值 / 日志策略 / 云端接入</p>
               </div>
               <div class="tool-row">
-                <button type="button" @click="showMockNotice">
+                <button type="button" disabled title="功能待接入">
                   读取设备配置</button
-                ><button class="primary" type="button" @click="showMockNotice">
+                ><button class="primary" type="button" disabled title="功能待接入">
                   保存到设备</button
-                ><button type="button" @click="showMockNotice">恢复默认</button
-                ><button type="button" @click="showMockNotice">导出配置</button
+                ><button type="button" @click="handleRestoreSettingsDefaults">恢复默认</button
+                ><button type="button" disabled title="功能待接入">导出配置</button
                 ><span class="warn-pill">未保存更改 0</span>
               </div>
             </div>
@@ -419,15 +423,16 @@
                 </div>
                 <div class="action-line">
                   <span>低速链路建议仅刷新关键诊断量</span
-                  ><button type="button" @click="showMockNotice">
+                  ><button type="button" @click="handleSerialConnect">
                     测试连接
                   </button
                   ><button
                     class="primary-action"
                     type="button"
-                    @click="showMockNotice"
+                    :disabled="communicationApplyBusy"
+                    @click="handleApplyCommunicationSettings"
                   >
-                    应用通信设置
+                    {{ communicationApplyBusy ? "应用中..." : "应用通信设置" }}
                   </button>
                 </div>
               </article>
@@ -490,7 +495,7 @@
                   >
                     {{ targetApplyBusy ? "应用中..." : "应用目标参数" }}
                   </button
-                  ><button type="button" @click="showMockNotice">
+                  ><button type="button" @click="handleResetTargetDefaults">
                     写入默认值
                   </button>
                 </div>
@@ -535,7 +540,7 @@
                   <span>MQTT/HTTP预留</span
                   ><span class="warn">Token未配置</span>
                 </div>
-                <button type="button" @click="showMockNotice">
+                <button type="button" disabled title="功能待接入">
                   配置云端接入
                 </button>
               </article>
@@ -587,11 +592,12 @@
                   <button
                     class="danger-outline"
                     type="button"
-                    @click="showMockNotice"
+                    disabled
+                    title="功能待接入"
                   >
                     申请修改
                   </button
-                  ><button type="button" @click="showMockNotice">
+                  ><button type="button" disabled title="功能待接入">
                     查看当前阈值
                   </button>
                 </div>
@@ -642,11 +648,12 @@
                   <button
                     class="primary-action"
                     type="button"
-                    @click="showMockNotice"
+                    disabled
+                    title="功能待接入"
                   >
                     应用日志策略
                   </button
-                  ><button type="button" @click="showMockNotice">
+                  ><button type="button" disabled title="功能待接入">
                     清理本地缓存
                   </button>
                 </div>
@@ -661,13 +668,14 @@
                   ><span>OTA状态<strong>未升级</strong></span>
                 </div>
                 <div class="action-line">
-                  <button type="button" @click="showMockNotice">检查OTA</button
-                  ><button type="button" @click="showMockNotice">
+                  <button type="button" disabled title="功能待接入">检查OTA</button
+                  ><button type="button" disabled title="功能待接入">
                     导入固件</button
                   ><button
                     class="danger-outline"
                     type="button"
-                    @click="showMockNotice"
+                    disabled
+                    title="功能待接入"
                   >
                     重启设备
                   </button>
@@ -795,9 +803,10 @@ type TableRow = Record<string, string>;
 
 const activePage = ref<PageKey>("overview");
 const activeLogFilter = ref<LogFilterKey>("all");
+const timelineSearchQuery = ref("");
 const targetVoltage = ref(54.0);
 const targetCurrent = ref(20.0);
-const pollInterval = ref(1.0);
+const pollInterval = ref(0.5);
 const baudRate = ref("9600");
 const protocol = ref("modbus");
 const serialLink = ref("485");
@@ -829,8 +838,8 @@ const lastSerialFrameTimestamp = ref<number | null>(null);
 const realtimeSnapshot = ref<ModbusRealtimeSnapshot | null>(null);
 const wallClockMs = ref(Date.now());
 const stateEnteredAt = ref<number | null>(null);
-const lastTransitionText = ref("STANDBY → STARTING");
-const currentStateDurationText = ref("38.2s");
+const lastTransitionText = ref("--");
+const currentStateDurationText = ref("--");
 const lastNonZeroFaultCode = ref(0);
 const protectionTriggerCount = ref(0);
 const lastProtectionSource = ref("无");
@@ -838,8 +847,12 @@ const resetStatusText = ref("未复位");
 const hasRealtimeChartData = ref(false);
 const controlCommandBusy = ref<string | null>(null);
 const targetApplyBusy = ref(false);
+const communicationApplyBusy = ref(false);
+const startupTimerArmed = ref(false);
+const startupTimerStartedAt = ref<number | null>(null);
+const startupTimerLastDurationMs = ref<number | null>(null);
 
-const chartPointLimit = 11;
+const chartHistoryWindowMs = 10 * 60 * 1000;
 const legacyFaultTextMap: Record<number, string> = {
   9: "氢气供压不足",
   12: "电压过压",
@@ -856,6 +869,7 @@ const voltageChart = reactive({
   subtitle: "系统电压 / 电堆电压",
   unit: "V",
   categories: [] as string[],
+  timestamps: [] as number[],
   yMin: 15,
   yMax: 60,
   yInterval: 5,
@@ -881,6 +895,7 @@ const currentChart = reactive({
   subtitle: "系统电流 / 电堆电流",
   unit: "A",
   categories: [] as string[],
+  timestamps: [] as number[],
   yMin: 0,
   yMax: 10,
   yInterval: 2,
@@ -906,6 +921,7 @@ const temperatureChart = reactive({
   subtitle: "电堆温度",
   unit: "°C",
   categories: [] as string[],
+  timestamps: [] as number[],
   yMin: 0,
   yMax: 100,
   yInterval: 10,
@@ -944,6 +960,15 @@ const getProtectionSourceText = (faultText: string): string => {
 
 const formatDurationText = (durationMs: number): string =>
   `${Math.max(0, durationMs / 1000).toFixed(1)}s`;
+
+const formatElapsedTimerText = (durationMs: number): string => {
+  const totalSeconds = Math.max(0, Math.floor(durationMs / 1000));
+  const hours = Math.floor(totalSeconds / 3600);
+  const minutes = Math.floor((totalSeconds % 3600) / 60);
+  const seconds = totalSeconds % 60;
+  const pad = (value: number) => value.toString().padStart(2, "0");
+  return `${pad(hours)}:${pad(minutes)}:${pad(seconds)}`;
+};
 
 const formatDateTimeLabel = (timestampMs: number): string => {
   const date = new Date(timestampMs);
@@ -1027,6 +1052,27 @@ const protocolVersionDisplayText = computed(() => {
   if (!snapshot) return "Modbus v4";
   return snapshot.payloadSupported ? "Modbus v4" : "Modbus 未识别";
 });
+const startupTimerText = computed(() => {
+  if (startupTimerStartedAt.value != null) {
+    return formatElapsedTimerText(wallClockMs.value - startupTimerStartedAt.value);
+  }
+  if (startupTimerLastDurationMs.value != null) {
+    return formatElapsedTimerText(startupTimerLastDurationMs.value);
+  }
+  if (startupTimerArmed.value) {
+    return "等待建压";
+  }
+  return "--";
+});
+const startupTimerHint = computed(() => {
+  if (startupTimerStartedAt.value != null) {
+    return "点击开机后，电堆电压大于 18V 开始计时";
+  }
+  if (startupTimerArmed.value) {
+    return "已收到开机操作，等待电堆电压大于 18V";
+  }
+  return "未开始计时";
+});
 const getActiveFaultCode = (snapshot: ModbusRealtimeSnapshot | null): number => {
   if (!snapshot) return 0;
   return snapshot.currentFaultCode || 0;
@@ -1036,29 +1082,35 @@ const hasBitFlag = (value: number | null | undefined, bitIndex: number): boolean
   value != null && ((value >> bitIndex) & 0x0001) === 0x0001;
 
 const resetChartSeries = (
-  chart: { categories: string[]; series: Array<{ data: number[] }> },
+  chart: { categories: string[]; timestamps: number[]; series: Array<{ data: number[] }> },
 ): void => {
   chart.categories.splice(0, chart.categories.length);
+  chart.timestamps.splice(0, chart.timestamps.length);
   chart.series.forEach((series) => {
     series.data.splice(0, series.data.length);
   });
 };
 
 const pushChartPoint = (
-  chart: { categories: string[]; series: Array<{ data: number[] }> },
+  chart: { categories: string[]; timestamps: number[]; series: Array<{ data: number[] }> },
   timeLabel: string,
+  timestampMs: number,
   values: number[],
 ): void => {
   chart.categories.push(timeLabel);
-  if (chart.categories.length > chartPointLimit) {
-    chart.categories.splice(0, chart.categories.length - chartPointLimit);
-  }
+  chart.timestamps.push(timestampMs);
   chart.series.forEach((series, index) => {
     series.data.push(values[index] ?? 0);
-    if (series.data.length > chartPointLimit) {
-      series.data.splice(0, series.data.length - chartPointLimit);
-    }
   });
+
+  const cutoffTimestamp = timestampMs - chartHistoryWindowMs;
+  while (chart.timestamps.length && chart.timestamps[0]! < cutoffTimestamp) {
+    chart.timestamps.shift();
+    chart.categories.shift();
+    chart.series.forEach((series) => {
+      series.data.shift();
+    });
+  }
 };
 
 const getAxisStep = (range: number): number => {
@@ -1304,6 +1356,15 @@ const timeline = computed(() => {
 
 const filteredTimeline = computed(() =>
   timeline.value.filter((item) => {
+    const keyword = timelineSearchQuery.value.trim().toLowerCase();
+    const matchesKeyword =
+      !keyword ||
+      item.time.toLowerCase().includes(keyword) ||
+      item.type.toLowerCase().includes(keyword) ||
+      item.text.toLowerCase().includes(keyword);
+    if (!matchesKeyword) {
+      return false;
+    }
     switch (activeLogFilter.value) {
       case "event":
         return item.type === "\u72b6\u6001" || item.type === "\u52a8\u4f5c" || item.type === "\u63d0\u793a";
@@ -1815,12 +1876,15 @@ const diagnosticStartupSteps = computed(() => {
   const intakeReady = snapshot?.payloadSupported
     ? hasBitFlag(snapshot.startConditionBits, 4)
     : snapshot?.intakeValveCode === 1;
-  const blowComplete = snapshot?.payloadSupported
-    ? hasBitFlag(snapshot.startConditionBits, 6)
-    : snapshot?.exhaustValveCode === 0;
   const dcdcAllowed = snapshot?.payloadSupported
-    ? hasBitFlag(snapshot.startConditionBits, 7)
+    ? hasBitFlag(snapshot.startConditionBits, 7) || snapshot.dcdcEnableCode !== 0 || running
     : running;
+  const blowCompleteByBit = snapshot?.payloadSupported
+    ? hasBitFlag(snapshot.startConditionBits, 6)
+    : false;
+  const blowComplete = snapshot?.payloadSupported
+    ? blowCompleteByBit || dcdcAllowed || snapshot.dcdcEnableCode !== 0 || running
+    : snapshot?.exhaustValveCode === 0;
 
   return [
     {
@@ -1837,7 +1901,9 @@ const diagnosticStartupSteps = computed(() => {
     },
     {
       name: "\u5439\u626b\u5b8c\u6210",
-      time: blowComplete ? "\u5df2\u5b8c\u6210" : "\u7b49\u5f85\u4e2d",
+      time: blowComplete
+        ? (blowCompleteByBit ? "\u5df2\u5b8c\u6210" : "\u63a8\u65ad\u5b8c\u6210")
+        : "\u7b49\u5f85\u4e2d",
       status: blowComplete ? "pass" : "wait",
       mark: blowComplete ? "\u2713" : "\u25cb",
     },
@@ -1903,8 +1969,45 @@ const sparkPolyline = (values: number[]) => {
     })
     .join(" ");
 };
-const showMockNotice = () =>
-  ElMessage.info("当前仍为 Mock UI，此按钮仅做演示提示。");
+
+const resetCommunicationSettings = (): void => {
+  pollInterval.value = 0.5;
+  baudRate.value = "9600";
+  protocol.value = "modbus";
+  serialLink.value = "485";
+  dataBits.value = "8";
+  stopBits.value = "1";
+  deviceId.value = "01";
+};
+
+const resetTargetDefaults = (): void => {
+  targetVoltage.value = 54.0;
+  targetCurrent.value = 20.0;
+  fanDuty.value = 30;
+  dcdcMode.value = "cv";
+};
+
+const resetProtectDefaults = (): void => {
+  pileOverVoltage.value = 58;
+  pileLowVoltage.value = 12;
+  tempLimit.value = 85;
+  pressureLow.value = 100;
+  commTimeout.value = 3;
+};
+
+const resetLogPolicyDefaults = (): void => {
+  logStart.value = 1;
+  logStable.value = 5;
+  freezeWindow.value = "10-30";
+  cacheHours.value = 24;
+};
+
+const resetCloudDefaults = (): void => {
+  apiUrl.value = "";
+  cloudDeviceId.value = "";
+  cloudPeriod.value = 5;
+  cloudAck.value = "ack";
+};
 
 const getActiveDeviceAddress = (): number =>
   Number.parseInt(deviceId.value, 10) || 1;
@@ -1946,6 +2049,20 @@ const handleSystemControlCommand = async (
       startAddress: 0x0000,
       values: [value],
     });
+    if (action === "poweron") {
+      startupTimerArmed.value = true;
+      startupTimerStartedAt.value = null;
+      startupTimerLastDurationMs.value = null;
+    } else {
+      if (startupTimerStartedAt.value != null) {
+        startupTimerLastDurationMs.value = Math.max(
+          0,
+          wallClockMs.value - startupTimerStartedAt.value,
+        );
+      }
+      startupTimerArmed.value = false;
+      startupTimerStartedAt.value = null;
+    }
     ElMessage.success(`${label}命令已发送。`);
   } catch (error) {
     const message =
@@ -1994,6 +2111,55 @@ const handleApplyTargetSettings = async (): Promise<void> => {
   }
 };
 
+const connectWithCurrentSettings = async (): Promise<void> => {
+  await connectBrowserSerial({
+    baudRate: Number(baudRate.value),
+    dataBits: Number(dataBits.value),
+    stopBits: Number(stopBits.value) === 2 ? 2 : 1,
+    pollIntervalMs: Math.max(200, Math.round(Number(pollInterval.value) * 1000)),
+    deviceAddress: getActiveDeviceAddress(),
+  });
+};
+
+const handleApplyCommunicationSettings = async (): Promise<void> => {
+  if (!isBrowserSerialSupported()) {
+    ElMessage.error("当前浏览器不支持 Web Serial，请使用 Chrome 或 Edge。");
+    return;
+  }
+
+  communicationApplyBusy.value = true;
+  try {
+    if (serialConnectionState.value === "connected") {
+      await disconnectBrowserSerial();
+    }
+    await connectWithCurrentSettings();
+    ElMessage.success("通信设置已应用。");
+  } catch (error) {
+    if (error instanceof DOMException && error.name === "NotFoundError") {
+      ElMessage.warning("你取消了串口选择。");
+      return;
+    }
+    const message = error instanceof Error ? error.message : "通信设置应用失败。";
+    ElMessage.error(message);
+  } finally {
+    communicationApplyBusy.value = false;
+  }
+};
+
+const handleRestoreSettingsDefaults = (): void => {
+  resetCommunicationSettings();
+  resetTargetDefaults();
+  resetProtectDefaults();
+  resetLogPolicyDefaults();
+  resetCloudDefaults();
+  ElMessage.success("已恢复本页默认设置。");
+};
+
+const handleResetTargetDefaults = (): void => {
+  resetTargetDefaults();
+  ElMessage.success("已恢复目标参数默认值。");
+};
+
 const handleSerialConnect = async () => {
   if (!isBrowserSerialSupported()) {
     ElMessage.error(
@@ -2010,13 +2176,7 @@ const handleSerialConnect = async () => {
     }
 
     ElMessage.info("请在弹窗中选择 COM3 或 COM4。");
-    await connectBrowserSerial({
-      baudRate: Number(baudRate.value),
-      dataBits: Number(dataBits.value),
-      stopBits: Number(stopBits.value) === 2 ? 2 : 1,
-      pollIntervalMs: Math.max(200, Math.round(Number(pollInterval.value) * 1000)),
-      deviceAddress: getActiveDeviceAddress(),
-    });
+    await connectWithCurrentSettings();
     ElMessage.success("串口已连接，正在轮询实时快照。");
   } catch (error) {
     if (error instanceof DOMException && error.name === "NotFoundError") {
@@ -2052,9 +2212,20 @@ onMounted(() => {
   stopRealtimeSnapshotSync = subscribeRealtimeSnapshots((snapshot: ModbusRealtimeSnapshot) => {
     const previousState = realtimeSnapshot.value?.systemStateText ?? null;
     const nextFaultCode = getActiveFaultCode(snapshot);
+    const startupVoltageReady = snapshot.stackVoltage > 18;
 
     realtimeSnapshot.value = snapshot;
     wallClockMs.value = snapshot.receivedAt;
+
+    if (startupTimerArmed.value && startupTimerStartedAt.value == null && startupVoltageReady) {
+      startupTimerStartedAt.value = snapshot.receivedAt;
+    }
+    if (startupTimerStartedAt.value != null) {
+      startupTimerLastDurationMs.value = Math.max(
+        0,
+        snapshot.receivedAt - startupTimerStartedAt.value,
+      );
+    }
 
     if (!stateEnteredAt.value || previousState !== snapshot.systemStateText) {
       if (previousState) {
@@ -2079,15 +2250,15 @@ onMounted(() => {
     }
 
     const timeLabel = formatTimeLabel(snapshot.receivedAt);
-    pushChartPoint(voltageChart, timeLabel, [
+    pushChartPoint(voltageChart, timeLabel, snapshot.receivedAt, [
       snapshot.systemVoltage,
       snapshot.stackVoltage,
     ]);
-    pushChartPoint(currentChart, timeLabel, [
+    pushChartPoint(currentChart, timeLabel, snapshot.receivedAt, [
       snapshot.systemCurrent,
       snapshot.stackCurrent,
     ]);
-    pushChartPoint(temperatureChart, timeLabel, [snapshot.stackTemperature]);
+    pushChartPoint(temperatureChart, timeLabel, snapshot.receivedAt, [snapshot.stackTemperature]);
     pushMetricSparkPoint(pressureSparkHistory.value, snapshot.hydrogenPressure);
     pushMetricSparkPoint(fanSparkHistory.value, snapshot.fanDuty);
     updateChartAxisRange(voltageChart, {
@@ -2288,7 +2459,10 @@ const StartupTraceCard = defineComponent({
 });
 const EventTimelineCard = defineComponent({
   setup() {
-    const activeIndex = ref(5);
+    const activeIndex = ref(0);
+    const moveToLatest = () => {
+      activeIndex.value = Math.max(filteredTimeline.value.length - 1, 0);
+    };
     return () =>
       h("article", { class: "panel-card timeline-card" }, [
         h("div", { class: "panel-head timeline-head" }, [
@@ -2301,7 +2475,10 @@ const EventTimelineCard = defineComponent({
             ),
             h("input", {
               placeholder: "搜索事件 / 错误码",
-              onInput: showMockNotice,
+              value: timelineSearchQuery.value,
+              onInput: (event: Event) => {
+                timelineSearchQuery.value = (event.target as HTMLInputElement).value;
+              },
             }),
           ]),
         ]),
@@ -2337,7 +2514,11 @@ const EventTimelineCard = defineComponent({
           h("span", `共 ${filteredTimeline.value.length} 条事件`),
           h(
             "button",
-            { type: "button", onClick: showMockNotice },
+            {
+              type: "button",
+              disabled: filteredTimeline.value.length === 0,
+              onClick: moveToLatest,
+            },
             [
               h(ElIcon, { size: 13 }, { default: () => h(Position) }),
               h("span", "跳至最新"),
@@ -2382,7 +2563,11 @@ const FreezeCard = defineComponent({
           ),
           h(
             "button",
-            { class: "freeze-action", type: "button", onClick: showMockNotice },
+            {
+              class: "freeze-action",
+              type: "button",
+              disabled: !realtimeSnapshot.value || realtimeSnapshot.value.currentFaultCode === 0,
+            },
             "查看冻结片段",
           ),
         ]),
@@ -2628,6 +2813,8 @@ button {
 }
 button:disabled {
   cursor: not-allowed;
+  opacity: 0.52;
+  box-shadow: none;
 }
 .icon-button,
 .user-button {

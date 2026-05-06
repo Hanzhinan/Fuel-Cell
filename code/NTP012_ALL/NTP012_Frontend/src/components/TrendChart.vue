@@ -47,6 +47,7 @@ const props = defineProps<{
   subtitle: string;
   unit: string;
   categories: string[];
+  timestamps?: number[];
   series: TrendSeries[];
   yMin?: number;
   yMax?: number;
@@ -58,10 +59,10 @@ const chartEl = ref<HTMLDivElement | null>(null);
 const activeRange = ref<"live" | "1m" | "5m" | "10m">("live");
 let chart: echarts.ECharts | null = null;
 const rangeOptions = [
-  { key: "live", label: "实时", maxPoints: null },
-  { key: "1m", label: "1分钟", maxPoints: 60 },
-  { key: "5m", label: "5分钟", maxPoints: 300 },
-  { key: "10m", label: "10分钟", maxPoints: 600 },
+  { key: "live", label: "实时", windowMs: 30_000 },
+  { key: "1m", label: "1分钟", windowMs: 60_000 },
+  { key: "5m", label: "5分钟", windowMs: 5 * 60_000 },
+  { key: "10m", label: "10分钟", windowMs: 10 * 60_000 },
 ] as const;
 
 const formatAxisTimeLabel = (value: number): string => {
@@ -78,24 +79,38 @@ const buildFallbackCategories = (): string[] => {
   );
 };
 
-const currentRangeMaxPoints = computed(() => {
+const currentRangeWindowMs = computed(() => {
   const current = rangeOptions.find((item) => item.key === activeRange.value);
-  return current?.maxPoints ?? null;
+  return current?.windowMs ?? null;
+});
+
+const displayedIndices = computed(() => {
+  const baseCategories = props.categories.length ? props.categories : buildFallbackCategories();
+  if (!props.timestamps?.length || props.timestamps.length !== baseCategories.length) {
+    return baseCategories.map((_, index) => index);
+  }
+
+  const latestTimestamp = props.timestamps[props.timestamps.length - 1] ?? 0;
+  const cutoffTimestamp = latestTimestamp - currentRangeWindowMs.value;
+  const indices = props.timestamps
+    .map((timestamp, index) => ({ timestamp, index }))
+    .filter((item) => item.timestamp >= cutoffTimestamp)
+    .map((item) => item.index);
+
+  return indices.length ? indices : [baseCategories.length - 1];
 });
 
 const displayedCategories = computed(() => {
   const baseCategories = props.categories.length
     ? props.categories
     : buildFallbackCategories();
-  const maxPoints = currentRangeMaxPoints.value;
-  return maxPoints == null ? baseCategories : baseCategories.slice(-maxPoints);
+  return displayedIndices.value.map((index) => baseCategories[index] ?? "");
 });
 
 const displayedSeries = computed(() => {
-  const maxPoints = currentRangeMaxPoints.value;
   return props.series.map((item) => ({
     ...item,
-    data: maxPoints == null ? item.data : item.data.slice(-maxPoints),
+    data: displayedIndices.value.map((index) => item.data[index] ?? 0),
   }));
 });
 

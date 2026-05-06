@@ -31,6 +31,7 @@ export interface TrendChartData {
   subtitle: string;
   unit: string;
   categories: string[];
+  timestamps?: number[];
   series: TrendSeries[];
   yMin?: number;
   yMax?: number;

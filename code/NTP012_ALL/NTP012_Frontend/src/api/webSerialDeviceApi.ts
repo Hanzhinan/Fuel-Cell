@@ -139,7 +139,7 @@ const pollSnapshotOnce = async (): Promise<void> => {
 const startPolling = (pollIntervalMs: number): void => {
   stopPolling();
 
-  const intervalMs = Math.max(200, Math.round(pollIntervalMs || 1000));
+  const intervalMs = Math.max(200, Math.round(pollIntervalMs || 500));
   pollTimer = setInterval(() => {
     void pollSnapshotOnce().catch((error) => {
       console.warn("[NTP012 serial poll error]", error);
@@ -162,7 +162,7 @@ export const connectBrowserSerial = async (
     stopBits: options.stopBits,
   });
 
-  startPolling(options.pollIntervalMs ?? 1000);
+  startPolling(options.pollIntervalMs ?? 500);
   await pollSnapshotOnce();
 };
 
