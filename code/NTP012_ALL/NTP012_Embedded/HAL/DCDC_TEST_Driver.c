@@ -142,27 +142,36 @@ void DCDC_Control_ISR(void)
 
     if (system_state != SYS_IDLE)
     {
-					static uint16_t undervolt_cnt2= 0;
+				static uint16_t over_current_cnt = 0;
         if (i_input >= I_CRITICAL_LIMIT)
         {
 
-					if (++undervolt_cnt2 > 15)
+					if (++over_current_cnt  > 15)
             { // 连续 5ms 欠压才关断
                 DCDC_ForceShutdown(DCDC_ERR_OVER_I);
             }
             return;
         }
-					static uint16_t undervolt_cnt1 = 0;
-				
+				else
+				{
+						over_current_cnt = 0U;
+				}
+
+				static uint16_t over_voltage_cnt = 0;
+
         if (v_bus >= V_BUS_MAX_LINIT)
         {
-					 if (++undervolt_cnt1 > 15)
+					 if (++over_voltage_cnt > 15)
             { // 连续 5ms 欠压才关断
                 DCDC_ForceShutdown(DCDC_ERR_OVER_V);
             }
-           
+
             return;
         }
+				else
+				{
+						over_voltage_cnt = 0U;
+				}
 
         static uint16_t undervolt_cnt = 0;
         /* 欠压保护 */
@@ -262,7 +271,7 @@ void DCDC_Control_ISR(void)
                 // 1. 让参考电压从当前实际输入电压缓慢爬升到目标电压
                 if (v_ref_soft < V_BUS_TARGET)
                 {
-                    v_ref_soft += 0.25f; // 每 10ms 增加 0.5V
+                    v_ref_soft += 0.05f; // 每 10ms 增加 0.5V
                 }
                 else if (v_bus > (V_BUS_TARGET * 0.9f) && i_input < (I_MAX_LIMIT * 0.5f))
                 {
