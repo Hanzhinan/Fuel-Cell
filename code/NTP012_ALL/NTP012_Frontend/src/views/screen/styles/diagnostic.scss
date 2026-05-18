@@ -1,0 +1,109 @@
+.diagnostic-stats,
+.log-stats,
+.settings-stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
+}
+.summary-card strong {
+  display: block;
+  margin: 8px 0 6px;
+  font-size: 20px;
+}
+.summary-card p {
+  color: var(--muted);
+  font-size: 12px;
+}
+.diagnostic-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 380px;
+  gap: 14px;
+}
+.diagnostic-center {
+  display: grid;
+  gap: 14px;
+}
+.diag-row {
+  display: grid;
+  gap: 14px;
+}
+.diag-row.top {
+  grid-template-columns: minmax(0, 1fr) 360px;
+}
+.diag-row.bottom {
+  grid-template-columns: minmax(0, 1fr) 360px;
+}
+.mapping-list,
+.event-timeline {
+  display: grid;
+  gap: 10px;
+}
+.mapping-list span {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 0;
+  color: #5b6680;
+}
+.mapping-list b {
+  font-weight: 700;
+}
+.mapping-list strong {
+  color: #17233f;
+}
+.danger-text {
+  color: var(--red) !important;
+}
+.trace-mini {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(64px, 1fr));
+  overflow: auto;
+}
+.trace-mini .step {
+  padding: 4px 0;
+}
+.trace-mini .step span {
+  width: 30px;
+  height: 30px;
+}
+.data-table {
+  width: 100%;
+  border-collapse: collapse;
+  border: 1px solid var(--line-soft);
+  border-radius: 12px;
+  overflow: hidden;
+  font-size: 13px;
+}
+.data-table th,
+.data-table td {
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--line-soft);
+  text-align: left;
+}
+.data-table th {
+  color: #667189;
+  background: #f8fbff;
+  font-weight: 800;
+}
+.data-table td {
+  color: #34405a;
+}
+.compact-table th,
+.compact-table td {
+  padding: 8px 10px;
+}
+.result-pill {
+  display: inline-block;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-weight: 800;
+  font-size: 12px;
+}
+.result-pill.pass {
+  color: #13945e;
+  background: #eafaf1;
+}
+.result-pill.wait {
+  color: #c47a00;
+  background: #fff7e6;
+}

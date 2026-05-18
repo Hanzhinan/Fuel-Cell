@@ -2,7 +2,7 @@ const READ_INPUT_REGISTERS_FUNCTION_CODE = 0x04;
 const READ_HOLDING_REGISTERS_FUNCTION_CODE = 0x03;
 const WRITE_MULTIPLE_REGISTERS_FUNCTION_CODE = 0x10;
 const MODBUS_EXCEPTION_FUNCTION_MASK = 0x80;
-export const MODBUS_V4_PAYLOAD_VERSION = 0x0004;
+export const MODBUS_V5_PAYLOAD_VERSION = 0x0005;
 export const UI_INJECTION_ENABLE_REGISTER = 0x0100;
 export const UI_INJECTION_WRITE_START_ADDRESS = 0x0101;
 export const UI_INJECTION_WRITE_END_ADDRESS = 0x0129;
@@ -534,7 +534,7 @@ export const parseModbusSnapshotFrame = (
   if (payloadVersion == null) {
     return null;
   }
-  if (payloadVersion !== MODBUS_V4_PAYLOAD_VERSION) {
+  if (payloadVersion !== MODBUS_V5_PAYLOAD_VERSION) {
     return null;
   }
   const currentSystemStatusCode = getRegisterUint16(frame, 1);
@@ -593,7 +593,7 @@ export const parseModbusSnapshotFrame = (
     deviceAddress: frame[0] ?? 0,
     functionCode: frame[1] ?? 0,
     payloadVersion,
-    payloadSupported: payloadVersion === MODBUS_V4_PAYLOAD_VERSION,
+    payloadSupported: payloadVersion === MODBUS_V5_PAYLOAD_VERSION,
     currentSystemStatusCode,
     lastSystemStatusCode,
     systemStateCode: currentSystemStatusCode,

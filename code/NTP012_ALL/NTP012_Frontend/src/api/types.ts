@@ -2,6 +2,8 @@ export type PageKey = "overview" | "diagnostic" | "logs" | "settings";
 
 export type ResultState = "pass" | "wait" | "fail";
 
+export type LogFilterKey = "all" | "event" | "warning" | "fault" | "operation";
+
 export type TimelineTone = "ok" | "info" | "warn" | "bad";
 
 export type AlertLevel = "fault" | "warning" | "info";
@@ -69,6 +71,30 @@ export interface HistoryTrendData {
   faultLabel: string;
 }
 
+export interface RuntimeLogRecord {
+  timestampMs: number;
+  systemStatus: string;
+  lastSystemStatus: string;
+  faultSeverity: string;
+  systemVoltage: number;
+  systemCurrent: number;
+  stackVoltage: number;
+  stackCurrent: number;
+  stackTemperature: number;
+  hydrogenPressure: number;
+  fanDuty: number;
+  valveStatusBits: number;
+  currentFaultCode: number;
+  lastFaultCode: number;
+  dcdcFaultCode: number;
+  protectSource: string;
+  protectionTriggerCount: number;
+  stateMachineState: number;
+  stateMachineLast: number;
+  dcdcEnable: number;
+  resetReason: string;
+}
+
 export interface MetricCard {
   name: string;
   value: string;
@@ -77,6 +103,16 @@ export interface MetricCard {
   icon: string;
   color: string;
   spark: number[];
+  section?: "stack" | "dcdc";
+}
+
+export interface PowerFlowNode {
+  title: string;
+  label: string;
+  value: string;
+  unit: string;
+  icon: string;
+  tone: "blue" | "purple" | "orange";
 }
 
 export interface StartupStep {

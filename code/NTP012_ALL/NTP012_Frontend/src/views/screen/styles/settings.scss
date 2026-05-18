@@ -1,0 +1,131 @@
+.settings-layout {
+  display: grid;
+  grid-template-columns: 1.35fr 1fr 1fr;
+  gap: 14px;
+}
+.comm-settings,
+.protect-settings,
+.change-log {
+  grid-column: span 2;
+}
+.form-grid {
+  display: grid;
+  gap: 14px;
+}
+.form-grid.two {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.form-grid.three {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.form-grid.four {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.form-grid.five {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+.form-grid label {
+  display: grid;
+  gap: 6px;
+  color: #56627a;
+  font-weight: 700;
+  font-size: 13px;
+  align-content: start;
+}
+.field-label {
+  line-height: 1.2;
+}
+.field-control {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+}
+.field-control--solo {
+  grid-template-columns: minmax(0, 1fr);
+}
+.field-control .el-input,
+.field-control .el-input-number,
+.field-control .el-select {
+  width: 100%;
+}
+.field-unit {
+  min-width: 16px;
+  color: #7f8aa0;
+  font-size: 12px;
+  font-weight: 700;
+  text-align: center;
+  white-space: nowrap;
+}
+.segmented {
+  display: flex;
+  gap: 6px;
+}
+.segmented button {
+  height: 32px;
+  padding: 0 18px;
+  border: 1px solid #dfe7f3;
+  border-radius: 9px;
+  background: #fff;
+  color: #51607b;
+  font-weight: 800;
+}
+.segmented .active {
+  color: var(--blue);
+  background: #eef5ff;
+  border-color: #b7d3ff;
+}
+.action-line {
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 14px;
+}
+.action-line span {
+  color: #718096;
+  font-size: 12px;
+}
+.chip-row {
+  display: flex;
+  gap: 10px;
+  margin: 12px 0;
+}
+.chip-row span {
+  padding: 6px 10px;
+  border-radius: 9px;
+  background: #eef5ff;
+  color: var(--blue);
+  font-weight: 800;
+  font-size: 12px;
+}
+.chip-row .warn {
+  color: #e07800;
+  background: #fff7e6;
+}
+.cloud-settings em,
+.protect-settings em {
+  margin-left: 10px;
+  color: #8a94a8;
+  font-size: 12px;
+  font-style: normal;
+}
+.danger-outline {
+  color: var(--red) !important;
+  border-color: #ffc5bf !important;
+  background: #fff !important;
+}
+.setting-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.setting-list span {
+  display: grid;
+  gap: 4px;
+  padding: 10px;
+  border: 1px solid var(--line-soft);
+  border-radius: 10px;
+}
+.setting-list strong {
+  color: var(--text);
+}

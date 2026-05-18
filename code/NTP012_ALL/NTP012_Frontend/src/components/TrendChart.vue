@@ -28,7 +28,17 @@
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
-import * as echarts from "echarts";
+import { LineChart } from "echarts/charts";
+import {
+  GridComponent,
+  LegendComponent,
+  MarkLineComponent,
+  TooltipComponent,
+} from "echarts/components";
+import { init, use, type ECharts, type EChartsCoreOption } from "echarts/core";
+import { CanvasRenderer } from "echarts/renderers";
+
+use([CanvasRenderer, GridComponent, LegendComponent, LineChart, MarkLineComponent, TooltipComponent]);
 
 interface TrendSeries {
   name: string;
@@ -57,7 +67,7 @@ const props = defineProps<{
 
 const chartEl = ref<HTMLDivElement | null>(null);
 const activeRange = ref<"live" | "1m" | "5m" | "10m">("live");
-let chart: echarts.ECharts | null = null;
+let chart: ECharts | null = null;
 const rangeOptions = [
   { key: "live", label: "实时", windowMs: 30_000 },
   { key: "1m", label: "1分钟", windowMs: 60_000 },
@@ -81,7 +91,7 @@ const buildFallbackCategories = (): string[] => {
 
 const currentRangeWindowMs = computed(() => {
   const current = rangeOptions.find((item) => item.key === activeRange.value);
-  return current?.windowMs ?? null;
+  return current?.windowMs ?? 30_000;
 });
 
 const displayedIndices = computed(() => {
@@ -116,7 +126,7 @@ const displayedSeries = computed(() => {
 
 const renderChart = () => {
   if (!chartEl.value) return;
-  if (!chart) chart = echarts.init(chartEl.value);
+  if (!chart) chart = init(chartEl.value);
   const axisCategories = displayedCategories.value;
   const visibleLabelCount = 6;
   const xAxisInterval =
@@ -131,7 +141,7 @@ const renderChart = () => {
     label: { show: false },
   }));
 
-  chart.setOption({
+  const option: EChartsCoreOption = {
     color: displayedSeries.value.map((item) => item.color),
     tooltip: {
       trigger: "axis",
@@ -190,7 +200,8 @@ const renderChart = () => {
       lineStyle: { width: 2.5 },
       markLine: index === 0 && thresholdData?.length ? { symbol: "none", data: thresholdData } : undefined,
     })),
-  });
+  };
+  chart.setOption(option);
 };
 
 const resizeChart = () => chart?.resize();
