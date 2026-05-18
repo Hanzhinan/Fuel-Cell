@@ -1,8 +1,8 @@
 <template>
   <section class="history-trend-card">
     <div class="history-trend-head">
-      <h2>历史趋势回放</h2>
-      <span>故障冻结前后关键量</span>
+      <h2>{{ data.title }}</h2>
+      <span>{{ data.subtitle }}</span>
     </div>
     <div v-if="!hasHistoryData" class="history-empty">暂无历史回放数据</div>
     <div ref="chartEl" class="history-trend-chart"></div>
@@ -10,25 +10,58 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from "vue";
-import * as echarts from "echarts";
+import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { LineChart } from "echarts/charts";
+import {
+  GridComponent,
+  LegendComponent,
+  MarkLineComponent,
+  MarkPointComponent,
+  TooltipComponent,
+} from "echarts/components";
+import { init, use, type ECharts, type EChartsCoreOption } from "echarts/core";
+import { CanvasRenderer } from "echarts/renderers";
+import type { HistoryTrendData } from "../api/types";
 
-const categories: string[] = [];
+use([
+  CanvasRenderer,
+  GridComponent,
+  LegendComponent,
+  LineChart,
+  MarkLineComponent,
+  MarkPointComponent,
+  TooltipComponent,
+]);
+
 const colors = ["#1f6dff", "#7c3aed", "#06b6d4", "#14b8a6", "#16a34a", "#f59e0b"];
 
+const props = defineProps<{
+  data: HistoryTrendData;
+}>();
+
 const chartEl = ref<HTMLDivElement | null>(null);
-let chart: echarts.ECharts | null = null;
+let chart: ECharts | null = null;
 
-const markerLine: Array<Record<string, unknown>> = [];
-
-const series: Array<{ name: string; unit: string; grid: number; data: number[] }> = [];
-const hasHistoryData = computed(() => series.some((item) => item.data.length > 0));
+const hasHistoryData = computed(() => props.data.series.some((item) => item.data.length > 0));
 
 const renderChart = () => {
   if (!chartEl.value) return;
-  if (!chart) chart = echarts.init(chartEl.value);
+  if (!chart) chart = init(chartEl.value);
+  const categories = props.data.categories;
+  const series = props.data.series;
+  const symbolVisible = categories.length <= 300;
+  const markerPointData = props.data.markers
+    .map((marker) => {
+      const dataIndex = categories.indexOf(marker.xAxis);
+      if (dataIndex < 0) return null;
+      return {
+        coord: [marker.xAxis, series[0]?.data[dataIndex] ?? 0],
+        name: marker.name,
+      };
+    })
+    .filter((item): item is { coord: Array<string | number>; name: string } => item != null);
 
-  chart.setOption({
+  const option: EChartsCoreOption = {
     color: colors,
     animation: false,
     tooltip: {
@@ -48,7 +81,13 @@ const renderChart = () => {
           const marker = `<span style="display:inline-block;width:8px;height:8px;margin-right:6px;border-radius:50%;background:${colors[index]}"></span>`;
           return `${marker}${item.name}<b style="float:right;margin-left:18px">${value} ${item.unit}</b>`;
         });
-        return `<strong style="display:block;margin-bottom:8px">${categories[dataIndex] ?? "10:24"}</strong>${rows.join("<br/>")}<div style="margin-top:8px;color:#ef3d32;font-weight:800">错误码 012 → 电压过压</div>`;
+        const faultText = props.data.markers.find(
+          (marker) => marker.xAxis === categories[dataIndex],
+        )?.name;
+        const faultRow = faultText
+          ? `<div style="margin-top:8px;color:#ef3d32;font-weight:800">${faultText}</div>`
+          : "";
+        return `<strong style="display:block;margin-bottom:8px">${categories[dataIndex] ?? "--"}</strong>${rows.join("<br/>")}${faultRow}`;
       },
     },
     axisPointer: { link: [{ xAxisIndex: "all" }] },
@@ -74,12 +113,7 @@ const renderChart = () => {
       axisTick: { show: false },
       axisLabel: { show: gridIndex === 3, color: "#718096", fontSize: 11 },
     })),
-    yAxis: [
-      { name: "电压(V)", min: 0, max: 80, interval: 40 },
-      { name: "电流(A)", min: 0, max: 20, interval: 10 },
-      { name: "温度(°C)", min: 0, max: 80, interval: 40 },
-      { name: "压力(kPa)", min: 0, max: 300, interval: 150 },
-    ].map((axis, gridIndex) => ({
+    yAxis: props.data.yAxes.map((axis, gridIndex) => ({
       ...axis,
       type: "value",
       gridIndex,
@@ -96,13 +130,14 @@ const renderChart = () => {
       yAxisIndex: item.grid,
       data: item.data,
       smooth: true,
-      showSymbol: true,
+      showSymbol: symbolVisible,
       symbolSize: 4,
       lineStyle: { width: 2.2 },
-      markLine: index === 0 ? { symbol: "none", label: { padding: [4, 8], borderRadius: 7, fontWeight: 800 }, lineStyle: { color: "#c9dcfb", type: "dashed" }, data: markerLine } : undefined,
-      markPoint: index === 0 ? { symbol: "circle", symbolSize: 10, itemStyle: { color: "#ef3d32" }, data: [{ coord: ["10:24", 57.8], name: "故障012" }] } : undefined,
+      markPoint: index === 0 && markerPointData.length ? { symbol: "circle", symbolSize: 10, itemStyle: { color: "#ef3d32" }, data: markerPointData } : undefined,
     })),
-  });
+  };
+
+  chart.setOption(option);
 };
 
 const resizeChart = () => chart?.resize();
@@ -111,6 +146,12 @@ onMounted(() => {
   renderChart();
   window.addEventListener("resize", resizeChart);
 });
+
+watch(
+  () => props.data,
+  renderChart,
+  { deep: true },
+);
 
 onBeforeUnmount(() => {
   window.removeEventListener("resize", resizeChart);

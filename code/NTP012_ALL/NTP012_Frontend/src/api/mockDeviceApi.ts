@@ -1,6 +1,11 @@
-import type { DeviceUiContract } from "./types";
+import type {
+  DeviceUiContract,
+  MetricCard,
+  StartMatrixRow,
+  StartupStep,
+} from "./types";
 
-const emptyMetricCards = [
+const emptyMetricCards: MetricCard[] = [
   {
     name: "电堆电压",
     value: "--",
@@ -47,7 +52,7 @@ const emptyMetricCards = [
     spark: [],
   },
   {
-    name: "风扇占空比",
+    name: "电堆侧风扇",
     value: "--",
     unit: "%",
     symbol: "F",
@@ -57,7 +62,7 @@ const emptyMetricCards = [
   },
 ];
 
-const waitingStartupSteps = [
+const waitingStartupSteps: StartupStep[] = [
   { name: "自检完成", time: "--", status: "wait", mark: "○" },
   { name: "进氢阀开", time: "--", status: "wait", mark: "○" },
   { name: "启动吹扫", time: "--", status: "wait", mark: "○" },
@@ -66,7 +71,7 @@ const waitingStartupSteps = [
   { name: "运行中", time: "--", status: "wait", mark: "○" },
 ] as const;
 
-const waitingStartMatrix = [
+const waitingStartMatrix: StartMatrixRow[] = [
   {
     name: "电堆电压允许",
     current: "--",
@@ -264,7 +269,7 @@ const mockDeviceUiContract: DeviceUiContract = {
       { label: "当前模式", value: "本地串口调试", note: "串口转485" },
       { label: "通信协议", value: "Modbus RTU", note: "9600 8N1" },
       { label: "设备ID", value: "--", note: "等待实时设备标识" },
-      { label: "协议版本", value: "Modbus v4", note: "等待版本回读" },
+      { label: "协议版本", value: "Modbus v5", note: "等待版本回读" },
     ],
     form: {
       targetVoltage: 54.0,
