@@ -1,2 +1,25 @@
-﻿**/node_modules/
+**/node_modules/
 
+# Frontend local build outputs and archives
+code/NTP012_ALL/NTP012_Frontend/dist/
+code/NTP012_ALL/NTP012_Frontend/*.zip
+code/NTP012_ALL/NTP012_Frontend/*.7z
+
+# Keil/MDK local UI and build outputs
+**/MDK-ARM/AUI/
+**/MDK-ARM/*.uvguix.*
+**/MDK-ARM/.vscode/
+**/MDK-ARM/DebugConfig/
+**/MDK-ARM/*.lst
+
+# Embedded build products
+*.o
+*.d
+*.crf
+*.axf
+*.hex
+*.map
+*.dep
+*.lnp
+*.iex
+*.build_log.htm

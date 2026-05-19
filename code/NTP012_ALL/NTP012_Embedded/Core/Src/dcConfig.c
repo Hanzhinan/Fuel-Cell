@@ -1,136 +1,120 @@
+/**
+ * @file dcConfig.c
+ * @brief 承接 CAN、定时器和旧配置同步入口。
+ *
+ * 本文件不再承接 UART/485 通信回调，UART 回调已经移动到 serial_uart_callbacks.c。
+ * 当前保留 CAN FIFO1 接收回调、TIM3/TIM5/TIM6 周期回调分发，以及
+ * LIB_get_threshold() 旧阈值同步入口。这样串口通信入口集中在 Print/Transport
+ * 分组内，dcConfig.c 后续只作为非串口的旧系统回调承接文件。
+ */
+
 #include "dcConfig.h"
 #include "user.h"
 #include "ecu_handle.h"
-#include "RS485_Driver.h"
 
-extern void SerialProtocol_Simple_ProcessByte(uint8_t byte);
-extern void Modbus_Reset_Rx_Buffer(void);
+/* CAN 标准数据帧最大数据区长度：当前旧 CAN 回调按 8 字节缓存接收数据。 */
+#define DC_CONFIG_CAN_RX_DATA_LEN 8U
 
-#if (MOUDLE_TEST_ENABLE == 1)
-static uint16_t g_usart1RxDmaLastPos = 0U;
-
-static void USART1_ProcessRxDmaRange(uint16_t start_pos, uint16_t end_pos)
-{
-    uint16_t index;
-
-    if ((start_pos >= USART1_RX_DMA_BUFFER_SIZE) ||
-        (end_pos > USART1_RX_DMA_BUFFER_SIZE) ||
-        (start_pos >= end_pos))
-    {
-        return;
-    }
-
-    for (index = start_pos; index < end_pos; index++)
-    {
-        /* Reuse the existing byte-wise Modbus parser so upper layers stay unchanged. */
-        uartRxData = usart1RxDmaBuffer[index];
-        SerialProtocol_Simple_ProcessByte(uartRxData);
-    }
-}
-
-void HAL_UARTEx_RxEventCallback(UART_HandleTypeDef *huart, uint16_t Size)
-{
-    uint16_t current_pos;
-
-    if ((huart == NULL) || (huart->Instance != USART1))
-    {
-        return;
-    }
-
-    current_pos = Size;
-    if (current_pos > USART1_RX_DMA_BUFFER_SIZE)
-    {
-        current_pos = USART1_RX_DMA_BUFFER_SIZE;
-    }
-
-    if (current_pos == g_usart1RxDmaLastPos)
-    {
-        return;
-    }
-
-    if (current_pos > g_usart1RxDmaLastPos)
-    {
-        USART1_ProcessRxDmaRange(g_usart1RxDmaLastPos, current_pos);
-    }
-    else
-    {
-        /* Circular DMA wrapped, so feed the tail first and then the head. */
-        USART1_ProcessRxDmaRange(g_usart1RxDmaLastPos, USART1_RX_DMA_BUFFER_SIZE);
-        USART1_ProcessRxDmaRange(0U, current_pos);
-    }
-
-    g_usart1RxDmaLastPos = current_pos;
-}
-
-void HAL_UART_TxCpltCallback(UART_HandleTypeDef *huart)
-{
-    RS485_HandleTxComplete(huart);
-}
-void HAL_UART_ErrorCallback(UART_HandleTypeDef *huart)
-{
-    if ((huart == NULL) || (huart->Instance != USART1))
-    {
-        return;
-    }
-
-    RS485_HandleUartError(huart);
-    __HAL_UART_CLEAR_PEFLAG(huart);
-    huart->ErrorCode = HAL_UART_ERROR_NONE;
-    g_usart1RxDmaLastPos = 0U;
-    Modbus_Reset_Rx_Buffer();
-    (void)HAL_UART_DMAStop(huart);
-    (void)USART1_StartRxToIdleDma();
-}
-#endif
-
+/**
+ * @brief CAN FIFO1 接收回调入口。
+ * @param hcan HAL CAN 句柄。
+ * @return 无。
+ * @note 保持旧 CAN 分发路径，当前任务不调整 CAN 协议处理。
+ */
 void HAL_CAN_RxFifo1MsgPendingCallback(CAN_HandleTypeDef *hcan)
 {
     CAN_RxHeaderTypeDef RxMessage;
-    uint8_t RxData[8];
+    uint8_t RxData[DC_CONFIG_CAN_RX_DATA_LEN];
 
-    HAL_CAN_GetRxMessage(hcan, CAN_RX_FIFO1, &RxMessage, RxData);
-	/* USER CODE BEGIN CAN_IRQn 0 */
-	HAL_CAN_RxFifo1Callback(RxMessage,RxData);
-	/* USER CODE END CAN_IRQn 0 */
+    if (hcan == NULL)
+    {
+        return;
+    }
+
+    if (HAL_CAN_GetRxMessage(hcan, CAN_RX_FIFO1, &RxMessage, RxData) == HAL_OK)
+    {
+        /* CAN 解析仍走旧回调，本次只保持 HAL 回调分发职责。 */
+        HAL_CAN_RxFifo1Callback(RxMessage, RxData);
+    }
 }
 
+/* DCDC 高频控制中断入口：由 DCDC_TEST_Driver.c 提供实现。 */
 extern void DCDC_Control_ISR(void);
+
+/**
+ * @brief TIM3 周期回调扩展入口。
+ * @param htim HAL 定时器句柄。
+ * @return 无。
+ * @note 当前未使用 TIM3 业务逻辑，保留入口用于后续低频任务扩展。
+ */
 void USER_TIM3_PeriodElapsedCallback(TIM_HandleTypeDef *htim)
 {
-
+    (void)htim;
 }
 
+/**
+ * @brief TIM5 周期回调扩展入口。
+ * @param htim HAL 定时器句柄。
+ * @return 无。
+ * @note TIM5 当前用于触发 DCDC 控制 ISR，不在这里加入其他耗时逻辑。
+ */
 void USER_TIM5_PeriodElapsedCallback(TIM_HandleTypeDef *htim)
 {
-		DCDC_Control_ISR();
+    (void)htim;
+    DCDC_Control_ISR();
 }
 
 
+/**
+ * @brief HAL 定时器周期回调统一入口。
+ * @param htim HAL 定时器句柄。
+ * @return 无。
+ * @note 只做定时器实例分发，避免把具体任务逻辑混进 HAL 回调。
+ */
 void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim)
 {
+    if (htim == NULL)
+    {
+        return;
+    }
+
     if (htim->Instance == TIM6)
     {
+        /* TIM6 是旧系统节拍入口，继续转发给原有处理函数。 */
         USER_TIM_PeriodElapsedCallback(htim);
     }
-		if (htim->Instance == TIM5)
+    if (htim->Instance == TIM5)
     {
-        // TIM5 service
-            USER_TIM5_PeriodElapsedCallback(htim);
+        /* TIM5 当前服务 DCDC 高频控制，不在这里插入其他任务。 */
+        USER_TIM5_PeriodElapsedCallback(htim);
     }
-	if(htim->Instance == TIM3)
-	{
-		USER_TIM3_PeriodElapsedCallback(htim);
-	}
+    if (htim->Instance == TIM3)
+    {
+        /* TIM3 暂无业务，仍保留分发入口便于后续扩展。 */
+        USER_TIM3_PeriodElapsedCallback(htim);
+    }
 }
 
-
+/**
+ * @brief TIM6 用户周期回调。
+ * @param htim HAL 定时器句柄。
+ * @return 无。
+ * @note 继续调用旧 TIM6_PeriodElapsedCallback()，本次拆分不改变系统节拍逻辑。
+ */
 void USER_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim)
 {
-	TIM6_PeriodElapsedCallback(htim);
+    TIM6_PeriodElapsedCallback(htim);
 }
 
+/**
+ * @brief 读取 DCDC 保护阈值配置到 SysDATE 缓存。
+ * @param 无。
+ * @return 无。
+ * @note 该函数保留旧配置同步方式，不参与 Modbus/485 拆分。
+ */
 void LIB_get_threshold(void)
 {
+    /* 以下阈值来自配置宏，集中同步到 SysDATE 供旧 DCDC 保护代码读取。 */
     SysDATE.OV_OUT_val = OV_out_prot_val;
     SysDATE.UV_OUT_val = UV_out_prot_val;
     SysDATE.OC_OUT_I_val = OC_out_I_prot_val;

@@ -6,96 +6,95 @@
 #include "dcdc.h"
 #include "sys_ctrl.h"
 
-/* Çâ¿Ø/´µÉ¨Ä£¿éÊµÏÖÎÄ¼ş¡£
- * ±¾ÎÄ¼ş°Ñ¾É°æ sys_ctrl.c ÖĞµÄ get_cycle_params()¡¢set_gpio_state()¡¢
- * gpio_control_process()¡¢Test_gpio_control_process()¡¢startBlow()¡¢shutBlow()
- * ³éÀëÎª¶ÀÁ¢Ä£¿é£¬µ«±£³ÖÔ­¿ØÖÆ²ßÂÔ²»±ä¡£
- * µäĞÍµ÷ÓÃË³ĞòÎª£º
- * 1. ÉÏµç³õÊ¼»¯ºóµ÷ÓÃ HydrogenControlInit() Ò»´Î¡£
- * 2. Æô¶¯½×¶ÎÖÜÆÚµ÷ÓÃ HydrogenControlStartBlow()¡£
- * 3. ÔËĞĞ/¸æ¾¯½×¶ÎÖÜÆÚµ÷ÓÃ HydrogenControlProcess()¡£
- * 4. Í£»ú½×¶ÎÖÜÆÚµ÷ÓÃ HydrogenControlShutBlow()¡£
- * 5. ²âÊÔÄ£Ê½´µÉ¨½×¶ÎÖÜÆÚµ÷ÓÃ HydrogenControlTestProcess()¡£
+/* æ°¢æ§/å¹æ‰«æ¨¡å—å®ç°æ–‡ä»¶ã€‚
+ * æœ¬æ–‡ä»¶æŠŠæ—§ç‰ˆ sys_ctrl.c ä¸­çš„ get_cycle_params()ã€set_gpio_state()ã€
+ * gpio_control_process()ã€Test_gpio_control_process()ã€startBlow()ã€shutBlow()
+ * æŠ½ç¦»ä¸ºç‹¬ç«‹æ¨¡å—ï¼Œä½†ä¿æŒåŸæ§åˆ¶ç­–ç•¥ä¸å˜ã€‚
+ * å…¸å‹è°ƒç”¨é¡ºåºä¸ºï¼š
+ * 1. ä¸Šç”µåˆå§‹åŒ–åè°ƒç”¨ HydrogenControlInit() ä¸€æ¬¡ã€‚
+ * 2. å¯åŠ¨é˜¶æ®µå‘¨æœŸè°ƒç”¨ HydrogenControlStartBlow()ã€‚
+ * 3. è¿è¡Œ/å‘Šè­¦é˜¶æ®µå‘¨æœŸè°ƒç”¨ HydrogenControlProcess()ã€‚
+ * 4. åœæœºé˜¶æ®µå‘¨æœŸè°ƒç”¨ HydrogenControlShutBlow()ã€‚
  */
 
-#define HYDROGEN_CONTROL_VALVE_OFF 0U /* ´µÉ¨·§¹Ø±Õ×´Ì¬ */
-#define HYDROGEN_CONTROL_VALVE_ON 1U /* ´µÉ¨·§´ò¿ª×´Ì¬ */
-#define HYDROGEN_CONTROL_INTERVAL_TO_MS 1000U /* ´µÉ¨¼ä¸ô²ÎÊı»»Ëãµ½ºÁÃë */
-#define HYDROGEN_CONTROL_TIME_TO_MS 100U /* ´µÉ¨µ¼Í¨Ê±³¤²ÎÊı»»Ëãµ½ºÁÃë */
-#define HYDROGEN_CONTROL_START_SWITCH_MS 500U /* Æô¶¯´µÉ¨Ã¿´Î·­×ªµÄ¹Ì¶¨ÖÜÆÚ */
-#define HYDROGEN_CONTROL_SHUTDOWN_OFF_MS 3000U /* Í£»ú´µÉ¨¹Ø±Õ½×¶Î³ÖĞøÊ±¼ä */
-#define HYDROGEN_CONTROL_SHUTDOWN_ON_MS 500U /* Í£»ú´µÉ¨´ò¿ª½×¶Î³ÖĞøÊ±¼ä */
-#define HYDROGEN_CONTROL_START_TOGGLE_FACTOR 2U /* Ã¿¸ö´µÉ¨´ÎÊı¶ÔÓ¦Á½´Î·§ÃÅ·­×ª */
-#define HYDROGEN_CONTROL_START_TOGGLE_OFFSET 1U /* Æô¶¯´µÉ¨½áÊøÅĞ¶ÏµÄÆ«ÒÆÁ¿ */
+#define HYDROGEN_CONTROL_VALVE_OFF 0U /* å¹æ‰«é˜€å…³é—­çŠ¶æ€ */
+#define HYDROGEN_CONTROL_VALVE_ON 1U /* å¹æ‰«é˜€æ‰“å¼€çŠ¶æ€ */
+#define HYDROGEN_CONTROL_INTERVAL_TO_MS 1000U /* å¹æ‰«é—´éš”å‚æ•°æ¢ç®—åˆ°æ¯«ç§’ */
+#define HYDROGEN_CONTROL_TIME_TO_MS 100U /* å¹æ‰«å¯¼é€šæ—¶é•¿å‚æ•°æ¢ç®—åˆ°æ¯«ç§’ */
+#define HYDROGEN_CONTROL_START_SWITCH_MS 500U /* å¯åŠ¨å¹æ‰«æ¯æ¬¡ç¿»è½¬çš„å›ºå®šå‘¨æœŸ */
+#define HYDROGEN_CONTROL_SHUTDOWN_OFF_MS 3000U /* åœæœºå¹æ‰«å…³é—­é˜¶æ®µæŒç»­æ—¶é—´ */
+#define HYDROGEN_CONTROL_SHUTDOWN_ON_MS 500U /* åœæœºå¹æ‰«æ‰“å¼€é˜¶æ®µæŒç»­æ—¶é—´ */
+#define HYDROGEN_CONTROL_START_TOGGLE_FACTOR 2U /* æ¯ä¸ªå¹æ‰«æ¬¡æ•°å¯¹åº”ä¸¤æ¬¡é˜€é—¨ç¿»è½¬ */
+#define HYDROGEN_CONTROL_START_TOGGLE_OFFSET 1U /* å¯åŠ¨å¹æ‰«ç»“æŸåˆ¤æ–­çš„åç§»é‡ */
 
-/* ´µÉ¨ÖÜÆÚ²ÎÊı£¬½öÔÚ±¾Ä£¿éÄÚ²¿Ê¹ÓÃ¡£ */
+/* å¹æ‰«å‘¨æœŸå‚æ•°ï¼Œä»…åœ¨æœ¬æ¨¡å—å†…éƒ¨ä½¿ç”¨ã€‚ */
 typedef struct
 {
-    uint32_t offTimeMs; /* ·§ÃÅ¹Ø±Õ½×¶Î³ÖĞøÊ±¼ä£¬µ¥Î»ºÁÃë */
-    uint32_t onTimeMs;  /* ·§ÃÅ´ò¿ª½×¶Î³ÖĞøÊ±¼ä£¬µ¥Î»ºÁÃë */
+    uint32_t offTimeMs; /* é˜€é—¨å…³é—­é˜¶æ®µæŒç»­æ—¶é—´ï¼Œå•ä½æ¯«ç§’ */
+    uint32_t onTimeMs;  /* é˜€é—¨æ‰“å¼€é˜¶æ®µæŒç»­æ—¶é—´ï¼Œå•ä½æ¯«ç§’ */
 } HydrogenCycleParams;
 
-static uint32_t HydrogenControlGetElapsedMs(uint32_t nowTickMs, uint32_t lastTickMs); /* ¼ÆËã¼æÈİ tick »ØÈÆµÄÊ±¼ä²î */
-static HydrogenCycleParams HydrogenControlGetCycleParams(float currentA); /* ¸ù¾İÊäÈëµçÁ÷»ñÈ¡Õı³£´µÉ¨ÖÜÆÚ²ÎÊı */
-static void HydrogenControlSetValveState(HydrogenControlState *state, uint8_t valveState); /* Í³Ò»ÏÂ·¢ÇâÆøÊä³ö·§×´Ì¬ */
+static uint32_t HydrogenControlGetElapsedMs(uint32_t nowTickMs, uint32_t lastTickMs); /* è®¡ç®—å…¼å®¹ tick å›ç»•çš„æ—¶é—´å·® */
+static HydrogenCycleParams HydrogenControlGetCycleParams(float currentA); /* æ ¹æ®è¾“å…¥ç”µæµè·å–æ­£å¸¸å¹æ‰«å‘¨æœŸå‚æ•° */
+static void HydrogenControlSetValveState(HydrogenControlState *state, uint8_t valveState); /* ç»Ÿä¸€ä¸‹å‘æ°¢æ°”è¾“å‡ºé˜€çŠ¶æ€ */
 
-/* ¼ÆËãÏµÍ³ tick ²îÖµ£¬²¢¼æÈİ 32 Î»¼ÆÊı»ØÈÆ¡£ */
+/* è®¡ç®—ç³»ç»Ÿ tick å·®å€¼ï¼Œå¹¶å…¼å®¹ 32 ä½è®¡æ•°å›ç»•ã€‚ */
 static uint32_t HydrogenControlGetElapsedMs(uint32_t nowTickMs, uint32_t lastTickMs)
 {
     uint32_t elapsedMs = 0U;
 
     if (nowTickMs >= lastTickMs)
     {
-        /* Õı³£µİÔöÊ±Ö±½ÓÏà¼õ£¬±ÜÃâÒıÈë¶îÍâ×´Ì¬¡£ */
+        /* æ­£å¸¸é€’å¢æ—¶ç›´æ¥ç›¸å‡ï¼Œé¿å…å¼•å…¥é¢å¤–çŠ¶æ€ã€‚ */
         elapsedMs = nowTickMs - lastTickMs;
     }
     else
     {
-        /* ·¢Éú»ØÈÆÊ±°´ÎŞ·ûºÅ¼ÆÊıÆ÷È«·¶Î§²¹³¥£¬·ÀÖ¹Ê±¼ä²î±ä³É¸ºÖµ¡£ */
+        /* å‘ç”Ÿå›ç»•æ—¶æŒ‰æ— ç¬¦å·è®¡æ•°å™¨å…¨èŒƒå›´è¡¥å¿ï¼Œé˜²æ­¢æ—¶é—´å·®å˜æˆè´Ÿå€¼ã€‚ */
         elapsedMs = (0xFFFFFFFFU - lastTickMs) + nowTickMs + 1U;
     }
 
     return elapsedMs;
 }
 
-/* ¸ù¾İÊäÈëµçÁ÷Ñ¡Ôñµ±Ç°Õı³£´µÉ¨ÖÜÆÚ¡£ */
+/* æ ¹æ®è¾“å…¥ç”µæµé€‰æ‹©å½“å‰æ­£å¸¸å¹æ‰«å‘¨æœŸã€‚ */
 static HydrogenCycleParams HydrogenControlGetCycleParams(float currentA)
 {
     HydrogenCycleParams params;
 
     if (currentA < ((float)Blow_ParaStructure[0].Current * (float)PileNum))
     {
-        /* µÍµçÁ÷¶ÎÑØÓÃµÚÒ»×é´µÉ¨²ÎÊı¡£ */
+        /* ä½ç”µæµæ®µæ²¿ç”¨ç¬¬ä¸€ç»„å¹æ‰«å‚æ•°ã€‚ */
         params.offTimeMs = (uint32_t)Blow_ParaStructure[0].Interval * HYDROGEN_CONTROL_INTERVAL_TO_MS;
         params.onTimeMs = (uint32_t)Blow_ParaStructure[0].Time * HYDROGEN_CONTROL_TIME_TO_MS;
     }
     else if (currentA < ((float)Blow_ParaStructure[1].Current * (float)PileNum))
     {
-        /* µÚ¶şµçÁ÷¶ÎÑØÓÃµÚ¶ş×é´µÉ¨²ÎÊı¡£ */
+        /* ç¬¬äºŒç”µæµæ®µæ²¿ç”¨ç¬¬äºŒç»„å¹æ‰«å‚æ•°ã€‚ */
         params.offTimeMs = (uint32_t)Blow_ParaStructure[1].Interval * HYDROGEN_CONTROL_INTERVAL_TO_MS;
         params.onTimeMs = (uint32_t)Blow_ParaStructure[1].Time * HYDROGEN_CONTROL_TIME_TO_MS;
     }
     else if (currentA < ((float)Blow_ParaStructure[2].Current * (float)PileNum))
     {
-        /* µÚÈıµçÁ÷¶ÎÑØÓÃµÚÈı×é´µÉ¨²ÎÊı¡£ */
+        /* ç¬¬ä¸‰ç”µæµæ®µæ²¿ç”¨ç¬¬ä¸‰ç»„å¹æ‰«å‚æ•°ã€‚ */
         params.offTimeMs = (uint32_t)Blow_ParaStructure[2].Interval * HYDROGEN_CONTROL_INTERVAL_TO_MS;
         params.onTimeMs = (uint32_t)Blow_ParaStructure[2].Time * HYDROGEN_CONTROL_TIME_TO_MS;
     }
     else if (currentA < ((float)Blow_ParaStructure[3].Current * (float)PileNum))
     {
-        /* µÚËÄµçÁ÷¶ÎÑØÓÃµÚËÄ×é´µÉ¨²ÎÊı¡£ */
+        /* ç¬¬å››ç”µæµæ®µæ²¿ç”¨ç¬¬å››ç»„å¹æ‰«å‚æ•°ã€‚ */
         params.offTimeMs = (uint32_t)Blow_ParaStructure[3].Interval * HYDROGEN_CONTROL_INTERVAL_TO_MS;
         params.onTimeMs = (uint32_t)Blow_ParaStructure[3].Time * HYDROGEN_CONTROL_TIME_TO_MS;
     }
     else if (currentA < ((float)Blow_ParaStructure[4].Current * (float)PileNum))
     {
-        /* µÚÎåµçÁ÷¶ÎÑØÓÃµÚÎå×é´µÉ¨²ÎÊı¡£ */
+        /* ç¬¬äº”ç”µæµæ®µæ²¿ç”¨ç¬¬äº”ç»„å¹æ‰«å‚æ•°ã€‚ */
         params.offTimeMs = (uint32_t)Blow_ParaStructure[4].Interval * HYDROGEN_CONTROL_INTERVAL_TO_MS;
         params.onTimeMs = (uint32_t)Blow_ParaStructure[4].Time * HYDROGEN_CONTROL_TIME_TO_MS;
     }
     else
     {
-        /* ³¬³öÒÑÅäÖÃµçÁ÷¶ÎÊ±£¬¾ÉÂß¼­ÈÔ»ØÂäµ½×îºóÒ»×é²ÎÊı¡£ */
+        /* è¶…å‡ºå·²é…ç½®ç”µæµæ®µæ—¶ï¼Œæ—§é€»è¾‘ä»å›è½åˆ°æœ€åä¸€ç»„å‚æ•°ã€‚ */
         params.offTimeMs = (uint32_t)Blow_ParaStructure[4].Interval * HYDROGEN_CONTROL_INTERVAL_TO_MS;
         params.onTimeMs = (uint32_t)Blow_ParaStructure[4].Time * HYDROGEN_CONTROL_TIME_TO_MS;
     }
@@ -103,44 +102,42 @@ static HydrogenCycleParams HydrogenControlGetCycleParams(float currentA)
     return params;
 }
 
-/* Í³Ò»ÏÂ·¢ÇâÆøÊä³ö·§×´Ì¬£¬²¢Í¬²½ÔËĞĞÌ¬ÀïµÄµ±Ç°·§ÃÅ×´Ì¬¡£ */
+/* ç»Ÿä¸€ä¸‹å‘æ°¢æ°”è¾“å‡ºé˜€çŠ¶æ€ï¼Œå¹¶åŒæ­¥è¿è¡Œæ€é‡Œçš„å½“å‰é˜€é—¨çŠ¶æ€ã€‚ */
 static void HydrogenControlSetValveState(HydrogenControlState *state, uint8_t valveState)
 {
     if (state == NULL)
     {
-        /* ¿ÕÖ¸ÕëËµÃ÷µ÷ÓÃ·½ÔËĞĞÌ¬Òì³££¬Ö±½Ó·µ»Ø±ÜÃâ·ÃÎÊ·Ç·¨µØÖ·¡£ */
+        /* ç©ºæŒ‡é’ˆè¯´æ˜è°ƒç”¨æ–¹è¿è¡Œæ€å¼‚å¸¸ï¼Œç›´æ¥è¿”å›é¿å…è®¿é—®éæ³•åœ°å€ã€‚ */
         return;
     }
 
     if (valveState != 0U)
     {
-        /* ·ÇÁãÍ³Ò»ÊÓÎª´ò¿ª·§ÃÅ£¬±£³Ö¾É set_gpio_state() ĞĞÎª¡£ */
+        /* éé›¶ç»Ÿä¸€è§†ä¸ºæ‰“å¼€é˜€é—¨ï¼Œä¿æŒæ—§ set_gpio_state() è¡Œä¸ºã€‚ */
         HSD_H2out_ctrl_ENABLE;
         state->valveState = HYDROGEN_CONTROL_VALVE_ON;
     }
     else
     {
-        /* ÁãÖµÍ³Ò»ÊÓÎª¹Ø±Õ·§ÃÅ¡£ */
+        /* é›¶å€¼ç»Ÿä¸€è§†ä¸ºå…³é—­é˜€é—¨ã€‚ */
         HSD_H2out_ctrl_DISABLE;
         state->valveState = HYDROGEN_CONTROL_VALVE_OFF;
     }
 }
 
-/* ³õÊ¼»¯Çâ¿ØÔËĞĞÌ¬£¬»Ö¸´¾É°æ¾²Ì¬¾Ö²¿±äÁ¿µÄ³õÊ¼×´Ì¬¡£ */
+/* åˆå§‹åŒ–æ°¢æ§è¿è¡Œæ€ï¼Œæ¢å¤æ—§ç‰ˆé™æ€å±€éƒ¨å˜é‡çš„åˆå§‹çŠ¶æ€ã€‚ */
 void HydrogenControlInit(HydrogenControlState *state)
 {
     if (state == NULL)
     {
-        /* ¿ÕÖ¸ÕëËµÃ÷µ÷ÓÃ·½ÉÏÏÂÎÄÒì³££¬Ö±½Ó·µ»Ø±ÜÃâÆÆ»µÍâ²¿×´Ì¬¡£ */
+        /* ç©ºæŒ‡é’ˆè¯´æ˜è°ƒç”¨æ–¹ä¸Šä¸‹æ–‡å¼‚å¸¸ï¼Œç›´æ¥è¿”å›é¿å…ç ´åå¤–éƒ¨çŠ¶æ€ã€‚ */
         return;
     }
 
-    /* Ö»Çå¿ÕÔËĞĞÌ¬£¬²»Ö÷¶¯¸Ä¶¯·§ÃÅÓ²¼şÊä³ö£¬±£³Ö¾É°æÉÏµçÇ°µÄĞĞÎª±ß½ç¡£ */
+    /* åªæ¸…ç©ºè¿è¡Œæ€ï¼Œä¸ä¸»åŠ¨æ”¹åŠ¨é˜€é—¨ç¡¬ä»¶è¾“å‡ºï¼Œä¿æŒæ—§ç‰ˆä¸Šç”µå‰çš„è¡Œä¸ºè¾¹ç•Œã€‚ */
     state->valveState = HYDROGEN_CONTROL_VALVE_OFF;
     state->processLastSwitchTickMs = 0U;
     state->processFirstRun = 1U;
-    state->testLastSwitchTickMs = 0U;
-    state->testFirstRun = 1U;
     state->startupLastSwitchTickMs = 0U;
     state->startupFirstRun = 1U;
     state->startupToggleCount = 0U;
@@ -148,7 +145,7 @@ void HydrogenControlInit(HydrogenControlState *state)
     state->shutdownFirstRun = 1U;
 }
 
-/* Ö´ĞĞÒ»´ÎÆô¶¯´µÉ¨£¬»Ö¸´¾É°æ startBlow() µÄ¿ØÖÆĞĞÎª¡£ */
+/* æ‰§è¡Œä¸€æ¬¡å¯åŠ¨å¹æ‰«ï¼Œæ¢å¤æ—§ç‰ˆ startBlow() çš„æ§åˆ¶è¡Œä¸ºã€‚ */
 ErrorStatus HydrogenControlStartBlow(HydrogenControlState *state)
 {
     uint32_t currentTickMs = 0U;
@@ -157,7 +154,7 @@ ErrorStatus HydrogenControlStartBlow(HydrogenControlState *state)
 
     if (state == NULL)
     {
-        /* ÔËĞĞÌ¬Îª¿ÕÊ±ÎŞ·¨¼ÌĞøÆô¶¯´µÉ¨£¬Î¬³ÖÎ´Íê³É×´Ì¬¡£ */
+        /* è¿è¡Œæ€ä¸ºç©ºæ—¶æ— æ³•ç»§ç»­å¯åŠ¨å¹æ‰«ï¼Œç»´æŒæœªå®ŒæˆçŠ¶æ€ã€‚ */
         return ERROR;
     }
 
@@ -165,7 +162,7 @@ ErrorStatus HydrogenControlStartBlow(HydrogenControlState *state)
 
     if (state->startupFirstRun != 0U)
     {
-        /* Æô¶¯´µÉ¨Ê×´Î½øÈëÊ±ÏÈÇ¿ÖÆ´ò¿ª·§ÃÅ£¬È»ºóµÈ´ıÏÂÒ»ÅÄ¿ªÊ¼·­×ª¡£ */
+        /* å¯åŠ¨å¹æ‰«é¦–æ¬¡è¿›å…¥æ—¶å…ˆå¼ºåˆ¶æ‰“å¼€é˜€é—¨ï¼Œç„¶åç­‰å¾…ä¸‹ä¸€æ‹å¼€å§‹ç¿»è½¬ã€‚ */
         HydrogenControlSetValveState(state, HYDROGEN_CONTROL_VALVE_ON);
         state->startupLastSwitchTickMs = currentTickMs;
         state->startupFirstRun = 0U;
@@ -176,7 +173,7 @@ ErrorStatus HydrogenControlStartBlow(HydrogenControlState *state)
 
     if (elapsedMs >= HYDROGEN_CONTROL_START_SWITCH_MS)
     {
-        /* µ½´ï¹Ì¶¨ 500ms ÖÜÆÚºó·­×ª·§ÃÅ×´Ì¬£¬±£³Ö¾ÉÆô¶¯´µÉ¨½ÚÅÄ¡£ */
+        /* åˆ°è¾¾å›ºå®š 500ms å‘¨æœŸåç¿»è½¬é˜€é—¨çŠ¶æ€ï¼Œä¿æŒæ—§å¯åŠ¨å¹æ‰«èŠ‚æ‹ã€‚ */
         HydrogenControlSetValveState(state, (uint8_t)(state->valveState == 0U));
         state->startupLastSwitchTickMs = currentTickMs;
         state->startupToggleCount++;
@@ -186,7 +183,7 @@ ErrorStatus HydrogenControlStartBlow(HydrogenControlState *state)
 
         if (state->startupToggleCount > toggleLimit)
         {
-            /* ´ïµ½¾É°æÆô¶¯´µÉ¨´ÎÊıºó£¬¸´Î»×ÓÁ÷³Ì×´Ì¬²¢·µ»ØÍê³É¡£ */
+            /* è¾¾åˆ°æ—§ç‰ˆå¯åŠ¨å¹æ‰«æ¬¡æ•°åï¼Œå¤ä½å­æµç¨‹çŠ¶æ€å¹¶è¿”å›å®Œæˆã€‚ */
             state->startupToggleCount = 0U;
             state->startupFirstRun = 1U;
             return SUCCESS;
@@ -196,7 +193,7 @@ ErrorStatus HydrogenControlStartBlow(HydrogenControlState *state)
     return ERROR;
 }
 
-/* Ö´ĞĞÒ»´ÎÔËĞĞ½×¶Î´µÉ¨µ÷¶È£¬»Ö¸´¾É°æ gpio_control_process() µÄ¿ØÖÆĞĞÎª¡£ */
+/* æ‰§è¡Œä¸€æ¬¡è¿è¡Œé˜¶æ®µå¹æ‰«è°ƒåº¦ï¼Œæ¢å¤æ—§ç‰ˆ gpio_control_process() çš„æ§åˆ¶è¡Œä¸ºã€‚ */
 void HydrogenControlProcess(HydrogenControlState *state)
 {
     uint32_t currentTickMs = 0U;
@@ -206,7 +203,7 @@ void HydrogenControlProcess(HydrogenControlState *state)
 
     if (state == NULL)
     {
-        /* ÔËĞĞÌ¬Îª¿ÕÊ±ÎŞ·¨¼ÌĞøµ÷¶È£¬Ö±½Ó·µ»Ø±ÜÃâ·ÃÎÊ·Ç·¨µØÖ·¡£ */
+        /* è¿è¡Œæ€ä¸ºç©ºæ—¶æ— æ³•ç»§ç»­è°ƒåº¦ï¼Œç›´æ¥è¿”å›é¿å…è®¿é—®éæ³•åœ°å€ã€‚ */
         return;
     }
 
@@ -214,25 +211,25 @@ void HydrogenControlProcess(HydrogenControlState *state)
 
     if (state->processFirstRun != 0U)
     {
-        /* Õı³£´µÉ¨Ê×´ÎÖ´ĞĞÊ±£¬ÑØÓÃ¾ÉÂß¼­ÏÈ°Ñ·§ÃÅÀ­»Ø¹Ø±Õ×´Ì¬¡£ */
+        /* æ­£å¸¸å¹æ‰«é¦–æ¬¡æ‰§è¡Œæ—¶ï¼Œæ²¿ç”¨æ—§é€»è¾‘å…ˆæŠŠé˜€é—¨æ‹‰å›å…³é—­çŠ¶æ€ã€‚ */
         HydrogenControlSetValveState(state, HYDROGEN_CONTROL_VALVE_OFF);
         state->processLastSwitchTickMs = currentTickMs;
         state->processFirstRun = 0U;
         return;
     }
 
-    /* Õı³£´µÉ¨ÈÔÑØÓÃ¾ÉÂß¼­£¬°ÑÊäÈëµçÁ÷Í¬²½µ½ÖĞ¼ä½á¹¹Ìå¡£ */
+    /* æ­£å¸¸å¹æ‰«ä»æ²¿ç”¨æ—§é€»è¾‘ï¼ŒæŠŠè¾“å…¥ç”µæµåŒæ­¥åˆ°ä¸­é—´ç»“æ„ä½“ã€‚ */
     Sys_bronx_data.DC_IN_I_TOTAL_PRO = DCDC_Current_IN;
     params = HydrogenControlGetCycleParams(Sys_bronx_data.DC_IN_I_TOTAL_PRO);
 
     if (state->valveState != 0U)
     {
-        /* ·§ÃÅµ±Ç°´ò¿ªÊ±£¬°´µ¼Í¨Ê±³¤¼ÆÊ±¡£ */
+        /* é˜€é—¨å½“å‰æ‰“å¼€æ—¶ï¼ŒæŒ‰å¯¼é€šæ—¶é•¿è®¡æ—¶ã€‚ */
         requiredDurationMs = params.onTimeMs;
     }
     else
     {
-        /* ·§ÃÅµ±Ç°¹Ø±ÕÊ±£¬°´¹Ø±Õ¼ä¸ô¼ÆÊ±¡£ */
+        /* é˜€é—¨å½“å‰å…³é—­æ—¶ï¼ŒæŒ‰å…³é—­é—´éš”è®¡æ—¶ã€‚ */
         requiredDurationMs = params.offTimeMs;
     }
 
@@ -240,13 +237,13 @@ void HydrogenControlProcess(HydrogenControlState *state)
 
     if (elapsedMs >= requiredDurationMs)
     {
-        /* ´ïµ½±¾¶Î´µÉ¨ÖÜÆÚºó·­×ª·§ÃÅ×´Ì¬¡£ */
+        /* è¾¾åˆ°æœ¬æ®µå¹æ‰«å‘¨æœŸåç¿»è½¬é˜€é—¨çŠ¶æ€ã€‚ */
         HydrogenControlSetValveState(state, (uint8_t)(state->valveState == 0U));
         state->processLastSwitchTickMs = currentTickMs;
     }
 }
 
-/* Ö´ĞĞÒ»´ÎÍ£»ú´µÉ¨µ÷¶È£¬»Ö¸´¾É°æ shutBlow() µÄ¿ØÖÆĞĞÎª¡£ */
+/* æ‰§è¡Œä¸€æ¬¡åœæœºå¹æ‰«è°ƒåº¦ï¼Œæ¢å¤æ—§ç‰ˆ shutBlow() çš„æ§åˆ¶è¡Œä¸ºã€‚ */
 void HydrogenControlShutBlow(HydrogenControlState *state)
 {
     uint32_t currentTickMs = 0U;
@@ -255,7 +252,7 @@ void HydrogenControlShutBlow(HydrogenControlState *state)
 
     if (state == NULL)
     {
-        /* ÔËĞĞÌ¬Îª¿ÕÊ±ÎŞ·¨¼ÌĞøÍ£»ú´µÉ¨£¬Ö±½Ó·µ»Ø¡£ */
+        /* è¿è¡Œæ€ä¸ºç©ºæ—¶æ— æ³•ç»§ç»­åœæœºå¹æ‰«ï¼Œç›´æ¥è¿”å›ã€‚ */
         return;
     }
 
@@ -263,7 +260,7 @@ void HydrogenControlShutBlow(HydrogenControlState *state)
 
     if (state->shutdownFirstRun != 0U)
     {
-        /* Í£»ú´µÉ¨Ê×´Î½øÈëÊ±£¬ÑØÓÃ¾ÉÂß¼­ÏÈÇ¿ÖÆ´ò¿ª·§ÃÅ¡£ */
+        /* åœæœºå¹æ‰«é¦–æ¬¡è¿›å…¥æ—¶ï¼Œæ²¿ç”¨æ—§é€»è¾‘å…ˆå¼ºåˆ¶æ‰“å¼€é˜€é—¨ã€‚ */
         HydrogenControlSetValveState(state, HYDROGEN_CONTROL_VALVE_ON);
         state->shutdownLastSwitchTickMs = currentTickMs;
         state->shutdownFirstRun = 0U;
@@ -271,12 +268,12 @@ void HydrogenControlShutBlow(HydrogenControlState *state)
 
     if (state->valveState != 0U)
     {
-        /* ·§ÃÅµ±Ç°´ò¿ªÊ±£¬Í£»ú´µÉ¨µ¼Í¨½×¶Î¹Ì¶¨ 500ms¡£ */
+        /* é˜€é—¨å½“å‰æ‰“å¼€æ—¶ï¼Œåœæœºå¹æ‰«å¯¼é€šé˜¶æ®µå›ºå®š 500msã€‚ */
         requiredDurationMs = HYDROGEN_CONTROL_SHUTDOWN_ON_MS;
     }
     else
     {
-        /* ·§ÃÅµ±Ç°¹Ø±ÕÊ±£¬Í£»ú´µÉ¨¼ä¸ô½×¶Î¹Ì¶¨ 3000ms¡£ */
+        /* é˜€é—¨å½“å‰å…³é—­æ—¶ï¼Œåœæœºå¹æ‰«é—´éš”é˜¶æ®µå›ºå®š 3000msã€‚ */
         requiredDurationMs = HYDROGEN_CONTROL_SHUTDOWN_OFF_MS;
     }
 
@@ -284,57 +281,8 @@ void HydrogenControlShutBlow(HydrogenControlState *state)
 
     if (elapsedMs >= requiredDurationMs)
     {
-        /* ´ïµ½Í£»ú´µÉ¨½×¶ÎÊ±³¤ºó·­×ª·§ÃÅ×´Ì¬¡£ */
+        /* è¾¾åˆ°åœæœºå¹æ‰«é˜¶æ®µæ—¶é•¿åç¿»è½¬é˜€é—¨çŠ¶æ€ã€‚ */
         HydrogenControlSetValveState(state, (uint8_t)(state->valveState == 0U));
         state->shutdownLastSwitchTickMs = currentTickMs;
-    }
-}
-
-/* Ö´ĞĞÒ»´Î²âÊÔÄ£Ê½´µÉ¨µ÷¶È£¬»Ö¸´¾É°æ Test_gpio_control_process() µÄ¿ØÖÆĞĞÎª¡£ */
-void HydrogenControlTestProcess(HydrogenControlState *state)
-{
-    uint32_t currentTickMs = 0U;
-    uint32_t elapsedMs = 0U;
-    uint32_t requiredDurationMs = 0U;
-    HydrogenCycleParams params;
-
-    if (state == NULL)
-    {
-        /* ÔËĞĞÌ¬Îª¿ÕÊ±ÎŞ·¨¼ÌĞø²âÊÔ´µÉ¨£¬Ö±½Ó·µ»Ø¡£ */
-        return;
-    }
-
-    currentTickMs = HAL_GetTick();
-
-    if (state->testFirstRun != 0U)
-    {
-        /* ²âÊÔ´µÉ¨Ê×´Î½øÈëÊ±£¬ÑØÓÃ¾ÉÂß¼­ÏÈ°Ñ·§ÃÅÀ­»Ø¹Ø±Õ×´Ì¬¡£ */
-        HydrogenControlSetValveState(state, HYDROGEN_CONTROL_VALVE_OFF);
-        state->testLastSwitchTickMs = currentTickMs;
-        state->testFirstRun = 0U;
-        return;
-    }
-
-    params.offTimeMs = (uint32_t)TestBlowInterval * HYDROGEN_CONTROL_INTERVAL_TO_MS;
-    params.onTimeMs = (uint32_t)TestBlowTime * HYDROGEN_CONTROL_TIME_TO_MS;
-
-    if (state->valveState != 0U)
-    {
-        /* ·§ÃÅµ±Ç°´ò¿ªÊ±£¬°´²âÊÔµ¼Í¨Ê±³¤¼ÆÊ±¡£ */
-        requiredDurationMs = params.onTimeMs;
-    }
-    else
-    {
-        /* ·§ÃÅµ±Ç°¹Ø±ÕÊ±£¬°´²âÊÔ¼ä¸ôÊ±³¤¼ÆÊ±¡£ */
-        requiredDurationMs = params.offTimeMs;
-    }
-
-    elapsedMs = HydrogenControlGetElapsedMs(currentTickMs, state->testLastSwitchTickMs);
-
-    if (elapsedMs >= requiredDurationMs)
-    {
-        /* ´ïµ½²âÊÔ´µÉ¨½×¶ÎÊ±³¤ºó·­×ª·§ÃÅ×´Ì¬¡£ */
-        HydrogenControlSetValveState(state, (uint8_t)(state->valveState == 0U));
-        state->testLastSwitchTickMs = currentTickMs;
     }
 }

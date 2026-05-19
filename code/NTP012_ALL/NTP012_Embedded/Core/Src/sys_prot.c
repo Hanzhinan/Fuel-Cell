@@ -5,11 +5,43 @@
 #include "dcConfig.h"
 #include "control_diagnostic.h"
 #include "System_Data.h"
+#include "swo_log.h"
 
 volatile ProtectionEvalResult gProtectionEvalResult = {0U}; /* 新保护评估层当前结果，供 Keil Watch/UI 调试查看 */
 volatile ProtectionTraceItem gProtectionTrace[PROTECTION_TRACE_SIZE] = {0U}; /* 新旧保护链对比环形记录 */
 volatile uint8_t gProtectionTraceIndex = 0U; /* gProtectionTrace 当前写入下标 */
 volatile uint16_t gProtectionTraceCount = 0U; /* gProtectionTrace 已写入条数 */
+volatile uint8_t gProtectionCompareValid = 0U; /* 当前对比结果是否具备真实硬件意义 */
+volatile uint16_t gProtectionCompareMismatchReason = PROTECTION_MISMATCH_NONE; /* 最新一次新旧保护差异原因 */
+volatile uint16_t gProtectionCompareMismatchCount = 0U; /* 新旧保护差异累计次数 */
+
+typedef struct
+{
+    uint16_t internalDcdcFault; /* DCDC 内部状态机错误码 */
+    float dcdcVoltageIn;        /* DCDC 输入/电堆电压，单位 V */
+    float dcdcCurrentIn;        /* DCDC 输入/电堆电流，单位 A */
+    int16_t pileTemperature;    /* 电堆温度，单位 degC */
+    float inH2PressureValue;    /* 进氢压力，单位按原阈值 */
+} ProtectionEvalInput;
+
+typedef struct
+{
+    uint8_t caseId;             /* 自测用例编号 */
+    uint16_t expectedFaultCode; /* 期望主故障/报警码 */
+    uint16_t expectedDcdcFault; /* 期望 DCDC 内部故障码 */
+    uint8_t expectedAction;     /* 期望动作，取 ProtectionAction_t */
+    ProtectionEvalInput input;  /* 自测输入，不写入真实采样变量 */
+} ProtectionSelfTestCase;
+
+/* 当前电源单测模式下旧保护链没有完整按实物流程执行，只能验证对比链路是否工作。 */
+static uint8_t ProtectionEval_IsCompareValid(void)
+{
+#if (DCDC_POWER_SUPPLY_TEST_ENABLE == 1U)
+    return 0U;
+#else
+    return 1U;
+#endif
+}
 
 /* 判断旧状态机状态是否已经进入保护/关机类状态。 */
 static uint8_t ProtectionEval_IsProtectStatus(uint8_t status)
@@ -20,145 +52,536 @@ static uint8_t ProtectionEval_IsProtectStatus(uint8_t status)
             (status == SYSTEM_STARTUP_FAILURE)) ? 1U : 0U;
 }
 
-/* 合并一条保护判断结果：动作等级更高的结果覆盖当前主故障。 */
-static void ProtectionEval_Apply(ProtectionEvalResult *result,
-                                 uint16_t faultCode,
-                                 uint16_t dcdcFaultCode,
-                                 uint8_t severity,
-                                 uint8_t source,
-                                 uint8_t action)
+static uint16_t ProtectionEval_GetFaultBitFromExternalCode(uint16_t faultCode);
+static uint16_t ProtectionEval_GetFaultBitFromDcdcCode(uint16_t dcdcFaultCode);
+
+/* 镜像旧保护写 BugNumber 的动作：记录结果，但不修改状态机或硬件输出。 */
+static void ProtectionEval_SetMirrorFault(ProtectionEvalResult *result,
+                                          uint16_t faultCode,
+                                          uint8_t severity,
+                                          uint8_t source,
+                                          uint8_t action)
 {
     if (result == NULL)
     {
         return;
     }
 
-    if (dcdcFaultCode != 0U)
+    result->faultCode = faultCode;
+    result->source = source;
+    result->faultBitsLow |= ProtectionEval_GetFaultBitFromExternalCode(faultCode);
+
+    if (severity > result->severity)
     {
-        result->dcdcFaultCode = dcdcFaultCode;
+        result->severity = severity;
     }
 
-    if (action >= result->action)
+    if (action > result->action)
     {
-        result->faultCode = faultCode;
-        result->severity = severity;
-        result->source = source;
         result->action = action;
     }
 }
 
-/* 按当前采样量独立计算新保护层结果；只评估，不直接控制硬件。 */
-static ProtectionEvalResult ProtectionEval_EvaluateNow(void)
+/* 将旧保护/报警码映射成 UI 多故障 bit；报警和保护共用同一类 bit。 */
+static uint16_t ProtectionEval_GetFaultBitFromExternalCode(uint16_t faultCode)
 {
+    uint16_t faultBitMask = 0U;
+
+    switch (faultCode)
+    {
+    case Pile_OV_Warning:
+    case Pile_OV_Error:
+        faultBitMask = (uint16_t)(1UL << SYSTEM_FAULT_BIT_STACK_OV);
+        break;
+    case Pile_UV_Warning:
+    case Pile_UV_Error:
+        faultBitMask = (uint16_t)(1UL << SYSTEM_FAULT_BIT_STACK_UV);
+        break;
+    case Pile_OC_Warning:
+    case Pile_OC_Error:
+        faultBitMask = (uint16_t)(1UL << SYSTEM_FAULT_BIT_STACK_OC);
+        break;
+    case Pile_OT_Warning:
+    case Pile_OT_Error:
+        faultBitMask = (uint16_t)(1UL << SYSTEM_FAULT_BIT_STACK_OT);
+        break;
+    case Pile_UT_Error:
+        faultBitMask = (uint16_t)(1UL << SYSTEM_FAULT_BIT_STACK_UT);
+        break;
+    case Pile_TempSensor_Error:
+        faultBitMask = (uint16_t)(1UL << SYSTEM_FAULT_BIT_STACK_TEMP_SENSOR);
+        break;
+    case InH2_OP_Warning:
+    case InH2_OP_Error:
+        faultBitMask = (uint16_t)(1UL << SYSTEM_FAULT_BIT_H2_IN_OP);
+        break;
+    case InH2_UP_Warning:
+    case InH2_UP_Error:
+        faultBitMask = (uint16_t)(1UL << SYSTEM_FAULT_BIT_H2_IN_UP);
+        break;
+    case InH2_PressSensor_Error:
+        faultBitMask = (uint16_t)(1UL << SYSTEM_FAULT_BIT_H2_IN_PRESS_SENSOR);
+        break;
+    default:
+        faultBitMask = 0U;
+        break;
+    }
+
+    return faultBitMask;
+}
+
+/* 将 DCDC 原始错误码映射成 UI 多故障 bit。 */
+static uint16_t ProtectionEval_GetFaultBitFromDcdcCode(uint16_t dcdcFaultCode)
+{
+    uint16_t faultBitMask = 0U;
+
+    switch (dcdcFaultCode)
+    {
+    case DCDC_ERR_OVER_V:
+        faultBitMask = (uint16_t)(1UL << SYSTEM_FAULT_BIT_DCDC_OVER_V);
+        break;
+    case DCDC_ERR_OVER_I:
+        faultBitMask = (uint16_t)(1UL << SYSTEM_FAULT_BIT_DCDC_OVER_I);
+        break;
+    case DCDC_ERR_REVERSE_C:
+        faultBitMask = (uint16_t)(1UL << SYSTEM_FAULT_BIT_DCDC_REVERSE_C);
+        break;
+    case DCDC_ERR_OTP:
+        faultBitMask = (uint16_t)(1UL << SYSTEM_FAULT_BIT_DCDC_OTP);
+        break;
+    case DCDC_ERR_INPUT_UNDER_V:
+        faultBitMask = (uint16_t)(1UL << SYSTEM_FAULT_BIT_DCDC_INPUT_UV);
+        break;
+    case DCDC_ERR_TIMEOUT:
+        faultBitMask = (uint16_t)(1UL << SYSTEM_FAULT_BIT_DCDC_TIMEOUT);
+        break;
+    default:
+        if (dcdcFaultCode != 0U)
+        {
+            faultBitMask = (uint16_t)(1UL << SYSTEM_FAULT_BIT_DCDC_UNKNOWN);
+        }
+        break;
+    }
+
+    return faultBitMask;
+}
+
+/* 递增旧保护计数器的低 4 位，并在最大值处饱和，避免影子保护持续故障时计数回绕导致 UI 闪烁。 */
+static uint8_t ProtectionEval_IncrementLowNibble(uint8_t counter)
+{
+    uint8_t nextCounter = (uint8_t)(counter & 0x0FU);
+
+    if (nextCounter < 0x0FU)
+    {
+        nextCounter++;
+    }
+
+    return nextCounter;
+}
+
+/* 按 Pile_Protect() / DCDC_Protect() 的旧逻辑做影子评估；只计算，不执行保护动作。 */
+static ProtectionEvalResult ProtectionEval_EvaluateInput(const ProtectionEvalInput *input)
+{
+    static uint8_t pileVoltTH = 0U;
+    static uint8_t pileCurrTH = 0U;
+    static uint8_t pileTempTH = 0U;
+    static uint8_t inH2PressureTH = 0U;
     ProtectionEvalResult result = {0U}; /* 本次评估输出结果 */
-    uint16_t internalDcdcFault = (uint16_t)g_sys_data.error_code; /* DCDC 内部状态机上报的错误码 */
 
-    /* DCDC 内部故障单独记录为 dcdcFaultCode，便于 UI 区分来源。 */
-    if (internalDcdcFault != 0U)
+    if (input == NULL)
     {
-        ProtectionEval_Apply(&result, 0U, internalDcdcFault, 2U, 13U, PROTECTION_ACTION_STOP_DCDC);
+        return result;
     }
 
-    /* 电堆/DCDC 输入电压保护判断：二级阈值保护关机，一级阈值报警。 */
-    if (DCDC_Voltage_IN >= PileVoltTHMax[1])
+    /* DCDC_Fault_num 属于旧状态机外层保护入口；这里仅同步到影子 DCDC 故障码。 */
+    if (input->internalDcdcFault != 0U)
     {
-        ProtectionEval_Apply(&result, Pile_OV_Error, 0U, 2U, 1U, PROTECTION_ACTION_SHUTDOWN_SYSTEM);
+        result.dcdcFaultCode = input->internalDcdcFault;
+        result.faultBitsLow |= ProtectionEval_GetFaultBitFromDcdcCode(input->internalDcdcFault);
+        result.severity = 2U;
+        result.source = 13U;
+        result.action = PROTECTION_ACTION_SHUTDOWN_SYSTEM;
     }
-    else if (DCDC_Voltage_IN >= PileVoltTHMax[0])
+
+    /* 以下逻辑镜像旧 Pile_Protect()：保留连续计数阈值，但不写 System_Start / sys_error。 */
+    if (input->dcdcVoltageIn >= PileVoltTHMax[1])
     {
-        ProtectionEval_Apply(&result, Pile_OV_Warning, 0U, 1U, 1U, PROTECTION_ACTION_WARNING);
+        pileVoltTH = ProtectionEval_IncrementLowNibble(pileVoltTH);
+        if (pileVoltTH >= 2U)
+        {
+            pileVoltTH |= 0x80U;
+        }
     }
-    else if (DCDC_Voltage_IN <= PileVoltTHMin[1])
+    else if (input->dcdcVoltageIn >= PileVoltTHMax[0])
     {
-        ProtectionEval_Apply(&result, Pile_UV_Error, 0U, 2U, 2U, PROTECTION_ACTION_SHUTDOWN_SYSTEM);
+        pileVoltTH = ProtectionEval_IncrementLowNibble(pileVoltTH);
+        if (pileVoltTH >= 2U)
+        {
+            pileVoltTH |= 0x40U;
+        }
     }
-    else if (DCDC_Voltage_IN <= PileVoltTHMin[0])
+    else if (input->dcdcVoltageIn <= PileVoltTHMin[1])
     {
-        ProtectionEval_Apply(&result, Pile_UV_Warning, 0U, 1U, 2U, PROTECTION_ACTION_BLOCK_DCDC_START);
+        pileVoltTH = ProtectionEval_IncrementLowNibble(pileVoltTH);
+        if (pileVoltTH >= 2U)
+        {
+            pileVoltTH |= 0x20U;
+        }
+    }
+    else if (input->dcdcVoltageIn <= PileVoltTHMin[0])
+    {
+        pileVoltTH = ProtectionEval_IncrementLowNibble(pileVoltTH);
+        if (pileVoltTH >= 2U)
+        {
+            pileVoltTH |= 0x10U;
+        }
+    }
+    else
+    {
+        pileVoltTH = 0U;
+    }
+
+    /* 影子层不会像旧保护一样切换到关机状态，因此触发后不能清计数；
+       只有采样恢复到正常范围时，才在上面的正常分支清零，避免 UI 故障闪烁。 */
+    if (pileVoltTH >= 0x82U)
+    {
+        ProtectionEval_SetMirrorFault(&result, Pile_OV_Error, 2U, 1U, PROTECTION_ACTION_SHUTDOWN_SYSTEM);
+    }
+    else if (pileVoltTH >= 0x42U)
+    {
+        ProtectionEval_SetMirrorFault(&result, Pile_OV_Warning, 1U, 1U, PROTECTION_ACTION_WARNING);
+    }
+    else if (pileVoltTH >= 0x22U)
+    {
+        ProtectionEval_SetMirrorFault(&result, Pile_UV_Error, 2U, 2U, PROTECTION_ACTION_SHUTDOWN_SYSTEM);
+    }
+    else if (pileVoltTH >= 0x12U)
+    {
+        ProtectionEval_SetMirrorFault(&result, Pile_UV_Warning, 1U, 2U, PROTECTION_ACTION_WARNING);
     }
     else
     {
     }
 
-    /* 电堆/DCDC 输入电流保护判断。 */
-    if (DCDC_Current_IN >= PileCurrTHMax[1])
+    if (input->dcdcCurrentIn >= PileCurrTHMax[1])
     {
-        ProtectionEval_Apply(&result, Pile_OC_Error, 0U, 2U, 3U, PROTECTION_ACTION_SHUTDOWN_SYSTEM);
+        pileCurrTH = ProtectionEval_IncrementLowNibble(pileCurrTH);
+        if (pileCurrTH >= 2U)
+        {
+            pileCurrTH |= 0x80U;
+        }
     }
-    else if (DCDC_Current_IN >= PileCurrTHMax[0])
+    else if (input->dcdcCurrentIn >= PileCurrTHMax[0])
     {
-        ProtectionEval_Apply(&result, Pile_OC_Warning, 0U, 1U, 3U, PROTECTION_ACTION_WARNING);
+        pileCurrTH = ProtectionEval_IncrementLowNibble(pileCurrTH);
+        if (pileCurrTH >= 2U)
+        {
+            pileCurrTH |= 0x40U;
+        }
+    }
+    else
+    {
+        pileCurrTH = 0U;
+    }
+
+    if (pileCurrTH >= 0x82U)
+    {
+        ProtectionEval_SetMirrorFault(&result, Pile_OC_Error, 2U, 3U, PROTECTION_ACTION_SHUTDOWN_SYSTEM);
+    }
+    else if (pileCurrTH >= 0x42U)
+    {
+        ProtectionEval_SetMirrorFault(&result, Pile_OC_Warning, 1U, 3U, PROTECTION_ACTION_WARNING);
     }
     else
     {
     }
 
-    /* 电堆温度保护判断。 */
-    if (Pile_Temperature >= PileTempTHMax[1])
+    if (input->pileTemperature >= PileTempTHMax[1])
     {
-        ProtectionEval_Apply(&result, Pile_OT_Error, 0U, 2U, 4U, PROTECTION_ACTION_SHUTDOWN_SYSTEM);
+        pileTempTH = ProtectionEval_IncrementLowNibble(pileTempTH);
+        if (pileTempTH >= 11U)
+        {
+            pileTempTH |= 0x80U;
+        }
     }
-    else if (Pile_Temperature >= PileTempTHMax[0])
+    else if (input->pileTemperature >= PileTempTHMax[0])
     {
-        ProtectionEval_Apply(&result, Pile_OT_Warning, 0U, 1U, 4U, PROTECTION_ACTION_WARNING);
+        pileTempTH = ProtectionEval_IncrementLowNibble(pileTempTH);
+        if (pileTempTH >= 11U)
+        {
+            pileTempTH |= 0x40U;
+        }
     }
-    else if (Pile_Temperature <= PileTempTHMin)
+    else if (input->pileTemperature <= PileTempTHMin)
     {
-        ProtectionEval_Apply(&result, Pile_UT_Error, 0U, 2U, 5U, PROTECTION_ACTION_SHUTDOWN_SYSTEM);
+        pileTempTH = ProtectionEval_IncrementLowNibble(pileTempTH);
+        if (pileTempTH >= 11U)
+        {
+            pileTempTH |= 0x20U;
+        }
+    }
+    else
+    {
+        pileTempTH = 0U;
+    }
+
+    if (pileTempTH >= 0x82U)
+    {
+        ProtectionEval_SetMirrorFault(&result, Pile_OT_Error, 2U, 4U, PROTECTION_ACTION_SHUTDOWN_SYSTEM);
+    }
+    else if (pileTempTH >= 0x42U)
+    {
+        ProtectionEval_SetMirrorFault(&result, Pile_OT_Warning, 1U, 4U, PROTECTION_ACTION_WARNING);
+    }
+    else if (pileTempTH >= 0x22U)
+    {
+        ProtectionEval_SetMirrorFault(&result, Pile_UT_Error, 2U, 5U, PROTECTION_ACTION_SHUTDOWN_SYSTEM);
     }
     else
     {
     }
 
-    /* 进氢压力保护判断。 */
-    if (inH2Pressure >= InH2PressureTHMax[1])
+    if (InH2PressProtSW)
     {
-        ProtectionEval_Apply(&result, InH2_OP_Error, 0U, 2U, 6U, PROTECTION_ACTION_SHUTDOWN_SYSTEM);
-    }
-    else if (inH2Pressure >= InH2PressureTHMax[0])
-    {
-        ProtectionEval_Apply(&result, InH2_OP_Warning, 0U, 1U, 6U, PROTECTION_ACTION_WARNING);
-    }
-    else if (inH2Pressure <= InH2PressureTHMin[1])
-    {
-        ProtectionEval_Apply(&result, InH2_UP_Error, 0U, 2U, 7U, PROTECTION_ACTION_SHUTDOWN_SYSTEM);
-    }
-    else if (inH2Pressure <= InH2PressureTHMin[0])
-    {
-        ProtectionEval_Apply(&result, InH2_UP_Warning, 0U, 1U, 7U, PROTECTION_ACTION_WARNING);
-    }
-    else
-    {
-    }
+        if (input->inH2PressureValue >= InH2PressureTHMax[1])
+        {
+            inH2PressureTH = ProtectionEval_IncrementLowNibble(inH2PressureTH);
+            if (inH2PressureTH >= 13U)
+            {
+                inH2PressureTH |= 0x80U;
+            }
+        }
+        else if (input->inH2PressureValue >= InH2PressureTHMax[0])
+        {
+            inH2PressureTH = ProtectionEval_IncrementLowNibble(inH2PressureTH);
+            if (inH2PressureTH >= 13U)
+            {
+                inH2PressureTH |= 0x40U;
+            }
+        }
+        else if (input->inH2PressureValue <= InH2PressureTHMin[1])
+        {
+            inH2PressureTH = ProtectionEval_IncrementLowNibble(inH2PressureTH);
+            if (inH2PressureTH >= 2U)
+            {
+                inH2PressureTH |= 0x20U;
+            }
+        }
+        else if (input->inH2PressureValue <= InH2PressureTHMin[0])
+        {
+            inH2PressureTH = ProtectionEval_IncrementLowNibble(inH2PressureTH);
+            if (inH2PressureTH >= 2U)
+            {
+                inH2PressureTH |= 0x10U;
+            }
+        }
+        else
+        {
+            inH2PressureTH = 0U;
+        }
 
-    /* 氢瓶压力欠压保护判断。 */
-    if (H2Pressure <= H2PressureTHMin[1])
-    {
-        ProtectionEval_Apply(&result, H2_UP_Error, 0U, 2U, 8U, PROTECTION_ACTION_SHUTDOWN_SYSTEM);
-    }
-    else if (H2Pressure <= H2PressureTHMin[0])
-    {
-        ProtectionEval_Apply(&result, H2_UP_Warning, 0U, 1U, 8U, PROTECTION_ACTION_WARNING);
-    }
-    else
-    {
-    }
-
-    /* DCDC 温度保护判断。 */
-    if (DC_Temperature >= DcTempTHMax[1])
-    {
-        ProtectionEval_Apply(&result, DC_OT_Error, 0U, 2U, 10U, PROTECTION_ACTION_SHUTDOWN_SYSTEM);
-    }
-    else if (DC_Temperature >= DcTempTHMax[0])
-    {
-        ProtectionEval_Apply(&result, DC_OT_Warning, 0U, 1U, 10U, PROTECTION_ACTION_WARNING);
+        if (inH2PressureTH >= 0x82U)
+        {
+            ProtectionEval_SetMirrorFault(&result, InH2_OP_Error, 2U, 6U, PROTECTION_ACTION_SHUTDOWN_SYSTEM);
+        }
+        else if (inH2PressureTH >= 0x42U)
+        {
+            ProtectionEval_SetMirrorFault(&result, InH2_OP_Warning, 1U, 6U, PROTECTION_ACTION_WARNING);
+        }
+        else if (inH2PressureTH >= 0x22U)
+        {
+            ProtectionEval_SetMirrorFault(&result, InH2_UP_Error, 2U, 7U, PROTECTION_ACTION_SHUTDOWN_SYSTEM);
+        }
+        else if (inH2PressureTH >= 0x12U)
+        {
+            ProtectionEval_SetMirrorFault(&result, InH2_UP_Warning, 1U, 7U, PROTECTION_ACTION_WARNING);
+        }
+        else
+        {
+        }
     }
     else
     {
+        inH2PressureTH = 0U;
     }
 
     return result;
 }
+
+/* 按当前采样量独立计算新保护层结果。 */
+static ProtectionEvalResult ProtectionEval_EvaluateNow(void)
+{
+    ProtectionEvalInput input = {0U};
+
+    input.internalDcdcFault = (uint16_t)DCDC_Fault_num;
+    input.dcdcVoltageIn = DCDC_Voltage_IN;
+    input.dcdcCurrentIn = DCDC_Current_IN;
+    input.pileTemperature = Pile_Temperature;
+    input.inH2PressureValue = inH2Pressure;
+
+    return ProtectionEval_EvaluateInput(&input);
+}
+
+#if (PROTECTION_SOFTWARE_SELFTEST_ENABLE != 0U)
+/* 在两个阈值中间取一个安全值，阈值未初始化时使用 fallback。 */
+static float ProtectionSelfTest_MidFloat(float low, float high, float fallback)
+{
+    if (high > low)
+    {
+        return (low + high) * 0.5f;
+    }
+
+    return fallback;
+}
+
+/* 生成一组尽量不触发保护的基准输入，只用于软件自测。 */
+static ProtectionEvalInput ProtectionSelfTest_MakeSafeInput(void)
+{
+    ProtectionEvalInput input = {0U};
+
+    input.internalDcdcFault = 0U;
+    input.dcdcVoltageIn = ProtectionSelfTest_MidFloat(PileVoltTHMin[0], PileVoltTHMax[0], 20.0f);
+    input.dcdcCurrentIn = (PileCurrTHMax[0] > 1.0f) ? (PileCurrTHMax[0] * 0.5f) : 0.0f;
+    input.pileTemperature = (PileTempTHMax[0] > PileTempTHMin) ?
+                            (int16_t)((PileTempTHMax[0] + PileTempTHMin) / 2) : 25;
+    input.inH2PressureValue = ProtectionSelfTest_MidFloat(InH2PressureTHMin[0], InH2PressureTHMax[0], 120.0f);
+
+    return input;
+}
+
+/* 构造单条保护自测用例；返回 1 表示用例有效。 */
+static uint8_t ProtectionSelfTest_MakeCase(uint8_t caseIndex, ProtectionSelfTestCase *testCase)
+{
+    ProtectionEvalInput safeInput;
+
+    if (testCase == NULL)
+    {
+        return 0U;
+    }
+
+    safeInput = ProtectionSelfTest_MakeSafeInput();
+    testCase->caseId = caseIndex;
+    testCase->expectedFaultCode = 0U;
+    testCase->expectedDcdcFault = 0U;
+    testCase->expectedAction = PROTECTION_ACTION_NONE;
+    testCase->input = safeInput;
+
+    switch (caseIndex)
+    {
+    case 0U:
+        break;
+
+    case 1U:
+        testCase->expectedFaultCode = Pile_UV_Warning;
+        testCase->expectedAction = PROTECTION_ACTION_BLOCK_DCDC_START;
+        testCase->input.dcdcVoltageIn = ProtectionSelfTest_MidFloat(PileVoltTHMin[1], PileVoltTHMin[0],
+                                                                    PileVoltTHMin[0] - 0.1f);
+        break;
+
+    case 2U:
+        testCase->expectedFaultCode = Pile_UV_Error;
+        testCase->expectedAction = PROTECTION_ACTION_SHUTDOWN_SYSTEM;
+        testCase->input.dcdcVoltageIn = PileVoltTHMin[1] - 0.1f;
+        break;
+
+    case 3U:
+        testCase->expectedFaultCode = Pile_OV_Warning;
+        testCase->expectedAction = PROTECTION_ACTION_WARNING;
+        testCase->input.dcdcVoltageIn = ProtectionSelfTest_MidFloat(PileVoltTHMax[0], PileVoltTHMax[1],
+                                                                    PileVoltTHMax[0] + 0.1f);
+        break;
+
+    case 4U:
+        testCase->expectedFaultCode = Pile_OV_Error;
+        testCase->expectedAction = PROTECTION_ACTION_SHUTDOWN_SYSTEM;
+        testCase->input.dcdcVoltageIn = PileVoltTHMax[1] + 0.1f;
+        break;
+
+    case 5U:
+        testCase->expectedFaultCode = Pile_OC_Error;
+        testCase->expectedAction = PROTECTION_ACTION_SHUTDOWN_SYSTEM;
+        testCase->input.dcdcCurrentIn = PileCurrTHMax[1] + 0.1f;
+        break;
+
+    case 6U:
+        testCase->expectedFaultCode = Pile_OT_Error;
+        testCase->expectedAction = PROTECTION_ACTION_SHUTDOWN_SYSTEM;
+        testCase->input.pileTemperature = (int16_t)(PileTempTHMax[1] + 1);
+        break;
+
+    case 7U:
+        testCase->expectedFaultCode = InH2_UP_Error;
+        testCase->expectedAction = PROTECTION_ACTION_SHUTDOWN_SYSTEM;
+        testCase->input.inH2PressureValue = InH2PressureTHMin[1] - 0.1f;
+        break;
+
+    case 8U:
+        testCase->expectedFaultCode = InH2_OP_Error;
+        testCase->expectedAction = PROTECTION_ACTION_SHUTDOWN_SYSTEM;
+        testCase->input.inH2PressureValue = InH2PressureTHMax[1] + 0.1f;
+        break;
+
+    case 9U:
+        testCase->expectedDcdcFault = 12U;
+        testCase->expectedAction = PROTECTION_ACTION_STOP_DCDC;
+        testCase->input.internalDcdcFault = testCase->expectedDcdcFault;
+        break;
+
+    default:
+        return 0U;
+    }
+
+    return 1U;
+}
+
+/* 控制板单板保护自测：只喂本地假输入，不改真实采样值，不控制硬件。 */
+static void ProtectionSelfTest_RunStep(void)
+{
+    static uint8_t caseIndex = 0U;
+    static uint32_t lastLogTick = 0U;
+    ProtectionSelfTestCase testCase;
+    ProtectionEvalResult result;
+    uint8_t pass;
+    uint32_t expectedPacked;
+    uint32_t actualPacked;
+
+    if ((HAL_GetTick() - lastLogTick) < PROTECTION_SELFTEST_LOG_INTERVAL_MS)
+    {
+        return;
+    }
+    lastLogTick = HAL_GetTick();
+
+    if (ProtectionSelfTest_MakeCase(caseIndex, &testCase) == 0U)
+    {
+        caseIndex = 0U;
+        (void)ProtectionSelfTest_MakeCase(caseIndex, &testCase);
+    }
+
+    result = ProtectionEval_EvaluateInput(&testCase.input);
+    pass = ((result.faultCode == testCase.expectedFaultCode) &&
+            (result.dcdcFaultCode == testCase.expectedDcdcFault) &&
+            (result.action == testCase.expectedAction)) ? 1U : 0U;
+
+    expectedPacked = ((uint32_t)testCase.expectedDcdcFault << 16) | (uint32_t)testCase.expectedFaultCode;
+    actualPacked = ((uint32_t)result.dcdcFaultCode << 16) | (uint32_t)result.faultCode;
+
+    SWO_LogEvent("PSELF",
+                 (pass != 0U) ? "pass" : "fail",
+                 (uint32_t)testCase.caseId,
+                 expectedPacked,
+                 actualPacked);
+    if (pass == 0U)
+    {
+        SWO_LogEvent("PSELF",
+                     "detail",
+                     (uint32_t)testCase.expectedAction,
+                     (uint32_t)result.action,
+                     (uint32_t)result.source);
+    }
+
+    caseIndex++;
+}
+#endif
 
 /* 更新新保护结果，并把新旧保护链差异写入环形 trace。 */
 void ProtectionEval_UpdateTrace(void)
@@ -170,6 +593,21 @@ void ProtectionEval_UpdateTrace(void)
     uint16_t mismatchReason = PROTECTION_MISMATCH_NONE; /* 新旧保护链差异原因 */
     uint8_t index = gProtectionTraceIndex; /* 本次写入的环形缓冲下标 */
     uint8_t oldProtect = ProtectionEval_IsProtectStatus(oldSystemStatus); /* 旧状态机是否处于保护状态 */
+    uint8_t compareValid = ProtectionEval_IsCompareValid(); /* 只接控制板/电源单测时为 0 */
+    static uint16_t lastLoggedOldFaultCode = 0xFFFFU; /* SWO 对比摘要用：避免每周期刷屏 */
+    static uint16_t lastLoggedNewFaultCode = 0xFFFFU;
+    static uint16_t lastLoggedOldDcdcFault = 0xFFFFU;
+    static uint16_t lastLoggedNewDcdcFault = 0xFFFFU;
+    static uint16_t lastLoggedMismatchReason = 0xFFFFU;
+    static uint8_t lastLoggedAction = 0xFFU;
+    static uint8_t lastLoggedSource = 0xFFU;
+    static uint8_t lastLoggedCompareValid = 0xFFU;
+    static uint16_t lastCountedMismatchReason = PROTECTION_MISMATCH_NONE;
+    static uint32_t lastLogTick = 0U;
+
+#if (PROTECTION_SOFTWARE_SELFTEST_ENABLE != 0U)
+    ProtectionSelfTest_RunStep();
+#endif
 
     /* 先比较主故障码，再比较 DCDC 故障码，最后比较保护动作方向。 */
     if (oldFaultCode != newResult.faultCode)
@@ -192,11 +630,52 @@ void ProtectionEval_UpdateTrace(void)
     {
     }
 
+    gProtectionCompareValid = compareValid;
+    gProtectionCompareMismatchReason = mismatchReason;
+    if ((mismatchReason != PROTECTION_MISMATCH_NONE) &&
+        (mismatchReason != lastCountedMismatchReason))
+    {
+        gProtectionCompareMismatchCount++;
+    }
+    lastCountedMismatchReason = mismatchReason;
+
     gProtectionEvalResult.faultCode = newResult.faultCode;
     gProtectionEvalResult.dcdcFaultCode = newResult.dcdcFaultCode;
+    gProtectionEvalResult.faultBitsLow = newResult.faultBitsLow;
+    gProtectionEvalResult.faultBitsHigh = newResult.faultBitsHigh;
     gProtectionEvalResult.severity = newResult.severity;
     gProtectionEvalResult.source = newResult.source;
     gProtectionEvalResult.action = newResult.action;
+
+    if (((HAL_GetTick() - lastLogTick) >= PROTECTION_COMPARE_LOG_MIN_INTERVAL_MS) &&
+        ((mismatchReason != lastLoggedMismatchReason) ||
+         (lastLoggedOldFaultCode != oldFaultCode) ||
+         (lastLoggedNewFaultCode != newResult.faultCode) ||
+         (lastLoggedOldDcdcFault != oldDcdcFault) ||
+         (lastLoggedNewDcdcFault != newResult.dcdcFaultCode) ||
+         (lastLoggedAction != newResult.action) ||
+         (lastLoggedSource != newResult.source) ||
+         (lastLoggedCompareValid != compareValid)))
+    {
+        uint32_t packedInfo = ((uint32_t)compareValid * 1000000UL) +
+                              ((uint32_t)newResult.source * 10000UL) +
+                              ((uint32_t)newResult.action * 100UL) +
+                              (uint32_t)mismatchReason;
+
+        SWO_LOG_PROT_COMPARE_EVENT("cmp",
+                                   (uint32_t)oldFaultCode,
+                                   (uint32_t)newResult.faultCode,
+                                   packedInfo);
+        lastLoggedOldFaultCode = oldFaultCode;
+        lastLoggedNewFaultCode = newResult.faultCode;
+        lastLoggedOldDcdcFault = oldDcdcFault;
+        lastLoggedNewDcdcFault = newResult.dcdcFaultCode;
+        lastLoggedMismatchReason = mismatchReason;
+        lastLoggedAction = newResult.action;
+        lastLoggedSource = newResult.source;
+        lastLoggedCompareValid = compareValid;
+        lastLogTick = HAL_GetTick();
+    }
 
     /* 把本周期对比结果写入环形数组，现场没有日志时可直接用 Debug 查看。 */
     gProtectionTrace[index].tick = HAL_GetTick();
@@ -205,7 +684,10 @@ void ProtectionEval_UpdateTrace(void)
     gProtectionTrace[index].oldDcdcFault = oldDcdcFault;
     gProtectionTrace[index].newDcdcFault = newResult.dcdcFaultCode;
     gProtectionTrace[index].oldSystemStatus = oldSystemStatus;
+    gProtectionTrace[index].oldProtect = oldProtect;
     gProtectionTrace[index].newAction = newResult.action;
+    gProtectionTrace[index].compareValid = compareValid;
+    gProtectionTrace[index].newSource = newResult.source;
     gProtectionTrace[index].mismatchReason = mismatchReason;
 
     index++;
@@ -224,8 +706,7 @@ void ProtectionEval_UpdateTrace(void)
 /* 旧电堆保护逻辑：根据电压、电流、温度、压力等阈值触发报警或关机。 */
 void Pile_Protect(void)
 {
-    static uint8_t PileVoltTH = 0, PileCurrTH = 0, PileTempTH = 0, InH2PressureTH = 0, H2PressureTH = 0, /* 各保护项连续触发计数和等级标志 */
-                   H2ContentTH = 0;
+    static uint8_t PileVoltTH = 0, PileCurrTH = 0, PileTempTH = 0, InH2PressureTH = 0; /* 各保护项连续触发计数和等级标志 */
 
     /* 电堆/DCDC 输入电压保护判断：二级阈值保护关机，一级阈值报警。 */
     if (DCDC_Voltage_IN >= PileVoltTHMax[1])
@@ -482,146 +963,19 @@ void Pile_Protect(void)
         }
     }
 
-    if (H2BotPrseeProtSW)
-    {
-        /* 氢瓶压力欠压保护判断。 */
-    if (H2Pressure <= H2PressureTHMin[1])
-        {
-            H2PressureTH &= 0x0F;
-            H2PressureTH++;
-            if (H2PressureTH >= 2)
-            {
-                H2PressureTH |= 0x80;
-            }
-        }
-        else if (H2Pressure <= H2PressureTHMin[0])
-        {
-            H2PressureTH &= 0x0F;
-            H2PressureTH++;
-            if (H2PressureTH >= 2)
-            {
-                H2PressureTH |= 0x40;
-            }
-        }
-        else
-        {
-            H2PressureTH = 0;
-        }
-        if (H2PressureTH >= 0x82)
-        {
-            H2PressureTH = 0;
-            BAT_realtimeInfo.systemStatus = SYSTEM_SHUTTING_DOWN;
-            BAT_realtimeInfo.systemState = 1;
-            BAT_realtimeInfo.FcuErrCode = HyCylinderReplace;
-            System_ParaStructure.BugNumber = H2_UP_Error;
-            DiagnosticRecordEvent(kDiagnosticProtectBottleH2UnderPressure, kDiagnosticSeverityError, System_ParaStructure.BugNumber);
-            sys_error = 1;
-            return;
-        }
-        else if (H2PressureTH >= 0x42)
-        {
-            H2PressureTH = 0;
-            BAT_realtimeInfo.systemStatus = SYSTEM_ALARM;
-            System_ParaStructure.BugNumber = H2_UP_Warning;
-            DiagnosticRecordEvent(kDiagnosticProtectBottleH2UnderPressure, kDiagnosticSeverityWarning, System_ParaStructure.BugNumber);
-        }
-    }
-
-    H2ConceProtSW = 0;
-    if (H2ConceProtSW)
-    {
-        if (System_ParaStructure.HydrogenContent >= H2ContentTHMax[1])
-        {
-            H2ContentTH &= 0x0F;
-            H2ContentTH++;
-            if (H2ContentTH >= 2)
-            {
-                H2ContentTH |= 0x80;
-            }
-        }
-        else if (System_ParaStructure.HydrogenContent >= H2ContentTHMax[0])
-        {
-            H2ContentTH &= 0x0F;
-            H2ContentTH++;
-            if (H2ContentTH >= 2)
-            {
-                H2ContentTH |= 0x40;
-            }
-        }
-        else
-        {
-            H2ContentTH = 0;
-        }
-        if (H2ContentTH >= 0x82)
-        {
-            H2ContentTH = 0;
-            BAT_realtimeInfo.systemState = SYSTEM_SHUTTING_DOWN;
-            BAT_realtimeInfo.FcuErrCode = HyCylinderLeak;
-            BAT_realtimeInfo.systemState = 1;
-            System_ParaStructure.BugNumber = H2_Leak_Error;
-            DiagnosticRecordEvent(kDiagnosticProtectH2Leak, kDiagnosticSeverityError, System_ParaStructure.BugNumber);
-            sys_error = 1;
-            return;
-        }
-        else if (H2ContentTH >= 0x42)
-        {
-            H2ContentTH = 0;
-            BAT_realtimeInfo.systemState = SYSTEM_ALARM;
-            System_ParaStructure.BugNumber = H2_Leak_Warning;
-            DiagnosticRecordEvent(kDiagnosticProtectH2Leak, kDiagnosticSeverityWarning, System_ParaStructure.BugNumber);
-        }
-    }
-
-    if (BAT_realtimeInfo.Hy_SOC < 10)
+#if (NTP012_H2_CYLINDER_SOC_ENABLE != 0U)
+    /* 氢瓶余量保护只在真实接入氢瓶余量/瓶压闭环时启用，避免无硬件时误报 HyCylinderReplace。 */
+    if (BAT_realtimeInfo.Hy_SOC < 10U)
     {
         BAT_realtimeInfo.systemState = 1;
         BAT_realtimeInfo.FcuErrCode = HyCylinderReplace;
     }
+#endif
 }
 
-/* 旧 DCDC 保护逻辑：检测 DCDC 温度等条件并触发保护。 */
+/* DCDC 外部温度/硬件过流保护已裁剪；DCDC 保护由 DCDC_TEST_Driver 内部错误码上报。 */
 void DCDC_Protect(void)
 {
-    static uint8_t DcTempTH = 0;
-
-    /* DCDC 温度保护判断。 */
-    if (DC_Temperature >= DcTempTHMax[1])
-    {
-        DcTempTH &= 0x0F;
-        DcTempTH++;
-        if (DcTempTH >= 11)
-        {
-            DcTempTH |= 0x80;
-        }
-    }
-    else if (DC_Temperature >= DcTempTHMax[0])
-    {
-        DcTempTH &= 0x0F;
-        DcTempTH++;
-        if (DcTempTH >= 11)
-        {
-            DcTempTH |= 0x40;
-        }
-    }
-    else
-    {
-        DcTempTH = 0;
-    }
-    if (DcTempTH >= 0x82)
-    {
-        DcTempTH = 0;
-        BAT_realtimeInfo.systemStatus = SYSTEM_SHUTTING_DOWN;
-        System_ParaStructure.BugNumber = DC_OT_Error;
-        DiagnosticRecordEvent(kDiagnosticProtectDcdcOverTemp, kDiagnosticSeverityError, System_ParaStructure.BugNumber);
-        sys_error = 1;
-        return;
-    }
-    else if (DcTempTH >= 0x42)
-    {
-        BAT_realtimeInfo.systemStatus = SYSTEM_ALARM;
-        System_ParaStructure.BugNumber = DC_OT_Warning;
-        DiagnosticRecordEvent(kDiagnosticProtectDcdcOverTemp, kDiagnosticSeverityWarning, System_ParaStructure.BugNumber);
-    }
 }
 
 /* 电池保护入口：当前为空实现，保留接口兼容。 */
@@ -632,95 +986,6 @@ void Battery_Protect(void)
 /* 环境温度保护入口：当前为空实现，保留接口兼容。 */
 void EVN_Temp_Protect(void)
 {
-    static uint8_t EvnTempTH = 0;
-
-    if (System_ParaStructure.ENVtemperature >= EvnTempTHMax[1])
-    {
-        EvnTempTH &= 0x0F;
-        EvnTempTH |= 0x80;
-        EvnTempTH++;
-    }
-    else if (System_ParaStructure.ENVtemperature >= EvnTempTHMax[0])
-    {
-        EvnTempTH &= 0x0F;
-        EvnTempTH |= 0x40;
-        EvnTempTH++;
-    }
-    else if (System_ParaStructure.ENVtemperature <= EvnTempTHMin)
-    {
-        EvnTempTH &= 0x0F;
-        EvnTempTH |= 0x20;
-        EvnTempTH++;
-    }
-    else
-    {
-        EvnTempTH = 0;
-    }
-    if (EvnTempTH >= 0x82)
-    {
-        EvnTempTH = 0;
-        BAT_realtimeInfo.systemStatus = SYSTEM_SHUTTING_DOWN;
-        System_ParaStructure.BugNumber = Evn_OT_Error;
-        DiagnosticRecordEvent(kDiagnosticProtectEnvOverTemp, kDiagnosticSeverityError, System_ParaStructure.BugNumber);
-        return;
-    }
-    else if (EvnTempTH >= 0x42)
-    {
-        EvnTempTH = 0;
-        BAT_realtimeInfo.systemStatus = SYSTEM_ALARM;
-        System_ParaStructure.BugNumber = Evn_OT_Warning;
-        DiagnosticRecordEvent(kDiagnosticProtectEnvOverTemp, kDiagnosticSeverityWarning, System_ParaStructure.BugNumber);
-    }
-    else if (EvnTempTH >= 0x22)
-    {
-        EvnTempTH = 0;
-        BAT_realtimeInfo.systemStatus = SYSTEM_SHUTTING_DOWN;
-        System_ParaStructure.BugNumber = Evn_UT_Error;
-        DiagnosticRecordEvent(kDiagnosticProtectEnvUnderTemp, kDiagnosticSeverityError, System_ParaStructure.BugNumber);
-        return;
-    }
-}
-
-/* 风扇传感器自检：当前直接返回成功，保留接口。 */
-ErrorStatus Fan_Sensor_Check(void)
-{
-
-    ErrorStatus value;
-    uint8_t success_accum = 0, timeout = 20;
-    PWM_SETState(PWM_FAN_ctrl1, 25000, FanMinSpeed1, 1);
-    HAL_Delay(100);
-    while (timeout--)
-    {
-        FanSpeed = Get_FAN_FG(FAN_FGcount1);
-        if (FanSpeed > 0)
-            success_accum++;
-        HAL_Delay(100);
-    }
-    PWM_SETState(PWM_FAN_ctrl1, 25000, 0, 1);
-
-    value = (success_accum < sensor_success_num ? ERROR : SUCCESS);
-
-    return value;
-}
-
-/* DC 温度传感器自检：检测温度采样是否处于合理范围。 */
-ErrorStatus DC_TempSensor_Check(void)
-{
-
-    ErrorStatus value;
-    uint8_t success_accum = 0, timeout = 10;
-
-    while (timeout--)
-    {
-        // DC_Temperature = ;
-        if ((DC_Temperature > -40) && (DC_Temperature < 150))
-            success_accum++;
-        HAL_Delay(100);
-    }
-
-    value = (success_accum < sensor_success_num ? ERROR : SUCCESS);
-
-    return value;
 }
 
 /* 电堆温度传感器自检：检测温度采样是否处于合理范围。 */
@@ -754,51 +1019,6 @@ ErrorStatus InH2_PressSensor_Check(void)
     {
         float temp = Get_SC_Voltage(SC_Press_H2);
         if ((temp > PressureVol_L) && (temp < PressureVol_H))
-            success_accum++;
-        HAL_Delay(100);
-    }
-
-    value = (success_accum < sensor_success_num ? ERROR : SUCCESS);
-
-    return value;
-}
-
-/* 氢瓶压力传感器自检：检测原始电压是否处于有效范围。 */
-ErrorStatus H2_PressSensor_Check(void)
-{
-
-    ErrorStatus value;
-    uint8_t success_accum = 0, timeout = 10;
-
-    while (timeout--)
-    {
-        float temp = Get_SC_Voltage(SC_Press_H2bottle);
-        if ((temp > PressureVol_L) && (temp < PressureVol_H))
-            success_accum++;
-        HAL_Delay(100);
-    }
-
-    value = (success_accum < sensor_success_num ? ERROR : SUCCESS);
-
-    return value;
-}
-
-// ErrorStatus H2_ContentSensor_Check(void)
-//{
-
-// }
-
-/* 环境温度传感器自检：检测温度采样是否处于合理范围。 */
-ErrorStatus Evn_TempSensor_Check(void)
-{
-
-    ErrorStatus value;
-    uint8_t success_accum = 0, timeout = 10;
-
-    while (timeout--)
-    {
-        System_ParaStructure.ENVtemperature = (int16_t)Get_SC_Temp(SC_AMtemp);
-        if ((System_ParaStructure.ENVtemperature > -40) && (System_ParaStructure.ENVtemperature < 150))
             success_accum++;
         HAL_Delay(100);
     }
@@ -844,45 +1064,14 @@ void Pile_Alarm(void)
         }
     }
 
-    if (H2Pressure < H2PressureTHMin[0])
-    {
-        if (System_ParaStructure.BugNumber == H2_UP_Warning)
-        {
-            System_ParaStructure.BugNumber = 0;
-        }
-    }
-
-    if (System_ParaStructure.HydrogenContent < H2ContentTHMax[0])
-    {
-        if (System_ParaStructure.BugNumber == H2_Leak_Warning)
-        {
-            System_ParaStructure.BugNumber = 0;
-        }
-    }
 }
 
-/* DCDC 报警逻辑：达到一级阈值时记录报警。 */
+/* DCDC 报警入口：DC 过温报警码已裁剪，保留空入口兼容调用。 */
 void DCDC_Alarm(void)
 {
-
-    if (DC_Temperature < DcTempTHMax[0])
-    {
-        if (System_ParaStructure.BugNumber == DC_OT_Warning)
-        {
-            System_ParaStructure.BugNumber = 0;
-        }
-    }
 }
 
-/* 环境温度报警逻辑：达到一级阈值时记录报警。 */
+/* 环境温度报警入口：环境温度报警/保护码已裁剪，保留空入口兼容调用。 */
 void EVN_Temp_Alarm(void)
 {
-
-    if (System_ParaStructure.ENVtemperature < EvnTempTHMax[0])
-    {
-        if (System_ParaStructure.BugNumber == Evn_OT_Warning)
-        {
-            System_ParaStructure.BugNumber = 0;
-        }
-    }
 }

@@ -2,68 +2,20 @@
 #define __SYS_PROT_H
 
 #include "stm32f4xx_hal.h"
+#include "System_Data.h"
 
 #define sensor_success_num 3        /* 传感器自检连续成功次数阈值 */
 #define PROTECTION_TRACE_SIZE 64U   /* 保护对比调试环形缓冲长度 */
-
-#define DC_OT_Warning 0x1   // DC过温报警
-#define Pile_OC_Warning 0x2 // 电堆过流报警
-#define Pile_UV_Warning 0x3 // 电堆欠压报警
-#define Pile_OV_Warning 0x4 // 电堆过压报警
-#define Pile_OT_Warning 0x5 // 电堆过温报警
-#define InH2_OP_Warning 0x6 // 进氢过压报警
-#define InH2_UP_Warning 0x7 // 进氢欠压报警
-#define H2_UP_Warning 0x8   // 氢瓶欠压报警
-#define H2_Leak_Warning 0x9 // 氢气泄漏报警
-#define Evn_OT_Warning 0xA  // 环境温度过温报警
-#define Load_OV_Warning 0xB // 电池/负载过压报警
-#define Load_UV_Warning 0xC // 电池/负载欠压报警
-#define Load_OC_Warning 0xD // 电池/负载过流报警
-
-#define DC_OT_Error 0x81                // DC过温保护
-#define DC_TempSensor_Error 0x82        // DC温度传感器故障
-#define DC_HardOver_Error 0x83          // DC硬件过流故障
-#define Pile_OC_Error 0x84              // 电堆过流保护
-#define Pile_UV_Error 0x85              // 电堆欠压保护
-#define Pile_OV_Error 0x86              // 电堆过压保护
-#define Pile_OT_Error 0x87              // 电堆过温保护
-#define Pile_UT_Error 0x88              // 电堆低温保护
-#define Pile_TempSensor_Error 0x89      // 电堆温度传感器故障
-#define Fan_Error 0x8A                  // 风扇故障
-#define InH2_OP_Error 0x8B              // 进氢过压保护
-#define InH2_UP_Error 0x8C              // 进氢欠压保护
-#define H2_UP_Error 0x8D                // 氢瓶欠压保护
-#define H2_Leak_Error 0x8E              // 氢气泄漏保护
-#define InH2_PressSensor_Error 0x8F     // 进氢压力传感器故障
-#define H2_PressSensor_Error 0x90       // 氢瓶压力传感器故障
-#define H2_ContentSensor_Error 0x91     // 氢气浓度传感器故障
-#define Evn_OT_Error 0x92               // 环境温度过温保护
-#define Evn_UT_Error 0x93               // 环境温度低温保护
-#define Evn_TempSensor_Error 0x94       // 环境温度传感器故障
-#define Li_over_temp 0x95               // 电池过温
-#define Li_short_circuit 0x96           // 短路
-#define Li_discharge_over_current 0x97  // 放电过流
-#define Li_charge_over_current 0x98     // 充电过流
-#define Li_total_voltage_under 0x99     // 总电压欠压
-#define Li_total_voltage_over 0x9A      // 总电压过压
-#define Li_cell_voltage_under 0x9B      // 单节电池欠压
-#define Li_cell_voltage_over 0x9C       // 单节电池过压
-#define Li_front_end_collect_error 0x9D // 前端采集错误
-#define Li_discharge_low_temp 0x9E      // 放电低温
-#define Li_charge_low_temp 0x9F         //  充电低温
-#define Li_discharge_over_temp 0xA0     //  放电过温
+#define PROTECTION_COMPARE_LOG_MIN_INTERVAL_MS 1000U /* SWO 对比摘要最小输出间隔 */
+#define PROTECTION_SOFTWARE_SELFTEST_ENABLE 0U /* 传感器单测阶段关闭保护软件自测，避免干扰真实传感器日志 */
+#define PROTECTION_SELFTEST_LOG_INTERVAL_MS 1000U /* 保护软件自测 SWO 输出间隔 */
 
 void Pile_Protect(void);                 /* 电堆相关保护判断：电压、电流、温度、氢压等 */
 void DCDC_Protect(void);                 /* DCDC 相关保护判断 */
 void Battery_Protect(void);              /* 电池保护入口，当前保留 */
 void EVN_Temp_Protect(void);             /* 环境温度保护入口，当前保留 */
-ErrorStatus Fan_Sensor_Check(void);      /* 风扇传感器自检 */
-ErrorStatus DC_TempSensor_Check(void);   /* DC 温度传感器自检 */
 ErrorStatus Pile_TempSensor_Check(void); /* 电堆温度传感器自检 */
 ErrorStatus InH2_PressSensor_Check(void);/* 进氢压力传感器自检 */
-ErrorStatus H2_PressSensor_Check(void);  /* 氢瓶压力传感器自检 */
-ErrorStatus H2_ContentSensor_Check(void);/* 氢气浓度传感器自检 */
-ErrorStatus Evn_TempSensor_Check(void);  /* 环境温度传感器自检 */
 
 void Pile_Alarm(void);                   /* 电堆相关报警判断 */
 void DCDC_Alarm(void);                   /* DCDC 相关报警判断 */
@@ -94,6 +46,8 @@ typedef struct
 {
     uint16_t faultCode;     /* 新保护链判断出的主故障/报警码 */
     uint16_t dcdcFaultCode; /* DCDC 内部故障码 */
+    uint16_t faultBitsLow;  /* 当前所有故障 bit0~bit15，用于 UI 多故障显示 */
+    uint16_t faultBitsHigh; /* 当前所有故障 bit16~bit31，预留扩展 */
     uint8_t severity;       /* 严重等级：0=无，1=报警，2=保护 */
     uint8_t source;         /* 保护来源编号 */
     uint8_t action;         /* 建议动作，取 ProtectionAction_t */
@@ -108,7 +62,10 @@ typedef struct
     uint16_t oldDcdcFault;  /* 旧保护链 DCDC 故障码 */
     uint16_t newDcdcFault;  /* 新保护链 DCDC 故障码 */
     uint8_t oldSystemStatus;/* 旧状态机系统状态 */
+    uint8_t oldProtect;     /* 旧状态机是否已经进入保护/关机类状态 */
     uint8_t newAction;      /* 新保护链建议动作 */
+    uint8_t compareValid;   /* 1=可对比真实结论，0=当前只适合看对比链路 */
+    uint8_t newSource;      /* 新保护链保护来源编号 */
     uint16_t mismatchReason;/* 新旧链差异原因，取 ProtectionMismatchReason_t */
 } ProtectionTraceItem;
 
@@ -116,6 +73,9 @@ extern volatile ProtectionEvalResult gProtectionEvalResult;                   /*
 extern volatile ProtectionTraceItem gProtectionTrace[PROTECTION_TRACE_SIZE];   /* 新旧保护对比环形记录 */
 extern volatile uint8_t gProtectionTraceIndex;                                 /* 环形记录写入位置 */
 extern volatile uint16_t gProtectionTraceCount;                                /* 已记录条数，最大为 PROTECTION_TRACE_SIZE */
+extern volatile uint8_t gProtectionCompareValid;                               /* 保护对比是否具备真实硬件意义 */
+extern volatile uint16_t gProtectionCompareMismatchReason;                     /* 最新一次新旧保护链差异原因 */
+extern volatile uint16_t gProtectionCompareMismatchCount;                      /* 新旧保护链差异累计次数 */
 
 void ProtectionEval_UpdateTrace(void); /* 周期更新新保护评估结果，并写入对比环形记录 */
 #endif

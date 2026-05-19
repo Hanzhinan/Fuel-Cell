@@ -77,8 +77,6 @@ static void DCDCPara_Transmit(void)
     TxData[5] = BYTE1((uint16_t)(DCDC_Voltage_OUT * 10));
     TxData[6] = DC_Temperature + 40;
     TxData[7] = DC_WorkStatus;
-	if(IO_TypeStructure.bit.bit10 == 1)
-		TxData[7] = 0x18;
 	if(DCDC_Fault_num > 0)
 		TxData[7] = DCDC_Fault_num;
 
@@ -309,7 +307,7 @@ void CAN_20msReport(void)
 	}
 }
 
-// ∂® ±∑¢ÀÕ
+// ÂÆöÊó∂ÂèëÈÄÅ
 uint8_t SendFlag = 0;
 void CAN_StatusUpdata(void)
 {
@@ -325,7 +323,7 @@ void CAN_StatusUpdata(void)
     }
 }
 
-// «Î«Û∑¢ÀÕ
+// ËØ∑Ê±ÇÂèëÈÄÅ
 void CAN_StatusUpdata1(void)
 {
     SystemPara_Transmit();
@@ -357,8 +355,8 @@ static void MixPara_Transmit(void)
     TxData[3] = BYTE1((uint16_t)(DcDcStartVoltage * 10));
     TxData[4] = BYTE0((uint16_t)(TargetVoltage * 10));
     TxData[5] = BYTE1((uint16_t)(TargetVoltage * 10));
-    TxData[6] = BYTE0((uint16_t)(CurrentIncrease * 10));
-    TxData[7] = BYTE1((uint16_t)(CurrentIncrease * 10));
+    TxData[6] = 0U;
+    TxData[7] = 0U;
 
     while ((HAL_CAN_GetTxMailboxesFreeLevel(&hcan1) == 0) && (timeout--))
         ;
@@ -662,7 +660,7 @@ static void FanCurrPara_Transmit(void)
         HAL_CAN_AddTxMessage(&hcan1, &TxMsg, TxData, &TxMailbox);
 }
 
-static void constVolPara_Transmit(void)
+static void HwVerPara_Transmit(void)
 {
     uint32_t timeout = 0xFFFFFFFF;
     uint8_t TxData[8];
@@ -677,10 +675,10 @@ static void constVolPara_Transmit(void)
     TxMsg.DLC = 8;
     TxMsg.TransmitGlobalTime = DISABLE;
 
-    TxData[0] = constVol1;
-    TxData[1] = constPower1;
-    TxData[2] = constVol2;
-    TxData[3] = constPower2;
+    TxData[0] = 0U;
+    TxData[1] = 0U;
+    TxData[2] = 0U;
+    TxData[3] = 0U;
 	memcpy(&TxData[4],&HW_VER,4);
 
     while ((HAL_CAN_GetTxMailboxesFreeLevel(&hcan1) == 0) && (timeout--))
@@ -701,7 +699,7 @@ static void CAN_ParaReturn(void)
     LoadVoltPara_Transmit();
     LoadCurrPara_Transmit();
 	FanCurrPara_Transmit();
-	constVolPara_Transmit();
+	HwVerPara_Transmit();
 }
 
 static void CAN_Response(void)
@@ -730,6 +728,8 @@ IO_TypeDef WriteFlag;
 __IO uint8_t System_RunFlag = 0;
 void CanDataProce(void)
 {
+    uint16_t canIoCommand = 0U;
+
     switch (CAN_RecvID)
     {
     case 0x18F68800:
@@ -738,10 +738,9 @@ void CanDataProce(void)
         CAN_StatusUpdata1();
         break;
     case 0x18F68001:
-        IO_TypeStructure.byte.byte1 = CAN_RxBuff[0];
-        IO_TypeStructure.byte.byte2 = CAN_RxBuff[1];
+        canIoCommand = (uint16_t)CAN_RxBuff[0] | ((uint16_t)CAN_RxBuff[1] << 8);
         CAN_Response();
-        if (IO_TypeStructure.bit.bit7 == 1)
+        if ((canIoCommand & 0x0040U) != 0U)
         {
             if(BAT_realtimeInfo.systemStatus == SYSTEM_STANDBY || BAT_realtimeInfo.systemStatus == SYSTEM_STARTUP_FAILURE)
 			{
@@ -749,8 +748,6 @@ void CanDataProce(void)
 				HSD_H2out_ctrl_DISABLE;
 				HSD_heat_ctrl_DISABLE;
 				PWM_SETState(PWM_FAN_ctrl1, 25000, 0, 1);
-				DCDC_Control(0, TestTargetVoltage, 0);
-				IO_TypeStructure.io_data &= 0x40;
 				BAT_realtimeInfo.systemStatus = SYSTEM_STARTING;
 				System_RunFlag = 1;
 			}
@@ -765,32 +762,10 @@ void CanDataProce(void)
 			}
         }
 
-        if (IO_TypeStructure.bit.bit1 == 1)
-        {
-            BAT_realtimeInfo.systemStatus = SYSTEM_TEST;
-            System_RunFlag = 0;
-        }
-        else if ((IO_TypeStructure.bit.bit1 == 0) && (System_RunFlag != 1) && (System_RunFlag != 2))
-        {
-            HSD_H2in_ctrl_DISABLE;
-            HSD_H2out_ctrl_DISABLE;
-            HSD_heat_ctrl_DISABLE;
-            PWM_SETState(PWM_FAN_ctrl1, 25000, 0, 1);
-            DCDC_Control(TestTargetCurrent, TestTargetVoltage, 0);
-            IO_TypeStructure.io_data &= 0x40;
-            BAT_realtimeInfo.systemStatus = SYSTEM_STANDBY;
-        }
         CAN_RecvID = 0;
         break;
     case 0x18F68002:
-        TestTargetVoltage = (float)(CAN_RxBuff[0] + (CAN_RxBuff[1] << 8)) * 0.1f;
-        TestTargetCurrent = (float)(CAN_RxBuff[2] + (CAN_RxBuff[3] << 8)) * 0.1f;
-        if (CAN_RxBuff[4] > 100)
-            CAN_RxBuff[4] = 100;
-        TestFanSpeed = CAN_RxBuff[4];
-        TestBlowInterval = CAN_RxBuff[5];
-        TestBlowTime = CAN_RxBuff[6];
-
+        memset(CAN_RxBuff, 0, 8);
         CAN_Response();
         CAN_RecvID = 0;
         break;
@@ -815,7 +790,6 @@ void CanDataProce(void)
         DcDcStartVoltage = (float)(CAN_RxBuff[2] + (CAN_RxBuff[3] << 8)) * 0.1f;
         TargetVoltage = (float)(CAN_RxBuff[4] + (CAN_RxBuff[5] << 8)) * 0.1f;
 //        TargetVoltage = (TargetVoltage>60?60:(TargetVoltage<30?30:TargetVoltage));
-        CurrentIncrease = (float)(CAN_RxBuff[6] + (CAN_RxBuff[7] << 8)) * 0.1f;
         memset(CAN_RxBuff, 0, 8);
         CAN_Response();
         CAN_RecvID = 0;
@@ -924,8 +898,6 @@ void CanDataProce(void)
         WriteFlag.bit.bit9 = 1;
         break;
 	case 0x18F6800D:
-		memcpy(&TestPulseInterval,&CAN_RxBuff[0],2);
-		memcpy(&TestPulseTime,&CAN_RxBuff[2],2);
         memset(CAN_RxBuff, 0, 8);
         CAN_Response();
         CAN_RecvID = 0;
@@ -942,14 +914,9 @@ void CanDataProce(void)
 		WriteFlag.bit.bit11 = 1;
         break;
 	case 0x18F6800F:
-		constVol1 = CAN_RxBuff[0];
-		constPower1 = CAN_RxBuff[1];
-		constVol2 = CAN_RxBuff[2];
-		constPower2 = CAN_RxBuff[3];
         memset(CAN_RxBuff, 0, 8);
         CAN_Response();
         CAN_RecvID = 0;
-		WriteFlag.bit.bit12 = 1;
         break;
     default:
         CAN_RecvID = 0;

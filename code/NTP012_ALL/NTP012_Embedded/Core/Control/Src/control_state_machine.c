@@ -7,90 +7,89 @@
 #include "stm32f4xx_hal.h"
 #include "sys_ctrl.h"
 
-/* ×´Ì¬»ú¸úÅÜÄ£¿éÊµÏÖÎÄ¼ş¡£
- * ±¾ÎÄ¼şµ±Ç°²»ÖØĞ´¾É System_StatusSW() ÄÚ²¿Âß¼­£¬¶øÊÇÌá¹© StateMachineStep10ms()
- * ×÷ÎªĞÂµÄ while(1) µ÷¶ÈÈë¿Ú¡£
- * µäĞÍµ÷ÓÃË³ĞòÎª£º
- * 1. Ö÷³õÊ¼»¯Íê³Éºóµ÷ÓÃ StateMachineRuntimeInit() Ò»´Î¡£
- * 2. while(1) ÖĞ³ÖĞøµ÷ÓÃ StateMachineStep10ms()¡£
- * 3. StateMachineStep10ms() ÄÚ²¿°´ 10ms ½ÚÅÄµ÷ÓÃ¾É System_StatusSW()£¬È»ºó¾µÏñ¾É×´Ì¬ºÍÖ´ĞĞÆ÷×´Ì¬¡£
- * 4. ĞèÒªµ÷ÊÔÊ±µ÷ÓÃ StateMachineGetOutput() »ñÈ¡×î½üÒ»´Î¾µÏñ½á¹û¡£
+/* çŠ¶æ€æœºè·Ÿè·‘æ¨¡å—å®ç°æ–‡ä»¶ã€‚
+ * æœ¬æ–‡ä»¶å½“å‰ä¸é‡å†™æ—§ System_StatusSW() å†…éƒ¨é€»è¾‘ï¼Œè€Œæ˜¯æä¾› StateMachineStep10ms()
+ * ä½œä¸ºæ–°çš„ while(1) è°ƒåº¦å…¥å£ã€‚
+ * å…¸å‹è°ƒç”¨é¡ºåºä¸ºï¼š
+ * 1. ä¸»åˆå§‹åŒ–å®Œæˆåè°ƒç”¨ StateMachineRuntimeInit() ä¸€æ¬¡ã€‚
+ * 2. while(1) ä¸­æŒç»­è°ƒç”¨ StateMachineStep10ms()ã€‚
+ * 3. StateMachineStep10ms() å†…éƒ¨æŒ‰ 10ms èŠ‚æ‹è°ƒç”¨æ—§ System_StatusSW()ï¼Œç„¶åé•œåƒæ—§çŠ¶æ€å’Œæ‰§è¡Œå™¨çŠ¶æ€ã€‚
+ * 4. éœ€è¦è°ƒè¯•æ—¶è°ƒç”¨ StateMachineGetOutput() è·å–æœ€è¿‘ä¸€æ¬¡é•œåƒç»“æœã€‚
  */
 
-#define STATE_MACHINE_STEP_PERIOD_MS 10U /* ×´Ì¬»ú¹Ì¶¨µ÷¶ÈÖÜÆÚ£¬µ¥Î»ºÁÃë */
-#define STATE_MACHINE_OUTPUT_MAX_PCT 100U /* °Ù·Ö±ÈÊä³öÉÏÏŞ£¬ÓÃÓÚ·çÉÈÕ¼¿Õ±ÈÏŞ·ù */
-#define STATE_MACHINE_FLOAT_10X_SCALE 10.0f /* ¸¡µãÎïÀíÁ¿×ª 0.1 µ¥Î»µÄËõ·ÅÏµÊı */
-#define STATE_MACHINE_U16_MAX_AS_FLOAT 65535.0f /* 16 Î»Êä³ö×Ö¶ÎµÄ×î´ó¿É±íÊ¾Öµ */
-#define STATE_MACHINE_DCDC_DISABLE 0U /* DCDC ¾µÏñ¹Ø±Õ×´Ì¬ */
-#define STATE_MACHINE_DCDC_ENABLE 1U /* DCDC ¾µÏñÔËĞĞ×´Ì¬ */
+#define STATE_MACHINE_STEP_PERIOD_MS 10U /* çŠ¶æ€æœºå›ºå®šè°ƒåº¦å‘¨æœŸï¼Œå•ä½æ¯«ç§’ */
+#define STATE_MACHINE_OUTPUT_MAX_PCT 100U /* ç™¾åˆ†æ¯”è¾“å‡ºä¸Šé™ï¼Œç”¨äºé£æ‰‡å ç©ºæ¯”é™å¹… */
+#define STATE_MACHINE_FLOAT_10X_SCALE 10.0f /* æµ®ç‚¹ç‰©ç†é‡è½¬ 0.1 å•ä½çš„ç¼©æ”¾ç³»æ•° */
+#define STATE_MACHINE_U16_MAX_AS_FLOAT 65535.0f /* 16 ä½è¾“å‡ºå­—æ®µçš„æœ€å¤§å¯è¡¨ç¤ºå€¼ */
+#define STATE_MACHINE_DCDC_DISABLE 0U /* DCDC é•œåƒå…³é—­çŠ¶æ€ */
+#define STATE_MACHINE_DCDC_ENABLE 1U /* DCDC é•œåƒè¿è¡ŒçŠ¶æ€ */
 
-static StateMachineContext gStateMachineContext; /* ĞÂ×´Ì¬»ú¸úÅÜÉÏÏÂÎÄ£¬½ö±£´æ¾µÏñ×´Ì¬ºÍ¼ÆÊı */
-static StateMachineOutput gStateMachineOutput; /* ×î½üÒ»´Î¸úÅÜÊä³ö¾µÏñ£¬¹©µ÷ÊÔºÍ¶Ïµã²é¿´ */
-static uint32_t gStateMachineLastTickMs; /* ÉÏÒ»´ÎÖ´ĞĞ¾É×´Ì¬»úµÄÏµÍ³ tick */
-static uint8_t gStateMachineRuntimeReady; /* ¸úÅÜ²ã³õÊ¼»¯±êÖ¾£¬·ÀÖ¹Ö÷Ñ­»·Â©µ÷³õÊ¼»¯ */
+static StateMachineContext gStateMachineContext; /* æ–°çŠ¶æ€æœºè·Ÿè·‘ä¸Šä¸‹æ–‡ï¼Œä»…ä¿å­˜é•œåƒçŠ¶æ€å’Œè®¡æ•° */
+static StateMachineOutput gStateMachineOutput; /* æœ€è¿‘ä¸€æ¬¡è·Ÿè·‘è¾“å‡ºé•œåƒï¼Œä¾›è°ƒè¯•å’Œæ–­ç‚¹æŸ¥çœ‹ */
+static uint32_t gStateMachineLastTickMs; /* ä¸Šä¸€æ¬¡æ‰§è¡Œæ—§çŠ¶æ€æœºçš„ç³»ç»Ÿ tick */
+static uint8_t gStateMachineRuntimeReady; /* è·Ÿè·‘å±‚åˆå§‹åŒ–æ ‡å¿—ï¼Œé˜²æ­¢ä¸»å¾ªç¯æ¼è°ƒåˆå§‹åŒ– */
 
-extern uint16_t FAN_Duty_Data; /* PWM Çı¶¯²ã¼ÇÂ¼µÄµ±Ç°·çÉÈÕ¼¿Õ±È */
-extern volatile float DCDC_Current_IN; /* DCDC ÊäÈëµçÁ÷²ÉÑùÖµ£¬µ¥Î» A */
-extern volatile float DCDC_Current_OUT; /* DCDC Êä³öµçÁ÷²ÉÑùÖµ£¬µ¥Î» A */
-extern volatile float DCDC_Voltage_IN; /* DCDC ÊäÈëµçÑ¹²ÉÑùÖµ£¬µ¥Î» V */
-extern volatile float DCDC_Voltage_OUT; /* DCDC Êä³öµçÑ¹²ÉÑùÖµ£¬µ¥Î» V */
-extern volatile uint8_t DCDC_Fault_num; /* DCDC µ±Ç°¹ÊÕÏÂë£¬0 ±íÊ¾ÎŞ¹ÊÕÏ */
-extern uint8_t StandbyFlag; /* ¾É×´Ì¬»úµÍ¹¦ºÄ/Í£»úÇëÇó±êÖ¾ */
+extern uint16_t FAN_Duty_Data; /* PWM é©±åŠ¨å±‚è®°å½•çš„å½“å‰é£æ‰‡å ç©ºæ¯” */
+extern volatile float DCDC_Current_IN; /* DCDC è¾“å…¥ç”µæµé‡‡æ ·å€¼ï¼Œå•ä½ A */
+extern volatile float DCDC_Current_OUT; /* DCDC è¾“å‡ºç”µæµé‡‡æ ·å€¼ï¼Œå•ä½ A */
+extern volatile float DCDC_Voltage_IN; /* DCDC è¾“å…¥ç”µå‹é‡‡æ ·å€¼ï¼Œå•ä½ V */
+extern volatile float DCDC_Voltage_OUT; /* DCDC è¾“å‡ºç”µå‹é‡‡æ ·å€¼ï¼Œå•ä½ V */
+extern volatile uint8_t DCDC_Fault_num; /* DCDC å½“å‰æ•…éšœç ï¼Œ0 è¡¨ç¤ºæ— æ•…éšœ */
 
-static uint32_t StateMachineGetElapsedMs(uint32_t nowTickMs, uint32_t lastTickMs); /* ¼ÆËã¼æÈİ tick »ØÈÆµÄÊ±¼ä²î */
-static uint16_t StateMachineConvertFloat10x(float value); /* ½«¸¡µãÎïÀíÁ¿×ª»»Îª 0.1 µ¥Î»µÄ 16 Î»×Ö¶Î */
-static StateMachineState StateMachineMapLegacyStatus(System_Status legacyStatus); /* ½«¾É SYSTEM_* ×´Ì¬Ó³ÉäÎªĞÂ×´Ì¬»ú¾µÏñ×´Ì¬ */
-static uint8_t StateMachineIsProtectStatus(System_Status legacyStatus); /* ÅĞ¶Ï¾É×´Ì¬ÊÇ·ñÒÑ¾­´¦ÓÚ±£»¤Àà×´Ì¬ */
-static uint8_t StateMachineIsDcdcRunStatus(System_Status legacyStatus); /* ÅĞ¶Ï¾É×´Ì¬ÊÇ·ñ´¦ÓÚ DCDC ÔËĞĞÏà¹Ø½×¶Î */
-static void StateMachineSetState(StateMachineContext *context, StateMachineState nextState); /* ¸üĞÂĞÂ×´Ì¬»ú×´Ì¬²¢Î¬»¤ lastState */
-static void StateMachineCaptureInput(StateMachineInput *input); /* ²É¼¯¾É¿ØÖÆÈ«¾ÖÁ¿£¬ĞÎ³É´¿Ä£ĞÍÊäÈë¿ìÕÕ */
-static void StateMachineCaptureOutput(const StateMachineContext *context, StateMachineOutput *output); /* ²É¼¯¾É¿ØÖÆÖ´ĞĞÆ÷×´Ì¬£¬ĞÎ³ÉÊä³ö¾µÏñ */
-static void StateMachineSyncLegacyStatus(StateMachineContext *context, System_Status legacyStatus); /* ¸úËæ¾É×´Ì¬»ú½á¹ûË¢ĞÂĞÂ×´Ì¬¾µÏñ */
+static uint32_t StateMachineGetElapsedMs(uint32_t nowTickMs, uint32_t lastTickMs); /* è®¡ç®—å…¼å®¹ tick å›ç»•çš„æ—¶é—´å·® */
+static uint16_t StateMachineConvertFloat10x(float value); /* å°†æµ®ç‚¹ç‰©ç†é‡è½¬æ¢ä¸º 0.1 å•ä½çš„ 16 ä½å­—æ®µ */
+static StateMachineState StateMachineMapLegacyStatus(System_Status legacyStatus); /* å°†æ—§ SYSTEM_* çŠ¶æ€æ˜ å°„ä¸ºæ–°çŠ¶æ€æœºé•œåƒçŠ¶æ€ */
+static uint8_t StateMachineIsProtectStatus(System_Status legacyStatus); /* åˆ¤æ–­æ—§çŠ¶æ€æ˜¯å¦å·²ç»å¤„äºä¿æŠ¤ç±»çŠ¶æ€ */
+static uint8_t StateMachineIsDcdcRunStatus(System_Status legacyStatus); /* åˆ¤æ–­æ—§çŠ¶æ€æ˜¯å¦å¤„äº DCDC è¿è¡Œç›¸å…³é˜¶æ®µ */
+static void StateMachineSetState(StateMachineContext *context, StateMachineState nextState); /* æ›´æ–°æ–°çŠ¶æ€æœºçŠ¶æ€å¹¶ç»´æŠ¤ lastState */
+static void StateMachineCaptureInput(StateMachineInput *input); /* é‡‡é›†æ—§æ§åˆ¶å…¨å±€é‡ï¼Œå½¢æˆçº¯æ¨¡å‹è¾“å…¥å¿«ç…§ */
+static void StateMachineCaptureOutput(const StateMachineContext *context, StateMachineOutput *output); /* é‡‡é›†æ—§æ§åˆ¶æ‰§è¡Œå™¨çŠ¶æ€ï¼Œå½¢æˆè¾“å‡ºé•œåƒ */
+static void StateMachineSyncLegacyStatus(StateMachineContext *context, System_Status legacyStatus); /* è·Ÿéšæ—§çŠ¶æ€æœºç»“æœåˆ·æ–°æ–°çŠ¶æ€é•œåƒ */
 
-/* ¼ÆËãÏµÍ³ tick ²îÖµ£¬²¢¼æÈİ 32 Î»ºÁÃë¼ÆÊı»ØÈÆ¡£ */
+/* è®¡ç®—ç³»ç»Ÿ tick å·®å€¼ï¼Œå¹¶å…¼å®¹ 32 ä½æ¯«ç§’è®¡æ•°å›ç»•ã€‚ */
 static uint32_t StateMachineGetElapsedMs(uint32_t nowTickMs, uint32_t lastTickMs)
 {
     uint32_t elapsedMs = 0U;
 
     if (nowTickMs >= lastTickMs)
     {
-        /* Õı³£µİÔöÊ±Ö±½ÓÏà¼õ£¬±ÜÃâ¶îÍâ·ÖÖ§¸ÉÈÅ 10ms µ÷¶È½ÚÅÄ¡£ */
+        /* æ­£å¸¸é€’å¢æ—¶ç›´æ¥ç›¸å‡ï¼Œé¿å…é¢å¤–åˆ†æ”¯å¹²æ‰° 10ms è°ƒåº¦èŠ‚æ‹ã€‚ */
         elapsedMs = nowTickMs - lastTickMs;
     }
     else
     {
-        /* HAL tick »ØÈÆºóÈÔÒªÔÊĞí×´Ì¬»ú¼ÌĞøµ÷¶È£¬·ÀÖ¹³¤Ê±¼äÔËĞĞºóÍ£»ú¡£ */
+        /* HAL tick å›ç»•åä»è¦å…è®¸çŠ¶æ€æœºç»§ç»­è°ƒåº¦ï¼Œé˜²æ­¢é•¿æ—¶é—´è¿è¡Œååœæœºã€‚ */
         elapsedMs = (0xFFFFFFFFU - lastTickMs) + nowTickMs + 1U;
     }
 
     return elapsedMs;
 }
 
-/* ½«¸¡µã²ÉÑùÖµ×ª»»³ÉÍøÒ³ºÍµ÷ÊÔ½á¹¹³£ÓÃµÄ 0.1 µ¥Î»×Ö¶Î¡£ */
+/* å°†æµ®ç‚¹é‡‡æ ·å€¼è½¬æ¢æˆç½‘é¡µå’Œè°ƒè¯•ç»“æ„å¸¸ç”¨çš„ 0.1 å•ä½å­—æ®µã€‚ */
 static uint16_t StateMachineConvertFloat10x(float value)
 {
     uint16_t result = 0U;
 
     if (value <= 0.0f)
     {
-        /* ¸ºÊı»òÒì³£Ğ¡ÖµÔÚÎŞ·ûºÅ×Ö¶ÎÖĞÍ³Ò»Ñ¹Îª 0£¬±ÜÃâÍøÒ³ÏÔÊ¾Òç³ö¡£ */
+        /* è´Ÿæ•°æˆ–å¼‚å¸¸å°å€¼åœ¨æ— ç¬¦å·å­—æ®µä¸­ç»Ÿä¸€å‹ä¸º 0ï¼Œé¿å…ç½‘é¡µæ˜¾ç¤ºæº¢å‡ºã€‚ */
         result = 0U;
     }
     else if ((value * STATE_MACHINE_FLOAT_10X_SCALE) >= STATE_MACHINE_U16_MAX_AS_FLOAT)
     {
-        /* ³¬³ö 16 Î»×Ö¶Î¿É±íÊ¾·¶Î§Ê±Ö±½Ó±¥ºÍ£¬±ÜÃâÒşÊ½½Ø¶Ï¡£ */
+        /* è¶…å‡º 16 ä½å­—æ®µå¯è¡¨ç¤ºèŒƒå›´æ—¶ç›´æ¥é¥±å’Œï¼Œé¿å…éšå¼æˆªæ–­ã€‚ */
         result = 0xFFFFU;
     }
     else
     {
-        /* ¼Ó 0.5 ÊÇÎªÁË°´ËÄÉáÎåÈëĞÎ³É 0.1 µ¥Î»ÕûÊı¡£ */
+        /* åŠ  0.5 æ˜¯ä¸ºäº†æŒ‰å››èˆäº”å…¥å½¢æˆ 0.1 å•ä½æ•´æ•°ã€‚ */
         result = (uint16_t)((value * STATE_MACHINE_FLOAT_10X_SCALE) + 0.5f);
     }
 
     return result;
 }
 
-/* ½«¾ÉÏµÍ³×´Ì¬Ó³ÉäÎªĞÂ×´Ì¬»ú¾µÏñ×´Ì¬£¬±£Ö¤¸úÅÜ½×¶Î²»¸Ä±ä¾É×´Ì¬»úÅĞ¶¨¡£ */
+/* å°†æ—§ç³»ç»ŸçŠ¶æ€æ˜ å°„ä¸ºæ–°çŠ¶æ€æœºé•œåƒçŠ¶æ€ï¼Œä¿è¯è·Ÿè·‘é˜¶æ®µä¸æ”¹å˜æ—§çŠ¶æ€æœºåˆ¤å®šã€‚ */
 static StateMachineState StateMachineMapLegacyStatus(System_Status legacyStatus)
 {
     StateMachineState mappedState = kStateStandby;
@@ -133,7 +132,7 @@ static StateMachineState StateMachineMapLegacyStatus(System_Status legacyStatus)
         break;
 
     default:
-        /* Î´Ê¶±ğ¾É×´Ì¬Ê±ÍË»Ø´ı»ú¾µÏñ£¬²»Ö÷¶¯¸ÉÔ¤¾É×´Ì¬»úÕæÊµ×´Ì¬¡£ */
+        /* æœªè¯†åˆ«æ—§çŠ¶æ€æ—¶é€€å›å¾…æœºé•œåƒï¼Œä¸ä¸»åŠ¨å¹²é¢„æ—§çŠ¶æ€æœºçœŸå®çŠ¶æ€ã€‚ */
         mappedState = kStateStandby;
         break;
     }
@@ -141,7 +140,7 @@ static StateMachineState StateMachineMapLegacyStatus(System_Status legacyStatus)
     return mappedState;
 }
 
-/* ÅĞ¶Ï¾É×´Ì¬ÊÇ·ñÒÑ¾­´¦ÓÚ±£»¤»ò¹ÊÕÏÍ£»úÂ·¾¶¡£ */
+/* åˆ¤æ–­æ—§çŠ¶æ€æ˜¯å¦å·²ç»å¤„äºä¿æŠ¤æˆ–æ•…éšœåœæœºè·¯å¾„ã€‚ */
 static uint8_t StateMachineIsProtectStatus(System_Status legacyStatus)
 {
     uint8_t protectActive = 0U;
@@ -151,7 +150,7 @@ static uint8_t StateMachineIsProtectStatus(System_Status legacyStatus)
     case SYSTEM_PROTECT_SHUTDOWN:
     case SYSTEM_CRITICAL_SHUTDOWN:
     case SYSTEM_STARTUP_FAILURE:
-        /* ÕâĞ©×´Ì¬±¾Éí¾ÍÊÇ±£»¤½á¹û£¬¹©´¿Ä£ĞÍºÍµ÷ÊÔ²ãÍ³Ò»Ê¶±ğ¡£ */
+        /* è¿™äº›çŠ¶æ€æœ¬èº«å°±æ˜¯ä¿æŠ¤ç»“æœï¼Œä¾›çº¯æ¨¡å‹å’Œè°ƒè¯•å±‚ç»Ÿä¸€è¯†åˆ«ã€‚ */
         protectActive = 1U;
         break;
 
@@ -163,7 +162,7 @@ static uint8_t StateMachineIsProtectStatus(System_Status legacyStatus)
     return protectActive;
 }
 
-/* ÅĞ¶Ï¾É×´Ì¬ÊÇ·ñ´¦ÓÚ DCDC ¿ÉÄÜÔËĞĞ»ò½µÔØµÄ½×¶Î¡£ */
+/* åˆ¤æ–­æ—§çŠ¶æ€æ˜¯å¦å¤„äº DCDC å¯èƒ½è¿è¡Œæˆ–é™è½½çš„é˜¶æ®µã€‚ */
 static uint8_t StateMachineIsDcdcRunStatus(System_Status legacyStatus)
 {
     uint8_t dcdcEnable = STATE_MACHINE_DCDC_DISABLE;
@@ -173,7 +172,7 @@ static uint8_t StateMachineIsDcdcRunStatus(System_Status legacyStatus)
     case SYSTEM_RUNNING:
     case SYSTEM_ALARM:
     case SYSTEM_SHUTTING_DOWN:
-        /* ÔËĞĞ¡¢¸æ¾¯ºÍÈíÍ£»ú½×¶Î DCDC ¿ÉÄÜÈÔÔÚÊä³ö»òÊÜ¿Ø½µÁ÷¡£ */
+        /* è¿è¡Œã€å‘Šè­¦å’Œè½¯åœæœºé˜¶æ®µ DCDC å¯èƒ½ä»åœ¨è¾“å‡ºæˆ–å—æ§é™æµã€‚ */
         dcdcEnable = STATE_MACHINE_DCDC_ENABLE;
         break;
 
@@ -185,38 +184,38 @@ static uint8_t StateMachineIsDcdcRunStatus(System_Status legacyStatus)
     return dcdcEnable;
 }
 
-/* Ö´ĞĞ×´Ì¬ÇĞ»»£¬²¢±£ÁôÌø×ªÇ°×´Ì¬¹©Õï¶Ï²ã×·×Ù¡£ */
+/* æ‰§è¡ŒçŠ¶æ€åˆ‡æ¢ï¼Œå¹¶ä¿ç•™è·³è½¬å‰çŠ¶æ€ä¾›è¯Šæ–­å±‚è¿½è¸ªã€‚ */
 static void StateMachineSetState(StateMachineContext *context, StateMachineState nextState)
 {
     if (context == NULL)
     {
-        /* ¿ÕÖ¸Õë±íÊ¾µ÷ÓÃ·½ÉÏÏÂÎÄÒì³££¬Ö±½Ó·µ»Ø±ÜÃâĞ´»µÄÚ´æ¡£ */
+        /* ç©ºæŒ‡é’ˆè¡¨ç¤ºè°ƒç”¨æ–¹ä¸Šä¸‹æ–‡å¼‚å¸¸ï¼Œç›´æ¥è¿”å›é¿å…å†™åå†…å­˜ã€‚ */
         return;
     }
 
     if (context->state != (uint8_t)nextState)
     {
-        /* Ö»ÓĞÕæÊµÌø×ªÊ±²Å¸üĞÂ lastState£¬±ÜÃâ×´Ì¬¾µÏñ±»ÖØ¸´Ë¢ĞÂ¡£ */
+        /* åªæœ‰çœŸå®è·³è½¬æ—¶æ‰æ›´æ–° lastStateï¼Œé¿å…çŠ¶æ€é•œåƒè¢«é‡å¤åˆ·æ–°ã€‚ */
         context->lastState = context->state;
         context->state = (uint8_t)nextState;
     }
 }
 
-/* ²É¼¯¾É¿ØÖÆÈ«¾Ö±äÁ¿£¬ĞÎ³É´¿Ä£ĞÍÊäÈë¿ìÕÕ¡£ */
+/* é‡‡é›†æ—§æ§åˆ¶å…¨å±€å˜é‡ï¼Œå½¢æˆçº¯æ¨¡å‹è¾“å…¥å¿«ç…§ã€‚ */
 static void StateMachineCaptureInput(StateMachineInput *input)
 {
     System_Status legacyStatus = BAT_realtimeInfo.systemStatus;
 
     if (input == NULL)
     {
-        /* ÊäÈë½á¹¹Îª¿ÕÊ±ÎŞ·¨Ğ´Èë¿ìÕÕ£¬Ö±½Ó·µ»Ø¡£ */
+        /* è¾“å…¥ç»“æ„ä¸ºç©ºæ—¶æ— æ³•å†™å…¥å¿«ç…§ï¼Œç›´æ¥è¿”å›ã€‚ */
         return;
     }
 
-    /* ÕâÀï²»¸Ä¾ÉÈ«¾ÖÁ¿£¬Ö»°Ñµ±Ç°ÃüÁîºÍ²ÉÑùÖµ°á½ø½á¹¹Ìå£¬±ãÓÚºóĞø Matlab ¸úÅÜ¶ÔÕÕ¡£ */
+    /* è¿™é‡Œä¸æ”¹æ—§å…¨å±€é‡ï¼ŒåªæŠŠå½“å‰å‘½ä»¤å’Œé‡‡æ ·å€¼æ¬è¿›ç»“æ„ä½“ï¼Œä¾¿äºåç»­ Matlab è·Ÿè·‘å¯¹ç…§ã€‚ */
     input->startCmd = (System_Start == 1U) ? 1U : 0U;
-    input->stopCmd = ((System_Start == 2U) || (StandbyFlag != 0U)) ? 1U : 0U;
-    /* µ±Ç°¾ÉĞ­ÒéÃ»ÓĞ¶ÀÁ¢¸´Î»ÃüÁî£¬ÏÈ¹Ì¶¨Îª 0£¬±ÜÃâÎ±Ôì²»´æÔÚµÄ¿ØÖÆÓïÒå¡£ */
+    input->stopCmd = (System_Start == 2U) ? 1U : 0U;
+    /* å½“å‰æ—§åè®®æ²¡æœ‰ç‹¬ç«‹å¤ä½å‘½ä»¤ï¼Œå…ˆå›ºå®šä¸º 0ï¼Œé¿å…ä¼ªé€ ä¸å­˜åœ¨çš„æ§åˆ¶è¯­ä¹‰ã€‚ */
     input->resetCmd = 0U;
     input->dcdcFaultCode = DCDC_Fault_num;
     input->protectActive = StateMachineIsProtectStatus(legacyStatus);
@@ -231,16 +230,16 @@ static void StateMachineCaptureInput(StateMachineInput *input)
     input->tickMs = HAL_GetTick();
 }
 
-/* ²É¼¯¾ÉÖ´ĞĞÆ÷ºÍÄ¿±êÖµ£¬ĞÎ³ÉĞÂ×´Ì¬»úÊä³ö¾µÏñ¡£ */
+/* é‡‡é›†æ—§æ‰§è¡Œå™¨å’Œç›®æ ‡å€¼ï¼Œå½¢æˆæ–°çŠ¶æ€æœºè¾“å‡ºé•œåƒã€‚ */
 static void StateMachineCaptureOutput(const StateMachineContext *context, StateMachineOutput *output)
 {
     if ((context == NULL) || (output == NULL))
     {
-        /* µ÷ÊÔÊä³öÊÇÖ»¶Á¾µÏñ£¬Èë²ÎÒì³£Ê±Ö±½Ó·µ»Ø£¬²»Ó°Ïì¾É¿ØÖÆ¼ÌĞøÔËĞĞ¡£ */
+        /* è°ƒè¯•è¾“å‡ºæ˜¯åªè¯»é•œåƒï¼Œå…¥å‚å¼‚å¸¸æ—¶ç›´æ¥è¿”å›ï¼Œä¸å½±å“æ—§æ§åˆ¶ç»§ç»­è¿è¡Œã€‚ */
         return;
     }
 
-    /* Êä³ö¾µÏñÖ»¶ÁÓ²¼ş·´À¡ºÍ¾ÉÈ«¾ÖÄ¿±ê£¬²»ÔÚÕâÀïÏÂ·¢ÈÎºÎÖ´ĞĞÆ÷¶¯×÷¡£ */
+    /* è¾“å‡ºé•œåƒåªè¯»ç¡¬ä»¶åé¦ˆå’Œæ—§å…¨å±€ç›®æ ‡ï¼Œä¸åœ¨è¿™é‡Œä¸‹å‘ä»»ä½•æ‰§è¡Œå™¨åŠ¨ä½œã€‚ */
     output->h2InletValveOn = (HSD_H2in_Status != 0U) ? 1U : 0U;
     output->purgeValveOn = (HSD_H2out_Status != 0U) ? 1U : 0U;
     output->fanDutyPct = (FAN_Duty_Data > STATE_MACHINE_OUTPUT_MAX_PCT) ? STATE_MACHINE_OUTPUT_MAX_PCT : (uint8_t)FAN_Duty_Data;
@@ -253,20 +252,20 @@ static void StateMachineCaptureOutput(const StateMachineContext *context, StateM
     output->legacyLastStatus = context->legacyLastStatus;
 }
 
-/* °´¾É System_StatusSW() µÄÕæÊµ½á¹ûË¢ĞÂĞÂ×´Ì¬»ú¾µÏñ¡£ */
+/* æŒ‰æ—§ System_StatusSW() çš„çœŸå®ç»“æœåˆ·æ–°æ–°çŠ¶æ€æœºé•œåƒã€‚ */
 static void StateMachineSyncLegacyStatus(StateMachineContext *context, System_Status legacyStatus)
 {
     StateMachineState mappedState;
 
     if (context == NULL)
     {
-        /* ¸úÅÜÉÏÏÂÎÄÎª¿ÕÊ±²»ÄÜ¼ÇÂ¼×´Ì¬Ìø×ª£¬Ö±½Ó·µ»Ø±ÜÃâÎóĞ´¡£ */
+        /* è·Ÿè·‘ä¸Šä¸‹æ–‡ä¸ºç©ºæ—¶ä¸èƒ½è®°å½•çŠ¶æ€è·³è½¬ï¼Œç›´æ¥è¿”å›é¿å…è¯¯å†™ã€‚ */
         return;
     }
 
     if (context->legacyStatus != (uint8_t)legacyStatus)
     {
-        /* ¾É×´Ì¬ÕæÊµ±ä»¯Ê±Í¬²½±£´æ last£¬ºóĞøÍøÒ³Õï¶Ï¿ÉÖ±½Ó¿´Ìø×ªÀ´Ô´¡£ */
+        /* æ—§çŠ¶æ€çœŸå®å˜åŒ–æ—¶åŒæ­¥ä¿å­˜ lastï¼Œåç»­ç½‘é¡µè¯Šæ–­å¯ç›´æ¥çœ‹è·³è½¬æ¥æºã€‚ */
         context->legacyLastStatus = context->legacyStatus;
         context->legacyStatus = (uint8_t)legacyStatus;
     }
@@ -275,18 +274,18 @@ static void StateMachineSyncLegacyStatus(StateMachineContext *context, System_St
     StateMachineSetState(context, mappedState);
 }
 
-/* ³õÊ¼»¯´¿×´Ì¬»úÄ£ĞÍÉÏÏÂÎÄ£¬Ä¬ÈÏ½øÈë´ı»úÌ¬¡£ */
+/* åˆå§‹åŒ–çº¯çŠ¶æ€æœºæ¨¡å‹ä¸Šä¸‹æ–‡ï¼Œé»˜è®¤è¿›å…¥å¾…æœºæ€ã€‚ */
 void StateMachineInit(StateMachineContext *context)
 {
     const StateMachineContext emptyContext = {0U};
 
     if (context == NULL)
     {
-        /* ÉÏÏÂÎÄÎª¿ÕÊ±ÎŞ·¨³õÊ¼»¯£¬Ö±½Ó·µ»Ø±ÜÃâ·ÃÎÊ·Ç·¨µØÖ·¡£ */
+        /* ä¸Šä¸‹æ–‡ä¸ºç©ºæ—¶æ— æ³•åˆå§‹åŒ–ï¼Œç›´æ¥è¿”å›é¿å…è®¿é—®éæ³•åœ°å€ã€‚ */
         return;
     }
 
-    /* ´¿Ä£ĞÍÄ¬ÈÏ´ı»ú£¬¸úÅÜÈë¿Ú»áÔÙ¸ù¾İ¾É×´Ì¬»úÕæÊµ×´Ì¬Ë¢ĞÂ¡£ */
+    /* çº¯æ¨¡å‹é»˜è®¤å¾…æœºï¼Œè·Ÿè·‘å…¥å£ä¼šå†æ ¹æ®æ—§çŠ¶æ€æœºçœŸå®çŠ¶æ€åˆ·æ–°ã€‚ */
     *context = emptyContext;
     context->state = (uint8_t)kStateStandby;
     context->lastState = (uint8_t)kStateStandby;
@@ -294,19 +293,19 @@ void StateMachineInit(StateMachineContext *context)
     context->legacyLastStatus = (uint8_t)SYSTEM_STANDBY;
 }
 
-/* ´¿Ä£ĞÍ 10ms ²½½øº¯Êı£¬µ±Ç°Ö»±£Áô×´Ì¬±ß½ç£¬²»ÏÂ·¢ÈÎºÎÓ²¼ş¶¯×÷¡£ */
+/* çº¯æ¨¡å‹ 10ms æ­¥è¿›å‡½æ•°ï¼Œå½“å‰åªä¿ç•™çŠ¶æ€è¾¹ç•Œï¼Œä¸ä¸‹å‘ä»»ä½•ç¡¬ä»¶åŠ¨ä½œã€‚ */
 void StateMachineModelStep10ms(StateMachineContext *context, const StateMachineInput *input, StateMachineOutput *output)
 {
     if ((context == NULL) || (input == NULL) || (output == NULL))
     {
-        /* ´¿Ä£ĞÍÈë²Î±ØĞëÍêÕû£¬·ñÔò±£³ÖÍâ²¿×´Ì¬²»±ä¡£ */
+        /* çº¯æ¨¡å‹å…¥å‚å¿…é¡»å®Œæ•´ï¼Œå¦åˆ™ä¿æŒå¤–éƒ¨çŠ¶æ€ä¸å˜ã€‚ */
         return;
     }
 
-    /* ´¿Ä£ĞÍÏÈ¸úËæ¾É×´Ì¬£¬·ÀÖ¹µ±Ç°½×¶ÎÓë¾É System_StatusSW() ²úÉúË«Ö÷¿Ø·ÖÆç¡£ */
+    /* çº¯æ¨¡å‹å…ˆè·Ÿéšæ—§çŠ¶æ€ï¼Œé˜²æ­¢å½“å‰é˜¶æ®µä¸æ—§ System_StatusSW() äº§ç”ŸåŒä¸»æ§åˆ†æ­§ã€‚ */
     StateMachineSyncLegacyStatus(context, (System_Status)input->legacyStatus);
 
-    /* ¼ÆÊıÆ÷Ö»¼ÇÂ¼ÔÚ¶ÔÓ¦½×¶ÎµÄÍ£ÁôÊ±¼ä£¬·½±ãºóĞøÌæ»»Æô¶¯ºÍÍ£»úÏ¸½Ú¡£ */
+    /* è®¡æ•°å™¨åªè®°å½•åœ¨å¯¹åº”é˜¶æ®µçš„åœç•™æ—¶é—´ï¼Œæ–¹ä¾¿åç»­æ›¿æ¢å¯åŠ¨å’Œåœæœºç»†èŠ‚ã€‚ */
     if (context->state == (uint8_t)kStateStartup)
     {
         context->startupCnt10ms++;
@@ -317,7 +316,7 @@ void StateMachineModelStep10ms(StateMachineContext *context, const StateMachineI
     }
     else
     {
-        /* ·ÇÆô¶¯/Í£»ú½×¶ÎÇåÁã½×¶Î¼ÆÊı£¬±ÜÃâÏÂ´Î½øÈëÊ±´øÈë¾ÉÖµ¡£ */
+        /* éå¯åŠ¨/åœæœºé˜¶æ®µæ¸…é›¶é˜¶æ®µè®¡æ•°ï¼Œé¿å…ä¸‹æ¬¡è¿›å…¥æ—¶å¸¦å…¥æ—§å€¼ã€‚ */
         context->startupCnt10ms = 0U;
         context->shutdownCnt10ms = 0U;
     }
@@ -326,21 +325,21 @@ void StateMachineModelStep10ms(StateMachineContext *context, const StateMachineI
     StateMachineCaptureOutput(context, output);
 }
 
-/* ³õÊ¼»¯¾É×´Ì¬»ú¸úÅÜÔËĞĞÌ¬£¬Ö÷Ñ­»·¿ªÊ¼Ç°µ÷ÓÃÒ»´Î¡£ */
+/* åˆå§‹åŒ–æ—§çŠ¶æ€æœºè·Ÿè·‘è¿è¡Œæ€ï¼Œä¸»å¾ªç¯å¼€å§‹å‰è°ƒç”¨ä¸€æ¬¡ã€‚ */
 void StateMachineRuntimeInit(void)
 {
-    /* ³õÊ¼»¯¾µÏñÉÏÏÂÎÄºóÁ¢¿ÌÍ¬²½¾É×´Ì¬£¬±£Ö¤ÍøÒ³µÚÒ»´Î¶ÁÈ¡¾ÍÄÜ¿´µ½ÕæÊµ×´Ì¬¡£ */
+    /* åˆå§‹åŒ–é•œåƒä¸Šä¸‹æ–‡åç«‹åˆ»åŒæ­¥æ—§çŠ¶æ€ï¼Œä¿è¯ç½‘é¡µç¬¬ä¸€æ¬¡è¯»å–å°±èƒ½çœ‹åˆ°çœŸå®çŠ¶æ€ã€‚ */
     StateMachineInit(&gStateMachineContext);
     StateMachineSyncLegacyStatus(&gStateMachineContext, BAT_realtimeInfo.systemStatus);
     StateMachineCaptureOutput(&gStateMachineContext, &gStateMachineOutput);
     DiagnosticInit();
 
-    /* lastTick ÍùÇ°»ØÍËÒ»¸öÖÜÆÚ£¬ÈÃ½øÈë while(1) ºóµÚÒ»ÂÖ¿ÉÒÔÁ¢¼´Ö´ĞĞ¾É×´Ì¬»ú¡£ */
+    /* lastTick å¾€å‰å›é€€ä¸€ä¸ªå‘¨æœŸï¼Œè®©è¿›å…¥ while(1) åç¬¬ä¸€è½®å¯ä»¥ç«‹å³æ‰§è¡Œæ—§çŠ¶æ€æœºã€‚ */
     gStateMachineLastTickMs = HAL_GetTick() - STATE_MACHINE_STEP_PERIOD_MS;
     gStateMachineRuntimeReady = 1U;
 }
 
-/* ¹Ì¶¨ 10ms ¸úÅÜÈë¿Ú£¬while(1) ÖĞ³ÖĞøµ÷ÓÃ¡£ */
+/* å›ºå®š 10ms è·Ÿè·‘å…¥å£ï¼Œwhile(1) ä¸­æŒç»­è°ƒç”¨ã€‚ */
 void StateMachineStep10ms(void)
 {
     uint32_t nowTickMs = HAL_GetTick();
@@ -349,34 +348,34 @@ void StateMachineStep10ms(void)
 
     if (gStateMachineRuntimeReady == 0U)
     {
-        /* Èç¹ûÖ÷Ñ­»·Â©µ÷³õÊ¼»¯£¬ÕâÀï¶µµ×³õÊ¼»¯£¬±ÜÃâÎ´³õÊ¼»¯ÉÏÏÂÎÄÓ°ÏìÕï¶Ï¡£ */
+        /* å¦‚æœä¸»å¾ªç¯æ¼è°ƒåˆå§‹åŒ–ï¼Œè¿™é‡Œå…œåº•åˆå§‹åŒ–ï¼Œé¿å…æœªåˆå§‹åŒ–ä¸Šä¸‹æ–‡å½±å“è¯Šæ–­ã€‚ */
         StateMachineRuntimeInit();
     }
 
     elapsedMs = StateMachineGetElapsedMs(nowTickMs, gStateMachineLastTickMs);
     if (elapsedMs < STATE_MACHINE_STEP_PERIOD_MS)
     {
-        /* Î´µ½ 10ms Ê±²»µ÷ÓÃ¾É×´Ì¬»ú£¬±£³Ö¹Ì¶¨ÖÜÆÚ±ß½ç¡£ */
+        /* æœªåˆ° 10ms æ—¶ä¸è°ƒç”¨æ—§çŠ¶æ€æœºï¼Œä¿æŒå›ºå®šå‘¨æœŸè¾¹ç•Œã€‚ */
         return;
     }
 
-    /* ±¾ÂÖÖ»Ö´ĞĞÒ»´Î¾É×´Ì¬»ú£¬²»×ö²¹³¥Á¬ÅÜ£¬±ÜÃâÍ¨ĞÅ»ò ADC ¿¨¶Ùºó×´Ì¬»úÍ»·¢×·¸Ï¡£ */
+    /* æœ¬è½®åªæ‰§è¡Œä¸€æ¬¡æ—§çŠ¶æ€æœºï¼Œä¸åšè¡¥å¿è¿è·‘ï¼Œé¿å…é€šä¿¡æˆ– ADC å¡é¡¿åçŠ¶æ€æœºçªå‘è¿½èµ¶ã€‚ */
     gStateMachineLastTickMs = nowTickMs;
-    /* ÏÖ½×¶Î¾É System_StatusSW() ÈÔÊÇÎ¨Ò»¿ØÖÆÖ´ĞĞÆ÷µÄÖ÷¿ØÂß¼­¡£ */
+    /* ç°é˜¶æ®µæ—§ System_StatusSW() ä»æ˜¯å”¯ä¸€æ§åˆ¶æ‰§è¡Œå™¨çš„ä¸»æ§é€»è¾‘ã€‚ */
     System_StatusSW();
 
-    /* ¾ÉÂß¼­Ö´ĞĞÍêºóÔÙÍ¬²½×´Ì¬ºÍÕï¶Ï£¬±£Ö¤¼ÇÂ¼µÄÊÇÕæÊµ½á¹û¶ø²»ÊÇÔ¤²âÖµ¡£ */
+    /* æ—§é€»è¾‘æ‰§è¡Œå®Œåå†åŒæ­¥çŠ¶æ€å’Œè¯Šæ–­ï¼Œä¿è¯è®°å½•çš„æ˜¯çœŸå®ç»“æœè€Œä¸æ˜¯é¢„æµ‹å€¼ã€‚ */
     StateMachineCaptureInput(&input);
     StateMachineModelStep10ms(&gStateMachineContext, &input, &gStateMachineOutput);
     DiagnosticSyncStatus();
 }
 
-/* »ñÈ¡×î½üÒ»´Î¸úÅÜÊä³ö¾µÏñ£¬¹©µ÷ÊÔ½Ó¿Ú»ò¶Ïµã¹Û²ì¡£ */
+/* è·å–æœ€è¿‘ä¸€æ¬¡è·Ÿè·‘è¾“å‡ºé•œåƒï¼Œä¾›è°ƒè¯•æ¥å£æˆ–æ–­ç‚¹è§‚å¯Ÿã€‚ */
 void StateMachineGetOutput(StateMachineOutput *output)
 {
     if (output == NULL)
     {
-        /* Êä³öÖ¸ÕëÎª¿ÕÊ±Ö±½Ó·µ»Ø£¬±ÜÃâµ÷ÊÔ½Ó¿ÚÎó´«¿ÕÖ¸Õëµ¼ÖÂÒì³£¡£ */
+        /* è¾“å‡ºæŒ‡é’ˆä¸ºç©ºæ—¶ç›´æ¥è¿”å›ï¼Œé¿å…è°ƒè¯•æ¥å£è¯¯ä¼ ç©ºæŒ‡é’ˆå¯¼è‡´å¼‚å¸¸ã€‚ */
         return;
     }
 

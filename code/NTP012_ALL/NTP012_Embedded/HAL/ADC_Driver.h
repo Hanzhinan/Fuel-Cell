@@ -31,43 +31,49 @@ extern "C"
 
   /* Private typedef -----------------------------------------------------------*/
   /**
-   * @brief ADCÍ¨µÀÃ¶¾Ù¶¨Òå
+   * @brief ADCé€šé“æšä¸¾å®šä¹‰
    */
   typedef enum
   {
-    ADC_STACK_TEMP = 0,         // µç¶ÑÎÂ¶ÈADCÔ­Ê¼Öµ
-    ADC_ENV_TEMP = 1,           // »·¾³ÎÂ¶ÈADCÔ­Ê¼Öµ
-    ADC_H2_INLET_PRESSURE = 2,  // ½øÇâÑ¹Á¦ADCÔ­Ê¼Öµ
-    ADC_H2_OUTLET_PRESSURE = 3, // ÅÅÇâÑ¹Á¦ADCÔ­Ê¼Öµ
-    ADC_STACK_CURRENT = 4,      // µç¶ÑµçÁ÷ADCÔ­Ê¼Öµ
-    ADC_BATTERY_CURRENT = 5,    // µçÆ¿µçÁ÷ADCÔ­Ê¼Öµ
-    ADC_STACK_VOLTAGE = 6,      // µç¶ÑµçÑ¹ADCÔ­Ê¼Öµ
-    ADC_BATTERY_VOLTAGE = 7,    // µçÆ¿µçÑ¹ADCÔ­Ê¼Öµ
+    ADC_STACK_TEMP = 0,         // ç”µå †æ¸©åº¦ADCåŸå§‹å€¼
+    ADC_ENV_TEMP = 1,           // ç¯å¢ƒæ¸©åº¦ADCåŸå§‹å€¼
+    ADC_H2_INLET_PRESSURE = 2,  // è¿›æ°¢å‹åŠ›ADCåŸå§‹å€¼
+    ADC_H2_OUTLET_PRESSURE = 3, // æ’æ°¢å‹åŠ›ADCåŸå§‹å€¼
+    ADC_STACK_CURRENT = 4,      // ç”µå †ç”µæµADCåŸå§‹å€¼
+    ADC_BATTERY_CURRENT = 5,    // ç”µç“¶ç”µæµADCåŸå§‹å€¼
+    ADC_STACK_VOLTAGE = 6,      // ç”µå †ç”µå‹ADCåŸå§‹å€¼
+    ADC_BATTERY_VOLTAGE = 7,    // ç”µç“¶ç”µå‹ADCåŸå§‹å€¼
   } ADC_Channel_Index_t;
 
-  // ³õÊ¼»¯ÅäÖÃ
+  // åˆå§‹åŒ–é…ç½®
   void ADC_Processor_Init(void);
 
-  // Ô¤´¦ÀíËùÓĞADCÖµ
+  // é¢„å¤„ç†æ‰€æœ‰ADCå€¼
   void ADC_AllADC_RawData(void);
 
-  // NTCÎÂ¶È¼ÆËã
+  // NTCæ¸©åº¦è®¡ç®—
   void ADC_Calculate_NTCTemp(void);
 
-  // ADC µçÑ¹¼ÆËã
+  // ADC ç”µå‹è®¡ç®—
   void ADC_Calculate_Voltage(void);
 
-  // ADC µçÁ÷¼ÆËã
+  // ADC ç”µæµè®¡ç®—
   void ADC_Calculate_Current(void);
 
-  // ADC Ñ¹Á¦¼ÆËã
+  // ADC å‹åŠ›è®¡ç®—
   void ADC_Calculate_Pressure(void);
 
-  // ÂË²¨´¦Àí
+  // æ»¤æ³¢å¤„ç†
   void ADC_Apply_Filter(void);
 
-  // adcÖµ´¦Àí×ÜÈë¿Ú
+  // adcå€¼å¤„ç†æ€»å…¥å£
   void ADC_Process_ALLData(void);
+
+  /* DCDC fast path: voltage/current only, no temperature/pressure/filter. */
+  void ADC_Process_DCDC_FastData(void);
+
+  /* System slow path: cached voltage/current + stack temperature + inlet H2 pressure. */
+  void ADC_Process_SystemSlowData(void);
 
 #ifdef __cplusplus
 }

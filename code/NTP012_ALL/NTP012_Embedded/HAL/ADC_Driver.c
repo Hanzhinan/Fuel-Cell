@@ -1,5 +1,5 @@
 #include "ADC_Driver.h"
-/**********************************************************»ñÈ¡µç¶ÑµçÆ¿µçÑ¹µçÁ÷Öµ-DMA-start-***********************************************************/
+/**********************************************************è·å–ç”µå †ç”µç“¶ç”µå‹ç”µæµå€¼-DMA-start-***********************************************************/
 
 /**
  ******************************************************************************
@@ -7,7 +7,7 @@
  * @author  chenqianjin
  * @version V1.0.0
  * @date    11-25-2025
- * @brief   adcÖµ´¦Àí.
+ * @brief   adcå€¼å¤„ç†.
  ******************************************************************************
  */
 
@@ -16,37 +16,50 @@
 #define ADC_FILTER_BUFFER_SIZE 8 //(ADC1_CHANNEL_COUNT + ADC2_CHANNEL_COUNT)
 
 /**
- * @brief adcÔ­Ê¼ÖµÂË²¨ÏµÊı£¬Ò»½×µÍÍ¨ÂË²¨£¬·¶Î§: 0~1
+ * @brief adcåŸå§‹å€¼æ»¤æ³¢ç³»æ•°ï¼Œä¸€é˜¶ä½é€šæ»¤æ³¢ï¼ŒèŒƒå›´: 0~1
  * */
 #define ALPHA 0.02f // 0.1f
+#define ADC_SYSTEM_SLOW_ALPHA 0.2f
+#define ADC_NTC_RAW_MIN 1.0f
+#define ADC_NTC_PULLUP_KOHM_FACTOR 6204.54f
+#define ADC_NTC_SERIES_KOHM 11.0f
+#define ADC_NTC_R0_OHM 10000.0f
+#define ADC_NTC_T0_K 298.15f
+#define ADC_NTC_B_VALUE 3950.0f
+#define ADC_PRESSURE_SCALE_KPA 0.10072f
+#define ADC_PRESSURE_OFFSET_KPA 18.75f
+#define ADC_SENSOR_INVALID_TEMP_C 200.0f
+#define ADC_VOLTAGE_SCALE_V 0.03164f
+#define ADC_CURRENT_SCALE_A 0.008059f
+#define ADC_ADC2_RAW_INDEX(channel) ((uint8_t)((channel) - ADC1_CHANNEL_COUNT))
 /* Private define ------------------------------------------------------------*/
 /* Private macro -------------------------------------------------------------*/
 /* Private variables ---------------------------------------------------------*/
 
 /**
- * @brief adc1Ô­Ê¼Öµ,°üº¬´ÓÉÏ°å´«¸ĞÆ÷»ñÈ¡µÄµçÑ¹µçÁ÷4¸öÔ­Ê¼Öµ,0-3
- * values[0-3] : 0:µç¶ÑÎÂ¶ÈADCÔ­Ê¼Öµ£¬ 1:»·¾³ÎÂ¶ÈADCÔ­Ê¼Öµ£¬2:½øÇâÑ¹Á¦ADCÔ­Ê¼Öµ£¬3:ÅÅÇâÑ¹Á¦ADCÔ­Ê¼Öµ
+ * @brief adc1åŸå§‹å€¼,åŒ…å«ä»ä¸Šæ¿ä¼ æ„Ÿå™¨è·å–çš„ç”µå‹ç”µæµ4ä¸ªåŸå§‹å€¼,0-3
+ * values[0-3] : 0:ç”µå †æ¸©åº¦ADCåŸå§‹å€¼ï¼Œ 1:ç¯å¢ƒæ¸©åº¦ADCåŸå§‹å€¼ï¼Œ2:è¿›æ°¢å‹åŠ›ADCåŸå§‹å€¼ï¼Œ3:æ’æ°¢å‹åŠ›ADCåŸå§‹å€¼
  */
 static uint16_t adc1DmaRawValues[ADC1_CHANNEL_COUNT];
 
 /**
- * @brief adc2Ô­Ê¼Öµ,°üº¬´Óµ×°åµçÆ¿µç¶Ñ»ñÈ¡µÄµçÑ¹µçÁ÷4¸öÔ­Ê¼Öµ,4-7
- * values[0-3] : 4:µç¶ÑµçÑ¹ADCÔ­Ê¼Öµ£¬5:µçÆ¿µçÑ¹ADCÔ­Ê¼Öµ£¬6:µç¶ÑµçÁ÷ADCÔ­Ê¼Öµ£¬7:µçÆ¿µçÁ÷ADCÔ­Ê¼Öµ
+ * @brief adc2åŸå§‹å€¼,åŒ…å«ä»åº•æ¿ç”µç“¶ç”µå †è·å–çš„ç”µå‹ç”µæµ4ä¸ªåŸå§‹å€¼,4-7
+ * values[0-3] : 4:ç”µå †ç”µå‹ADCåŸå§‹å€¼ï¼Œ5:ç”µç“¶ç”µå‹ADCåŸå§‹å€¼ï¼Œ6:ç”µå †ç”µæµADCåŸå§‹å€¼ï¼Œ7:ç”µç“¶ç”µæµADCåŸå§‹å€¼
  */
 static uint16_t adc2DmaRawValues[ADC2_CHANNEL_COUNT];
 
 /**
- * @brief °ÑdmaÀïµÄÊı¾İÕûºÏÔÚÒ»Æğ
+ * @brief æŠŠdmaé‡Œçš„æ•°æ®æ•´åˆåœ¨ä¸€èµ·
  */
 static float adcAllValues[ADC_FILTER_BUFFER_SIZE];
 
 /**
- * @brief ×ª»»³ÉÊµ¼ÊÎïÀíÁ¿ºóµÄÖµ
+ * @brief è½¬æ¢æˆå®é™…ç‰©ç†é‡åçš„å€¼
  */
 static float adcPhysicalValues[ADC_FILTER_BUFFER_SIZE];
 
 /**
- * @brief Êµ¼ÊÎïÀíÁ¿ÂË²¨ºóµÄÖµ
+ * @brief å®é™…ç‰©ç†é‡æ»¤æ³¢åçš„å€¼
  */
 static float adcPhysicalFilteredValues[ADC_FILTER_BUFFER_SIZE];
 
@@ -71,7 +84,7 @@ float Get_SC_Voltage(uint8_t Channel)
 }
 
 /**
- * @brief  ¿ªÆôadc1,2 DMA´«Êä
+ * @brief  å¼€å¯adc1,2 DMAä¼ è¾“
  */
 void ADC_Processor_Init(void)
 {
@@ -79,28 +92,14 @@ void ADC_Processor_Init(void)
 	HAL_ADC_Start_DMA(&hadc1, (uint32_t *)adc1DmaRawValues, ADC1_CHANNEL_COUNT);
 	HAL_ADC_Start_DMA(&hadc2, (uint32_t *)adc2DmaRawValues, ADC2_CHANNEL_COUNT);
 
-	// µÈ´ıµÚÒ»´Î²ÉÑùÍê³É
+	// ç­‰å¾…ç¬¬ä¸€æ¬¡é‡‡æ ·å®Œæˆ
 	HAL_Delay(10);
 
-	for (int i = 0; i < ADC_FILTER_BUFFER_SIZE; i++)
-	{
-		if (i < 4)
-			adcAllValues[i] = adc1DmaRawValues[i];
-		else
-			adcAllValues[i] = adc2DmaRawValues[i - 4];
-	}
-
-	ADC_Calculate_Voltage();
-	ADC_Calculate_Current();
-	ADC_Calculate_Pressure();
-	ADC_Calculate_NTCTemp();
-
-	// µÚÒ»´ÎÎïÀíÖµÂË²¨
-	ADC_Apply_Filter();
+	ADC_Process_SystemSlowData();
 }
 
 /**
- * @brief  ÕûºÏADCÔ­Ê¼Öµ
+ * @brief  æ•´åˆADCåŸå§‹å€¼
  */
 void ADC_AllADC_RawData(void)
 {
@@ -114,9 +113,9 @@ void ADC_AllADC_RawData(void)
 }
 
 /**
- * @brief  ntcµç×è¼ÆËã
- * µç¶ÑÎÂ¶ÈºÍ»·¾³ÎÂ¶È
- * -40 ~ 150¡æ
+ * @brief  ntcç”µé˜»è®¡ç®—
+ * ç”µå †æ¸©åº¦å’Œç¯å¢ƒæ¸©åº¦
+ * -40 ~ 150â„ƒ
  */
 void ADC_Calculate_NTCTemp(void)
 {
@@ -125,14 +124,14 @@ void ADC_Calculate_NTCTemp(void)
     double _rntc_stack = 0.0, _rntc_environment = 0.0;
     double _stack_temp = 0.0, _environment_temp = 0.0;
 	
-	  _rntc_stack = (6204.54/ adc1DmaRawValues[0]) - 11 - 3 ;            // 3 ÊÇÆ«ÒÆÊı
+	  _rntc_stack = (6204.54/ adc1DmaRawValues[0]) - 11 - 3 ;            // 3 æ˜¯åç§»æ•°
 	  _rntc_environment = (6204.54 / adc1DmaRawValues[1]) - 11- 3  ;
 	
-	  const float R0 = 10000.0f;   // NTC ±ê³Æ×èÖµ 10k¦¸
-    const float T0 = 298.15f;    // 25¡ãC ×ªÎª¿ª¶ûÎÄ
-    const float B   = 3950.0f;    // B Öµ
+	  const float R0 = 10000.0f;   // NTC æ ‡ç§°é˜»å€¼ 10kÎ©
+    const float T0 = 298.15f;    // 25Â°C è½¬ä¸ºå¼€å°”æ–‡
+    const float B   = 3950.0f;    // B å€¼
 
-    // ×ª»»ÎªÉãÊÏ¶È
+    // è½¬æ¢ä¸ºæ‘„æ°åº¦
 	  adcPhysicalValues[0]  =  (1.0f / ( (1.0f / T0) + (1.0f / B) * logf((_rntc_stack * 1000.0) / R0) )) - 273.15;
 	  adcPhysicalValues[1]  =  (1.0f / ( (1.0f / T0) + (1.0f / B) * logf((_rntc_environment * 1000.0) / R0) )) - 273.15;
 
@@ -142,43 +141,43 @@ void ADC_Calculate_NTCTemp(void)
 	_rntc_stack = (6204.54f / adcAllValues[ADC_STACK_TEMP]) - 11;
 	_rntc_environment = (6204.54f / adcAllValues[ADC_ENV_TEMP]) - 11;
 
-	const float R0 = 10000.0f; // NTC ±ê³Æ×èÖµ 10k¦¸
-	const float T0 = 298.15f;  // 25¡ãC ×ªÎª¿ª¶ûÎÄ
-	const float B = 3950.0f;   // B Öµ
+	const float R0 = 10000.0f; // NTC æ ‡ç§°é˜»å€¼ 10kÎ©
+	const float T0 = 298.15f;  // 25Â°C è½¬ä¸ºå¼€å°”æ–‡
+	const float B = 3950.0f;   // B å€¼
 
-	// ×ª»»ÎªÉãÊÏ¶È
+	// è½¬æ¢ä¸ºæ‘„æ°åº¦
 	adcPhysicalValues[ADC_STACK_TEMP] = (1.0f / ((1.0f / T0) + (1.0f / B) * logf((_rntc_stack * 1000.0f) / R0))) - 273.15f;
 	adcPhysicalValues[ADC_ENV_TEMP] = (1.0f / ((1.0f / T0) + (1.0f / B) * logf((_rntc_environment * 1000.0f) / R0))) - 273.15f;
 #endif
 }
 
 /**
- * @brief  µç¶ÑµçÆ¿µçÑ¹¼ÆËã
+ * @brief  ç”µå †ç”µç“¶ç”µå‹è®¡ç®—
  */
 void ADC_Calculate_Voltage(void)
 {
-	adcPhysicalValues[ADC_STACK_VOLTAGE] = adcAllValues[ADC_STACK_VOLTAGE] * 0.03164f;
-	adcPhysicalValues[ADC_BATTERY_VOLTAGE] = adcAllValues[ADC_BATTERY_VOLTAGE] * 0.03164f;
+	adcPhysicalValues[ADC_STACK_VOLTAGE] = adcAllValues[ADC_STACK_VOLTAGE] * ADC_VOLTAGE_SCALE_V;
+	adcPhysicalValues[ADC_BATTERY_VOLTAGE] = adcAllValues[ADC_BATTERY_VOLTAGE] * ADC_VOLTAGE_SCALE_V;
 }
 
 /**
- * @brief  µç¶ÑµçÆ¿µçÁ÷¼ÆËã
+ * @brief  ç”µå †ç”µç“¶ç”µæµè®¡ç®—
  */
 void ADC_Calculate_Current(void)
 {
 	// 0.005R
-	adcPhysicalValues[ADC_STACK_CURRENT] = adcAllValues[ADC_STACK_CURRENT] * 0.008059f;
-	adcPhysicalValues[ADC_BATTERY_CURRENT] = adcAllValues[ADC_BATTERY_CURRENT] * 0.008059f;
+	adcPhysicalValues[ADC_STACK_CURRENT] = adcAllValues[ADC_STACK_CURRENT] * ADC_CURRENT_SCALE_A;
+	adcPhysicalValues[ADC_BATTERY_CURRENT] = adcAllValues[ADC_BATTERY_CURRENT] * ADC_CURRENT_SCALE_A;
 }
 
 /**
- * @brief  Ñ¹Á¦¼ÆËã
+ * @brief  å‹åŠ›è®¡ç®—
  */
 void ADC_Calculate_Pressure(void)
 {
-	// ½øÇâÑ¹Á¦
+	// è¿›æ°¢å‹åŠ›
 	adcPhysicalValues[ADC_H2_INLET_PRESSURE] = 0.10072f * adcAllValues[ADC_H2_INLET_PRESSURE] + 18.75f;
-	// ÅÅÇâÑ¹Á¦
+	// æ’æ°¢å‹åŠ›
 	adcPhysicalValues[ADC_H2_OUTLET_PRESSURE] = 0.10072f * adcAllValues[ADC_H2_OUTLET_PRESSURE] + 18.75f;
 }
 
@@ -188,14 +187,76 @@ void ADC_Apply_Filter(void)
 	adcPhysicalFilteredValues[ADC_ENV_TEMP] = ALPHA * adcPhysicalValues[ADC_ENV_TEMP] + (1.0f - ALPHA) * adcPhysicalFilteredValues[ADC_ENV_TEMP];
 	adcPhysicalFilteredValues[ADC_H2_INLET_PRESSURE] = ALPHA * adcPhysicalValues[ADC_H2_INLET_PRESSURE] + (1.0f - ALPHA) * adcPhysicalFilteredValues[ADC_H2_INLET_PRESSURE];
 	adcPhysicalFilteredValues[ADC_H2_OUTLET_PRESSURE] = ALPHA * adcPhysicalValues[ADC_H2_OUTLET_PRESSURE] + (1.0f - ALPHA) * adcPhysicalFilteredValues[ADC_H2_OUTLET_PRESSURE];
-	adcPhysicalFilteredValues[ADC_STACK_VOLTAGE] = ALPHA * adcPhysicalValues[ADC_STACK_VOLTAGE] + (1.0f - ALPHA) * adcPhysicalFilteredValues[ADC_STACK_VOLTAGE];	   // µç¶ÑµçÑ¹
-	adcPhysicalFilteredValues[ADC_BATTERY_VOLTAGE] = ALPHA * adcPhysicalValues[ADC_BATTERY_VOLTAGE] + (1.0f - ALPHA) * adcPhysicalFilteredValues[ADC_BATTERY_VOLTAGE]; // µçÆ¿µçÑ¹
-	adcPhysicalFilteredValues[ADC_STACK_CURRENT] = ALPHA * adcPhysicalValues[ADC_STACK_CURRENT] + (1.0f - ALPHA) * adcPhysicalFilteredValues[ADC_STACK_CURRENT];	   // µç¶ÑµçÁ÷
-	adcPhysicalFilteredValues[ADC_BATTERY_CURRENT] = ALPHA * adcPhysicalValues[ADC_BATTERY_CURRENT] + (1.0f - ALPHA) * adcPhysicalFilteredValues[ADC_BATTERY_CURRENT]; // µçÆ¿µçÁ÷
+	adcPhysicalFilteredValues[ADC_STACK_VOLTAGE] = ALPHA * adcPhysicalValues[ADC_STACK_VOLTAGE] + (1.0f - ALPHA) * adcPhysicalFilteredValues[ADC_STACK_VOLTAGE];	   // ç”µå †ç”µå‹
+	adcPhysicalFilteredValues[ADC_BATTERY_VOLTAGE] = ALPHA * adcPhysicalValues[ADC_BATTERY_VOLTAGE] + (1.0f - ALPHA) * adcPhysicalFilteredValues[ADC_BATTERY_VOLTAGE]; // ç”µç“¶ç”µå‹
+	adcPhysicalFilteredValues[ADC_STACK_CURRENT] = ALPHA * adcPhysicalValues[ADC_STACK_CURRENT] + (1.0f - ALPHA) * adcPhysicalFilteredValues[ADC_STACK_CURRENT];	   // ç”µå †ç”µæµ
+	adcPhysicalFilteredValues[ADC_BATTERY_CURRENT] = ALPHA * adcPhysicalValues[ADC_BATTERY_CURRENT] + (1.0f - ALPHA) * adcPhysicalFilteredValues[ADC_BATTERY_CURRENT]; // ç”µç“¶ç”µæµ
+}
+
+void ADC_Process_DCDC_FastData(void)
+{
+	DCDC_Current_IN = (float)adc2DmaRawValues[ADC_ADC2_RAW_INDEX(ADC_STACK_CURRENT)] * ADC_CURRENT_SCALE_A;
+	DCDC_Current_OUT = (float)adc2DmaRawValues[ADC_ADC2_RAW_INDEX(ADC_BATTERY_CURRENT)] * ADC_CURRENT_SCALE_A;
+	DCDC_Voltage_IN = (float)adc2DmaRawValues[ADC_ADC2_RAW_INDEX(ADC_STACK_VOLTAGE)] * ADC_VOLTAGE_SCALE_V;
+	DCDC_Voltage_OUT = (float)adc2DmaRawValues[ADC_ADC2_RAW_INDEX(ADC_BATTERY_VOLTAGE)] * ADC_VOLTAGE_SCALE_V;
+}
+
+void ADC_Process_SystemSlowData(void)
+{
+	static bool filter_ready = false;
+	float rntc_stack = 0.0f;
+	float stack_temp_raw = (float)adc1DmaRawValues[ADC_STACK_TEMP];
+	float in_h2_pressure_raw = (float)adc1DmaRawValues[ADC_H2_INLET_PRESSURE];
+
+	ADC_Process_DCDC_FastData();
+	adcAllValues[ADC_STACK_TEMP] = stack_temp_raw;
+	adcAllValues[ADC_H2_INLET_PRESSURE] = in_h2_pressure_raw;
+
+	if (stack_temp_raw > ADC_NTC_RAW_MIN)
+	{
+		rntc_stack = (ADC_NTC_PULLUP_KOHM_FACTOR / stack_temp_raw) - ADC_NTC_SERIES_KOHM;
+		if (rntc_stack > 0.0f)
+		{
+			adcPhysicalValues[ADC_STACK_TEMP] =
+				(1.0f / ((1.0f / ADC_NTC_T0_K) +
+						 (1.0f / ADC_NTC_B_VALUE) * logf((rntc_stack * 1000.0f) / ADC_NTC_R0_OHM))) -
+				273.15f;
+		}
+		else
+		{
+			adcPhysicalValues[ADC_STACK_TEMP] = ADC_SENSOR_INVALID_TEMP_C;
+		}
+	}
+	else
+	{
+		adcPhysicalValues[ADC_STACK_TEMP] = ADC_SENSOR_INVALID_TEMP_C;
+	}
+
+	adcPhysicalValues[ADC_H2_INLET_PRESSURE] =
+		ADC_PRESSURE_SCALE_KPA * in_h2_pressure_raw + ADC_PRESSURE_OFFSET_KPA;
+
+	if (filter_ready == false)
+	{
+		adcPhysicalFilteredValues[ADC_STACK_TEMP] = adcPhysicalValues[ADC_STACK_TEMP];
+		adcPhysicalFilteredValues[ADC_H2_INLET_PRESSURE] = adcPhysicalValues[ADC_H2_INLET_PRESSURE];
+		filter_ready = true;
+	}
+	else
+	{
+		adcPhysicalFilteredValues[ADC_STACK_TEMP] =
+			ADC_SYSTEM_SLOW_ALPHA * adcPhysicalValues[ADC_STACK_TEMP] +
+			(1.0f - ADC_SYSTEM_SLOW_ALPHA) * adcPhysicalFilteredValues[ADC_STACK_TEMP];
+		adcPhysicalFilteredValues[ADC_H2_INLET_PRESSURE] =
+			ADC_SYSTEM_SLOW_ALPHA * adcPhysicalValues[ADC_H2_INLET_PRESSURE] +
+			(1.0f - ADC_SYSTEM_SLOW_ALPHA) * adcPhysicalFilteredValues[ADC_H2_INLET_PRESSURE];
+	}
+
+	Pile_Temperature = adcPhysicalFilteredValues[ADC_STACK_TEMP];
+	inH2Pressure = adcPhysicalFilteredValues[ADC_H2_INLET_PRESSURE];
 }
 
 /**
- * @brief  adcÖµ´¦Àí×ÜÈë¿Ú
+ * @brief  adcå€¼å¤„ç†æ€»å…¥å£
  */
 void ADC_Process_ALLData(void)
 {
@@ -206,7 +267,7 @@ void ADC_Process_ALLData(void)
 	ADC_Calculate_Pressure();
 	ADC_Apply_Filter();
 
-	// ¸³Öµµ½È«¾Ö
+	// èµ‹å€¼åˆ°å…¨å±€
 	DCDC_Current_IN = adcPhysicalValues[ADC_STACK_CURRENT];
 	DCDC_Current_OUT = adcPhysicalValues[ADC_BATTERY_CURRENT];
 	DCDC_Voltage_IN = adcPhysicalValues[ADC_STACK_VOLTAGE];
@@ -215,4 +276,4 @@ void ADC_Process_ALLData(void)
 	inH2Pressure = adcPhysicalFilteredValues[ADC_H2_INLET_PRESSURE];
 }
 
-/**********************************************************»ñÈ¡µç¶ÑµçÆ¿µçÑ¹µçÁ÷Öµ-DMA-end-***********************************************************/
+/**********************************************************è·å–ç”µå †ç”µç“¶ç”µå‹ç”µæµå€¼-DMA-end-***********************************************************/

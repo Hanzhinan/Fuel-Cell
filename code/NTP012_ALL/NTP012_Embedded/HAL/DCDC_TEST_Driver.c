@@ -1,188 +1,235 @@
 #include "DCDC_TEST_Driver.h"
+#include "swo_log.h"
 
 /*
- * DCDC Ë«±Õ»·¿ØÖÆ³ÌĞò
- * Éè¼ÆÒªÇó£º
- * 1. µçÑ¹Íâ»· (500Hz) + µçÁ÷ÄÚ»· (10kHz)
- * 2. ×ÔÊÊÓ¦Ç°À¡ + ÊµÊ±µçÑ¹µøÂä²¹³¥
- * 3. CV/CC Ä£Ê½×Ô¶¯ÇĞ»»
- * 4. »ı·Ö·ÖÀëÓë¿¹±¥ºÍÓÅ»¯
- * 5. ·Ö¶ÎÊ½Ğ±ÂÊ¿ØÖÆ (2A/sÉÏÉı, 10A/sÏÂ½µ)
- * 6. Ó²¼ş±£»¤£º³¬Á÷¹Ø¶Ï¡¢Õ¼¿Õ±ÈÏŞ·ù
+ * DCDC åŒé—­ç¯æ§åˆ¶ç¨‹åº
+ * è®¾è®¡è¦æ±‚ï¼š
+ * 1. ç”µå‹å¤–ç¯ (500Hz) + ç”µæµå†…ç¯ (10kHz)
+ * 2. è‡ªé€‚åº”å‰é¦ˆ + å®æ—¶ç”µå‹è·Œè½è¡¥å¿
+ * 3. CV/CC æ¨¡å¼è‡ªåŠ¨åˆ‡æ¢
+ * 4. ç§¯åˆ†åˆ†ç¦»ä¸æŠ—é¥±å’Œä¼˜åŒ–
+ * 5. åˆ†æ®µå¼æ–œç‡æ§åˆ¶ (2A/sä¸Šå‡, 10A/sä¸‹é™)
+ * 6. ç¡¬ä»¶ä¿æŠ¤ï¼šè¶…æµå…³æ–­ã€å ç©ºæ¯”é™å¹…
  */
 
-/* ========== PID¿ØÖÆÆ÷½á¹¹Ìå ========== */
+/* ========== PIDæ§åˆ¶å™¨ç»“æ„ä½“ ========== */
 typedef struct
 {
-    float Kp;           // ±ÈÀıÔöÒæ
-    float Ki;           // »ı·ÖÔöÒæ
-    float integral;     // »ı·ÖÏî
-    float out;          // Êä³öÖµ
-    float integral_max; // »ı·ÖÉÏÏŞ
-    float integral_min; // »ı·ÖÏÂÏŞ
+    float Kp;           // æ¯”ä¾‹å¢ç›Š
+    float Ki;           // ç§¯åˆ†å¢ç›Š
+    float integral;     // ç§¯åˆ†é¡¹
+    float out;          // è¾“å‡ºå€¼
+    float integral_max; // ç§¯åˆ†ä¸Šé™
+    float integral_min; // ç§¯åˆ†ä¸‹é™
 } PID_Controller_t;
 
 static inline void DCDC_ForceShutdown(DCDC_Error_t err);
 
 /************************************************************
- *                     ÎïÀí²ÎÊıÓëÏŞÖÆ
+ *                     ç‰©ç†å‚æ•°ä¸é™åˆ¶
  ************************************************************/
-/* ¿ØÖÆ²ÎÊı */
-#define V_ERR_THRESHOLD 2.0f // µçÑ¹Îó²î»ı·ÖãĞÖµ (Í¼Æ¬ÒªÇó)
-#define VOLT_DROP_COMP 0.05f // µçÑ¹µøÂä²¹³¥ÏµÊı
-#define DUTY_MAX 0.75f       // ×î´óÕ¼¿Õ±È (85%)
-#define DUTY_MIN 0.05f       // ×îĞ¡Õ¼¿Õ±È (5%)
+/* æ§åˆ¶å‚æ•° */
+#define V_ERR_THRESHOLD 2.0f // ç”µå‹è¯¯å·®ç§¯åˆ†é˜ˆå€¼ (å›¾ç‰‡è¦æ±‚)
+#define VOLT_DROP_COMP 0.05f // ç”µå‹è·Œè½è¡¥å¿ç³»æ•°
+#define DUTY_MAX 0.75f       // æœ€å¤§å ç©ºæ¯” (85%)
+#define DUTY_MIN 0.05f       // æœ€å°å ç©ºæ¯” (5%)
 
-#define V_ 48.0f // Ä¸ÏßÄ¿±êµçÑ¹ 48V
+#define V_ 30.0f // æ¯çº¿ç›®æ ‡ç”µå‹ 48V
 
-#define V_BUS_TARGET V_ // Ä¸ÏßÄ¿±êµçÑ¹ 48V
+#define V_BUS_TARGET V_ // æ¯çº¿ç›®æ ‡ç”µå‹ 48V
 #define V_BUS_MAX_LINIT (V_ + 10.0f)
-#define V_IN_MAX_LIMIT 15.0f     // Î´ÓÃ
-#define V_IN_MIN_LIMIT 12.0f     // 5 gai
-#define I_MAX_LIMIT 14.0f        // ×î´óÊäÈëµçÁ÷
-#define I_CRITICAL_LIMIT 20.0f   // ¼â·åµçÁ÷
-#define ILOOP_INTEGRAL_MAX 0.15f // µçÁ÷»·»ı·Ö×î´óÏŞ·ù_Î´ÓÃ
+#define V_IN_MAX_LIMIT 15.0f                // æœªç”¨
+#define V_IN_MIN_LIMIT 12.0f                // 5 gai
+#define I_MAX_LIMIT 6.0f                    // æœ€å¤§è¾“å…¥ç”µæµ
+#define I_CRITICAL_LIMIT 20.0f              // å°–å³°ç”µæµ
+#define DCDC_LEB_CURRENT_SPIKE_DELTA_A 3.0f /* LEBç”µæµå°–å³°åˆ¤æ–­é˜ˆå€¼ï¼šå½“å‰è¾“å…¥ç”µæµæ¯”ä¸Šä¸€å¯ä¿¡å€¼çªé«˜è¶…è¿‡è¯¥å€¼æ—¶ï¼Œè®¤ä¸ºå¯èƒ½é‡‡åˆ°MOSå¼€å…³å™ªå£° */
+#define DCDC_LEB_HOLD_MAX_TICKS 2U          /* LEBæœ€å¤šè¿ç»­ä¿æŒ2ä¸ª10kHzæ§åˆ¶å‘¨æœŸï¼Œé¿å…çœŸå®ç”µæµä¸Šå‡æ—¶è¢«é•¿æœŸéšè— */
+#define DCDC_DEBUG_LOG_INTERVAL_MS 500U     /* DCDCè°ƒè¯•å¿«ç…§æ‰“å°å‘¨æœŸï¼šç”±100msä½é¢‘ä»»åŠ¡è°ƒç”¨ï¼Œå®é™…500msè¾“å‡ºä¸€æ¬¡ï¼Œé¿å…å½±å“10kHzæ§åˆ¶ä¸­æ–­ */
+#define DCDC_DCM_OV_DEADBAND_V 0.5f         /* DCMè¾“å‡ºè¿‡å‹ä¿®æ­£æ­»åŒºï¼šè¾“å‡ºåªé«˜å‡ºç›®æ ‡0.5Vä»¥å†…ä¸é™dutyï¼Œé¿å…è½»å¾®ADCæŠ–åŠ¨å¯¼è‡´å ç©ºæ¯”æ¥å›è·³ã€‚ */
+#define DCDC_DCM_OV_TRIM_KP 0.02f           /* DCMè¾“å‡ºè¿‡å‹ä¿®æ­£æ¯”ä¾‹ï¼šè¾“å‡ºæ¯é«˜1Vï¼Œå…ˆå°è¯•é™ä½1% dutyï¼Œç”¨äºéªŒè¯DCMè½»è½½æ˜¯å¦ç¼ºå°‘ç”µå‹åé¦ˆã€‚ */
+#define DCDC_DCM_OV_TRIM_MAX 0.12f          /* DCMè¾“å‡ºè¿‡å‹æœ€å¤§ä¿®æ­£é‡ï¼šå•æ¬¡è®¡ç®—æœ€å¤šé™ä½8% dutyï¼Œé¿å…è¿‡å‹è¾ƒå¤§æ—¶æŠŠè¾“å‡ºç¬é—´æ‹‰å¡Œã€‚ */
+#define ILOOP_INTEGRAL_MAX 0.15f            // ç”µæµç¯ç§¯åˆ†æœ€å¤§é™å¹…_æœªç”¨
 
-float V_BUS_VOLTAGE = V_;      // Ä¿±êÊä³öµçÑ¹Öµ£¬¿ÉÍ¨¹ı485µ÷Õû
-float I_IN_ELECTRICITY = 6.0f; // Ä¿±êÊäÈëµçÁ÷Öµ£¬¿ÉÍ¨¹ı485µ÷Õû // 16
+float V_BUS_VOLTAGE = V_;      // ç›®æ ‡è¾“å‡ºç”µå‹å€¼ï¼Œå¯é€šè¿‡485è°ƒæ•´
+float I_IN_ELECTRICITY = 6.0f; // ç›®æ ‡è¾“å…¥ç”µæµå€¼ï¼Œå¯é€šè¿‡485è°ƒæ•´ // 16
 
-/* µçÑ¹»·PID (100Hz) - Ğè¸ù¾İÊµ²âÕû¶¨ */
+/* ç”µå‹ç¯PID (100Hz) - éœ€æ ¹æ®å®æµ‹æ•´å®š */
 static PID_Controller_t voltage_loop = {
-    .Kp = 0.001f, // 100HzµçÑ¹»·±ÈÀıÏµÊı 0.03
-    .Ki = 0.005f, // 100HzµçÑ¹»·»ı·ÖÏµÊı 0.05 0.002
+    .Kp = 0.001f, // 100Hzç”µå‹ç¯æ¯”ä¾‹ç³»æ•° 0.03
+    .Ki = 0.005f, // 100Hzç”µå‹ç¯ç§¯åˆ†ç³»æ•° 0.05 0.002
     .integral = 0.0f,
     .out = 0.0f,
-    .integral_max = 18.0f, // ÂÔ´óÓÚI_MAX_LIMIT
+    .integral_max = 18.0f, // ç•¥å¤§äºI_MAX_LIMIT
     .integral_min = -2.0f};
 
-/* µçÁ÷»·PID (10KHz)  - Ğè¸ù¾İÊµ²âÕû¶¨ */
+/* ç”µæµç¯PID (10KHz)  - éœ€æ ¹æ®å®æµ‹æ•´å®š */
 static PID_Controller_t current_loop = {
-    .Kp = 0.002f, // 1kHzµçÁ÷»·±ÈÀıÏµÊı 0.01  0.002
-    .Ki = 0.001f, // 1kHzµçÁ÷»·»ı·ÖÏµÊı   0.005
+    .Kp = 0.002f, // 1kHzç”µæµç¯æ¯”ä¾‹ç³»æ•° 0.01  0.002
+    .Ki = 0.001f, // 1kHzç”µæµç¯ç§¯åˆ†ç³»æ•°   0.005
     .integral = 0.0f,
     .out = 0.0f,
     .integral_max = 0.15f, // 0.15
     .integral_min = -0.15f};
 
-/* Ğ±ÂÊ¿ØÖÆ - Ã¿ÖÜÆÚÔöÁ¿ (100kHz) */
-#define SLEW_UP_PER_CYCLE (2.0f / ISR_FREQ)   // 2A/s = 0.00002A/ÖÜÆÚ
-#define SLEW_DOWN_PER_CYCLE (1.0f / ISR_FREQ) // 10A/s = 0.0001A/ÖÜÆÚ
+/* æ–œç‡æ§åˆ¶ - æ¯å‘¨æœŸå¢é‡ (100kHz) */
+#define SLEW_UP_PER_CYCLE (2.0f / ISR_FREQ)   // 2A/s = 0.00002A/å‘¨æœŸ
+#define SLEW_DOWN_PER_CYCLE (1.0f / ISR_FREQ) // 10A/s = 0.0001A/å‘¨æœŸ
 
-/* µçÁ÷»·Ö´ĞĞÖÜÆÚ¶ÔÓ¦µÄĞ±ÂÊÔöÁ¿ */
-#define SLEW_UP (SLEW_UP_PER_CYCLE * CURRENT_LOOP_DIV)     // 0.00004A/µçÁ÷»·ÖÜÆÚ
-#define SLEW_DOWN (SLEW_DOWN_PER_CYCLE * CURRENT_LOOP_DIV) // 0.0002A/µçÁ÷»·ÖÜÆÚ
+/* ç”µæµç¯æ‰§è¡Œå‘¨æœŸå¯¹åº”çš„æ–œç‡å¢é‡ */
+#define SLEW_UP (SLEW_UP_PER_CYCLE * CURRENT_LOOP_DIV)     // 0.00004A/ç”µæµç¯å‘¨æœŸ
+#define SLEW_DOWN (SLEW_DOWN_PER_CYCLE * CURRENT_LOOP_DIV) // 0.0002A/ç”µæµç¯å‘¨æœŸ
 
-/* Í£Ö¹²ÎÊı */
-#define STOP_SLOPE 5.0f       // Í£Ö¹Ğ±ÂÊ (A/s)
-#define STOP_CURRENT_MIN 1.0f // Í£Ö¹µçÁ÷ãĞÖµ
-#define STOP_TIME_MAX 10.0f   // ×î³¤Í£Ö¹Ê±¼ä(Ãë)
+/* åœæ­¢å‚æ•° */
+#define STOP_SLOPE 5.0f       // åœæ­¢æ–œç‡ (A/s)
+#define STOP_CURRENT_MIN 1.0f // åœæ­¢ç”µæµé˜ˆå€¼
+#define STOP_TIME_MAX 10.0f   // æœ€é•¿åœæ­¢æ—¶é—´(ç§’)
 
-/* Í£Ö¹Ğ±ÂÊ - Ã¿ÖÜÆÚÔöÁ¿ */
-#define STOP_SLOPE_PER_CYCLE (STOP_SLOPE / ISR_FREQ)                 // 0.00005A/ÖÜÆÚ
-#define STOP_SLOPE_CURRENT (STOP_SLOPE_PER_CYCLE * CURRENT_LOOP_DIV) // 0.0001A/µçÁ÷»·ÖÜÆÚ
+/* åœæ­¢æ–œç‡ - æ¯å‘¨æœŸå¢é‡ */
+#define STOP_SLOPE_PER_CYCLE (STOP_SLOPE / ISR_FREQ)                 // 0.00005A/å‘¨æœŸ
+#define STOP_SLOPE_CURRENT (STOP_SLOPE_PER_CYCLE * CURRENT_LOOP_DIV) // 0.0001A/ç”µæµç¯å‘¨æœŸ
 
-/* ¶¨Òå DCM ±ß½ç£º15uH µç¸ĞÔÚ 24V ÏÂÎÆ²¨ 8A£¬ÁÙ½çµãÎª 4A£»ÔÚ 15V ÏÂÎª 3.4A */
-/* ÎªÁË°²È«£¬ÎÒÃÇ½« 3.0A ¶¨ÒåÎªÇ¿ÖÆ½øÈë DCM ¿ØÖÆÄ£Ê½µÄãĞÖµ */
+/* å®šä¹‰ DCM è¾¹ç•Œï¼š15uH ç”µæ„Ÿåœ¨ 24V ä¸‹çº¹æ³¢ 8Aï¼Œä¸´ç•Œç‚¹ä¸º 4Aï¼›åœ¨ 15V ä¸‹ä¸º 3.4A */
+/* ä¸ºäº†å®‰å…¨ï¼Œæˆ‘ä»¬å°† 3.0A å®šä¹‰ä¸ºå¼ºåˆ¶è¿›å…¥ DCM æ§åˆ¶æ¨¡å¼çš„é˜ˆå€¼ */
 #define I_DCM_BOUNDARY 3.0f //
 
-/* ==========È«¾Ö±äÁ¿¿Ú ========== */
-/* ÏµÍ³×´Ì¬ */
+/* ==========å…¨å±€å˜é‡å£ ========== */
+/* ç³»ç»ŸçŠ¶æ€ */
 // static SystemState_t system_state = SYS_IDLE;
 SystemState_t system_state = SYS_IDLE;
 
 static uint16_t volt_loop_counter = 0;
 static uint8_t current_loop_counter = 0;
 
-/* ¿ØÖÆ±äÁ¿ */
-static float i_ref_target = 0.0f;  // µçÑ¹»·Êä³öµÄÄ¿±êµçÁ÷
-static float i_ref_ramped = 0.0f;  // ¾­¹ıĞ±ÂÊÏŞÖÆºóµÄÄ¿±êµçÁ÷
-static float v_in_previous = 0.0f; // Ç°´ÎÊäÈëµçÑ¹ (ÓÃÓÚµøÂä²¹³¥)
-static float duty_cycle = 0.0f;    // µ±Ç°Õ¼¿Õ±È
+/* æ§åˆ¶å˜é‡ */
+static float i_ref_target = 0.0f;  // ç”µå‹ç¯è¾“å‡ºçš„ç›®æ ‡ç”µæµ
+static float i_ref_ramped = 0.0f;  // ç»è¿‡æ–œç‡é™åˆ¶åçš„ç›®æ ‡ç”µæµ
+static float v_in_previous = 0.0f; // å‰æ¬¡è¾“å…¥ç”µå‹ (ç”¨äºè·Œè½è¡¥å¿)
+static float duty_cycle = 0.0f;    // å½“å‰å ç©ºæ¯”
 
 static void PID_ResetIntegral(PID_Controller_t *pid);
 static void PID_ClampIntegral(PID_Controller_t *pid, float clamp_value);
 static float PID_Compute(PID_Controller_t *pid, float error, bool enable_integral);
 extern void update_system_data(void);
+static SystemState_t dcdc_log_last_state = SYS_IDLE;
 
+static void DCDC_LogStateChange(SystemState_t next_state, uint32_t reason)
+{
+    if (next_state != dcdc_log_last_state)
+    {
+        SWO_LOG_DCDC_EVENT("state", (uint32_t)dcdc_log_last_state, (uint32_t)next_state, reason);
+        dcdc_log_last_state = next_state;
+    }
+}
 /************************************************************
- *                     DCDC¿ØÖÆÖ÷ÖĞ¶Ï
+ *                     DCDCæ§åˆ¶ä¸»ä¸­æ–­
  ************************************************************/
-static uint8_t skip_cnt = 0;    // LEBÏûÒş²Ø
-static float v_ref_soft = 0.0f; // ÈíÆô¶¯ÊµÊ±Ä¿±êµçÑ¹
-float ff = 0.0f, fb = 0.0f;     // Ç°À¡
+static uint8_t skip_cnt = 0U;           /* LEBç”µæµæ ·æœ¬ä¿æŒè®¡æ•°ï¼šåªå½±å“æ§åˆ¶ç”¨ç”µæµï¼Œä¸è·³è¿‡æ•´ä¸ªDCDC ISR */
+static float leb_last_i_input = 0.0f;   /* ä¸Šä¸€æ¬¡å¯ä¿¡è¾“å…¥ç”µæµï¼ŒLEBæœŸé—´ä¾›ç”µæµç¯å’Œæ¨¡å¼åˆ¤æ–­ä½¿ç”¨ */
+static bool leb_i_input_ready = false;  /* å¯ä¿¡è¾“å…¥ç”µæµæ˜¯å¦å·²ç»åˆå§‹åŒ–ï¼Œé¿å…ç¬¬ä¸€æ¬¡é‡‡æ ·è¢«è¯¯åˆ¤ä¸ºå°–å³° */
+static float gDcmVoltageTrimDbg = 0.0f; /* DCMè¾“å‡ºè¿‡å‹æ‰£å‡dutyè°ƒè¯•å€¼ï¼Œ500ms SWOå¿«ç…§è¯»å–ï¼Œç¦æ­¢åœ¨10kHzä¸­æ–­å†…ç›´æ¥æ‰“å°ã€‚ */
+static float gDcmOverVoltageDbg = 0.0f; /* DCMè¾“å‡ºé«˜äºç›®æ ‡çš„ç”µå‹å·®è°ƒè¯•å€¼ï¼Œå•ä½Vï¼Œç”¨äºåˆ¤æ–­è¿‡å‹ä¿®æ­£æ˜¯å¦è§¦å‘ã€‚ */
+static float gDcmCorrectionDbg = 0.0f;  /* DCMç”µæµå‚è€ƒè¡¥å¿dutyè°ƒè¯•å€¼ï¼Œç”¨äºå’Œè¿‡å‹æ‰£å‡é‡ä¸€èµ·åˆ¤æ–­æœ€ç»ˆdutyæ¥æºã€‚ */
+static float v_ref_soft = 0.0f;         // è½¯å¯åŠ¨å®æ—¶ç›®æ ‡ç”µå‹
+float ff = 0.0f, fb = 0.0f;             // å‰é¦ˆ
 uint16_t debug_step = 0;
 float duty_cyclexx = 0.0f;
 float duty_cycle1x = 0.0f;
 
 /**
- * @brief DCDC¿ØÖÆÖĞ¶Ï·şÎñ³ÌĞò
+ * @brief DCDCæ§åˆ¶ä¸­æ–­æœåŠ¡ç¨‹åº
  */
 void DCDC_Control_ISR(void)
 {
-    float v_input = 0.0f; // ÊäÈëµçÑ¹ (µç¶ÑµçÑ¹)
-    float i_input = 0.0f; // ÊäÈëµçÁ÷
-    float v_bus = 0.0f;   // Ä¸ÏßÊä³öµçÑ¹
-                          //		return ;
-    /* ========== 2. °²È«µ×Ïß¼ì²é ========== */
+    float v_input = 0.0f;      /* è¾“å…¥ç”µå‹ï¼Œå•ä½V */
+    float i_input = 0.0f;      /* ADCåŸå§‹è¾“å…¥ç”µæµï¼Œå•ä½Aï¼Œç¡¬ä¿æŠ¤ä»ç„¶ä½¿ç”¨è¯¥å€¼ */
+    float i_input_ctrl = 0.0f; /* LEBå¤„ç†åçš„æ§åˆ¶ç”¨è¾“å…¥ç”µæµï¼Œåªç»™ç”µæµç¯/æ¨¡å¼åˆ¤æ–­ä½¿ç”¨ */
+    float v_bus = 0.0f;        /* æ¯çº¿è¾“å‡ºç”µå‹ï¼Œå•ä½V */
+                               //		return ;
+    /* ========== 2. å®‰å…¨åº•çº¿æ£€æŸ¥ ========== */
 
-    // LEBÇ°ÑØÏûÒş
-//    if (skip_cnt > 0)
-//    {
-//        // mos¸Õ´ò¿ªÊ±ÔëÉù¸ß£¬Ñ¡ÔñÌø¹ı
-//        skip_cnt--;
-//        return;
-//    }
+    // LEBå‰æ²¿æ¶ˆéš
+    //    if (skip_cnt > 0)
+    //    {
+    //        // mosåˆšæ‰“å¼€æ—¶å™ªå£°é«˜ï¼Œé€‰æ‹©è·³è¿‡
+    //        skip_cnt--;
+    //        return;
+    //    }
 
-    /* ========== 1. ¸ßËÙ²ÉÑù (±ØĞë×îÏÈÖ´ĞĞ) ========== */
-    ADC_Process_ALLData();
+    /* ========== 1. é«˜é€Ÿé‡‡æ · (å¿…é¡»æœ€å…ˆæ‰§è¡Œ) ========== */
+    ADC_Process_DCDC_FastData();
 
-    v_input = DCDC_Voltage_IN; // ÊäÈëµçÑ¹ (µç¶ÑµçÑ¹)
-    i_input = DCDC_Current_IN; // ÊäÈëµçÁ÷
-    v_bus = DCDC_Voltage_OUT;  // Ä¸ÏßÊä³öµçÑ¹
+    v_input = DCDC_Voltage_IN; // è¾“å…¥ç”µå‹ (ç”µå †ç”µå‹)
+    i_input = DCDC_Current_IN; // è¾“å…¥ç”µæµ
+    v_bus = DCDC_Voltage_OUT;  // æ¯çº¿è¾“å‡ºç”µå‹
+    i_input_ctrl = i_input;
+
+    /* LEBåªå¤„ç†æ§åˆ¶ç”¨ç”µæµï¼šMOSå¼€å…³å°–å³°é€šå¸¸è¡¨ç°ä¸ºè¾“å…¥ç”µæµçªé«˜ï¼Œç¡¬è¿‡æµä¿æŠ¤ä»ä½¿ç”¨åŸå§‹i_input */
+    if (system_state == SYS_IDLE)
+    {
+        skip_cnt = 0U;
+        leb_last_i_input = i_input;
+        leb_i_input_ready = false;
+    }
+    else if (leb_i_input_ready == false)
+    {
+        leb_last_i_input = i_input;
+        leb_i_input_ready = true;
+    }
+    else if (((i_input - leb_last_i_input) > DCDC_LEB_CURRENT_SPIKE_DELTA_A) &&
+             (skip_cnt < DCDC_LEB_HOLD_MAX_TICKS))
+    {
+        skip_cnt++;
+        i_input_ctrl = leb_last_i_input;
+    }
+    else
+    {
+        skip_cnt = 0U;
+        leb_last_i_input = i_input;
+    }
 
     if (system_state != SYS_IDLE)
     {
-				static uint16_t over_current_cnt = 0;
+        static uint16_t over_current_cnt = 0;
         if (i_input >= I_CRITICAL_LIMIT)
         {
 
-					if (++over_current_cnt  > 15)
-            { // Á¬Ğø 5ms Ç·Ñ¹²Å¹Ø¶Ï
+            if (++over_current_cnt > 15)
+            { // è¿ç»­ 5ms æ¬ å‹æ‰å…³æ–­
                 DCDC_ForceShutdown(DCDC_ERR_OVER_I);
             }
             return;
         }
-				else
-				{
-						over_current_cnt = 0U;
-				}
+        else
+        {
+            over_current_cnt = 0U;
+        }
 
-				static uint16_t over_voltage_cnt = 0;
+        static uint16_t over_voltage_cnt = 0;
 
         if (v_bus >= V_BUS_MAX_LINIT)
         {
-					 if (++over_voltage_cnt > 15)
-            { // Á¬Ğø 5ms Ç·Ñ¹²Å¹Ø¶Ï
+            if (++over_voltage_cnt > 15)
+            { // è¿ç»­ 5ms æ¬ å‹æ‰å…³æ–­
                 DCDC_ForceShutdown(DCDC_ERR_OVER_V);
             }
 
             return;
         }
-				else
-				{
-						over_voltage_cnt = 0U;
-				}
+        else
+        {
+            over_voltage_cnt = 0U;
+        }
 
         static uint16_t undervolt_cnt = 0;
-        /* Ç·Ñ¹±£»¤ */
+        /* æ¬ å‹ä¿æŠ¤ */
         if (v_input <= V_IN_MIN_LIMIT)
         {
             if (++undervolt_cnt > 50)
-            { // Á¬Ğø 5ms Ç·Ñ¹²Å¹Ø¶Ï
+            { // è¿ç»­ 5ms æ¬ å‹æ‰å…³æ–­
                 DCDC_ForceShutdown(DCDC_ERR_INPUT_UNDER_V);
             }
 
-            return; // Ö±½ÓÍË³ö£¬²»ÔÙÖ´ĞĞ¿ØÖÆ
+            return; // ç›´æ¥é€€å‡ºï¼Œä¸å†æ‰§è¡Œæ§åˆ¶
         }
         else
         {
@@ -191,19 +238,19 @@ void DCDC_Control_ISR(void)
     }
 
     // todo
-    // /* ÔËĞĞÌõ¼şÅĞ¶¨ */
-    // // Èç¹ûÖ÷Ñ­»·Ã»¸øÖ¸Áî£¬»òÕßÒÑ¾­ÓĞ´íÎóÎ´Çå³ı£¬±£³Ö¹Ø¶Ï
+    // /* è¿è¡Œæ¡ä»¶åˆ¤å®š */
+    // // å¦‚æœä¸»å¾ªç¯æ²¡ç»™æŒ‡ä»¤ï¼Œæˆ–è€…å·²ç»æœ‰é”™è¯¯æœªæ¸…é™¤ï¼Œä¿æŒå…³æ–­
     // if (!g_sys_data.enable_cmd || g_sys_data.error_code != DCDC_OK)
     // {
-    //     PWM_Disable(); // È·±£°²È«
+    //     PWM_Disable(); // ç¡®ä¿å®‰å…¨
     //     g_sys_data.is_running = false;
     //     return;
     // }
 
-    // /* 4. Õı³£±Õ»·¿ØÖÆÂß¼­ (PID) */
+    // /* 4. æ­£å¸¸é—­ç¯æ§åˆ¶é€»è¾‘ (PID) */
     // g_sys_data.is_running = true;
 
-    /* ========== 3. µçÑ¹Íâ»· ========== */
+    /* ========== 3. ç”µå‹å¤–ç¯ ========== */
     if (++volt_loop_counter >= VOLT_LOOP_DIV)
     {
         volt_loop_counter = 0;
@@ -211,17 +258,17 @@ void DCDC_Control_ISR(void)
 
         if (system_state == SYS_STOPPING)
         {
-            /* ÔÚÍ£Ö¹Ä£Ê½ÏÂ£¬½«Ä¿±êµçÁ÷ÉèÎª0 */
+            /* åœ¨åœæ­¢æ¨¡å¼ä¸‹ï¼Œå°†ç›®æ ‡ç”µæµè®¾ä¸º0 */
             i_ref_target = 0.0f;
 
-            /* Í£Ö¹µçÑ¹»·»ı·Ö */
+            /* åœæ­¢ç”µå‹ç¯ç§¯åˆ† */
             // voltage_loop.integral = 0.0f;
 
-            /* ¼ì²éÊÇ·ñÍ£Ö¹Íê³É */
+            /* æ£€æŸ¥æ˜¯å¦åœæ­¢å®Œæˆ */
             // if (i_input <= STOP_CURRENT_MIN && v_bus <= V_BUS_VOLTAGE)
             if (i_input <= STOP_CURRENT_MIN && v_bus <= (v_input + 5.0f))
             {
-                /* µçÁ÷ÒÑ½µµ½ãĞÖµÒÔÏÂ£¬ÍêÈ«Í£Ö¹ */
+                /* ç”µæµå·²é™åˆ°é˜ˆå€¼ä»¥ä¸‹ï¼Œå®Œå…¨åœæ­¢ */
                 DCDC_Stop();
 
                 return;
@@ -229,27 +276,27 @@ void DCDC_Control_ISR(void)
             goto current_loop_section;
         }
 
-        /* ¼ÆËãµçÑ¹Îó²î */
+        /* è®¡ç®—ç”µå‹è¯¯å·® */
         float voltage_error = V_BUS_VOLTAGE - v_bus;
 
-        /* »ı·Ö·ÖÀë²ßÂÔ (Í¼Æ¬ÒªÇó)£º
-         * 1. ÏŞÁ÷Ä£Ê½ÏÂÍ£Ö¹»ı·Ö
-         * 2. Îó²î³¬¹ıãĞÖµÊ±Í£Ö¹»ı·Ö
+        /* ç§¯åˆ†åˆ†ç¦»ç­–ç•¥ (å›¾ç‰‡è¦æ±‚)ï¼š
+         * 1. é™æµæ¨¡å¼ä¸‹åœæ­¢ç§¯åˆ†
+         * 2. è¯¯å·®è¶…è¿‡é˜ˆå€¼æ—¶åœæ­¢ç§¯åˆ†
          */
         bool enable_integral = true;
 
         if (system_state == SYS_RUN_CC)
         {
-            /* ÏŞÁ÷Ä£Ê½£ºÁ¢¼´Í£Ö¹µçÑ¹»·»ı·Ö */
+            /* é™æµæ¨¡å¼ï¼šç«‹å³åœæ­¢ç”µå‹ç¯ç§¯åˆ† */
             //  enable_integral = false;
         }
         else if (fabs(voltage_error) >= V_ERR_THRESHOLD)
         {
-            /* Îó²î¹ı´ó£ºÍ£Ö¹»ı·Ö·ÀÖ¹¹ı³å */
+            /* è¯¯å·®è¿‡å¤§ï¼šåœæ­¢ç§¯åˆ†é˜²æ­¢è¿‡å†² */
             //  enable_integral = false;
         }
 
-        /* ¼ÆËãµçÑ¹»·PIDÊä³ö (Ä¿±êµçÁ÷) */
+        /* è®¡ç®—ç”µå‹ç¯PIDè¾“å‡º (ç›®æ ‡ç”µæµ) */
         i_ref_target = PID_Compute(&voltage_loop, voltage_error, enable_integral);
         PID_ClampIntegral(&voltage_loop, I_IN_ELECTRICITY); // gai2
 
@@ -259,52 +306,55 @@ void DCDC_Control_ISR(void)
         }
         else if (i_ref_target < 0.0f)
         {
-            i_ref_target = 0.0f; // ·ÀÖ¹µ¹¹à»ò¼ÆËãÒì³£
+            i_ref_target = 0.0f; // é˜²æ­¢å€’çŒæˆ–è®¡ç®—å¼‚å¸¸
         }
 
         if ((system_state != SYS_STOPPING) && (system_state != SYS_IDLE))
         {
-            /* ÈíÆô¶¯Âß¼­ (Èç¹ûµ±Ç°ÊÇÆô¶¯×´Ì¬) */
+            /* è½¯å¯åŠ¨é€»è¾‘ (å¦‚æœå½“å‰æ˜¯å¯åŠ¨çŠ¶æ€) */
             if (system_state == SYS_STARTUP)
             {
-                /* ÈíÆô¶¯Íê³ÉÌõ¼ş£ºµçÑ¹½Ó½üÄ¿±êÖµÇÒµçÁ÷ÎÈ¶¨ */
-                // 1. ÈÃ²Î¿¼µçÑ¹´Óµ±Ç°Êµ¼ÊÊäÈëµçÑ¹»ºÂıÅÀÉıµ½Ä¿±êµçÑ¹
+                /* è½¯å¯åŠ¨å®Œæˆæ¡ä»¶ï¼šç”µå‹æ¥è¿‘ç›®æ ‡å€¼ä¸”ç”µæµç¨³å®š */
+                // 1. è®©å‚è€ƒç”µå‹ä»å½“å‰å®é™…è¾“å…¥ç”µå‹ç¼“æ…¢çˆ¬å‡åˆ°ç›®æ ‡ç”µå‹
                 if (v_ref_soft < V_BUS_TARGET)
                 {
-                    v_ref_soft += 0.05f; // Ã¿ 10ms Ôö¼Ó 0.5V
+                    v_ref_soft += 0.05f; // æ¯ 10ms å¢åŠ  0.5V
                 }
-                else if (v_bus > (V_BUS_TARGET * 0.9f) && i_input < (I_MAX_LIMIT * 0.5f))
+                else if (v_bus > (V_BUS_TARGET * 0.9f) && i_input_ctrl < (I_MAX_LIMIT * 0.5f))
                 {
                     system_state = SYS_RUN_CV;
+                    DCDC_LogStateChange(system_state, 13U);
                 }
-                // 2. Ê¹ÓÃÕâ¸öÅÀÉıµÄ v_ref_soft ½øĞĞ¼ÆËã
+                // 2. ä½¿ç”¨è¿™ä¸ªçˆ¬å‡çš„ v_ref_soft è¿›è¡Œè®¡ç®—
                 float voltage_error = v_ref_soft - v_bus;
                 i_ref_target = PID_Compute(&voltage_loop, voltage_error, true);
             }
 
-            /* Ä£Ê½ÇĞ»»Âß¼­£º
-             * Ìõ¼ş1£ºµçÁ÷ĞèÇó´ïµ½ÏŞÖµ »ò
-             * Ìõ¼ş2£ºÊµ¼ÊµçÁ÷ÒÑ´ïÏŞÖµ »ò
-             * Ìõ¼ş3£ºÆô¶¯¹ı³ÌÖĞµçÁ÷¹ı´ó
+            /* æ¨¡å¼åˆ‡æ¢é€»è¾‘ï¼š
+             * æ¡ä»¶1ï¼šç”µæµéœ€æ±‚è¾¾åˆ°é™å€¼ æˆ–
+             * æ¡ä»¶2ï¼šå®é™…ç”µæµå·²è¾¾é™å€¼ æˆ–
+             * æ¡ä»¶3ï¼šå¯åŠ¨è¿‡ç¨‹ä¸­ç”µæµè¿‡å¤§
              */
-            else if (i_ref_target >= I_IN_ELECTRICITY || i_input >= I_IN_ELECTRICITY)
+            else if (i_ref_target >= I_IN_ELECTRICITY || i_input_ctrl >= I_IN_ELECTRICITY)
             {
-                /* ÇĞ»»µ½ºãÁ÷Ä£Ê½ */
+                /* åˆ‡æ¢åˆ°æ’æµæ¨¡å¼ */
                 system_state = SYS_RUN_CC;
+                DCDC_LogStateChange(system_state, 14U);
                 i_ref_target = I_IN_ELECTRICITY;
 
-                /* »ı·ÖÇ¯Î»£º·ÀÖ¹»ı·Ö±¥ºÍ (Í¼Æ¬ÒªÇó) */
+                /* ç§¯åˆ†é’³ä½ï¼šé˜²æ­¢ç§¯åˆ†é¥±å’Œ (å›¾ç‰‡è¦æ±‚) */
                 PID_ClampIntegral(&voltage_loop, I_IN_ELECTRICITY); // gaipwm
             }
             else
             {
-                /* ±£³ÖÔÚºãÑ¹Ä£Ê½ */
+                /* ä¿æŒåœ¨æ’å‹æ¨¡å¼ */
                 system_state = SYS_RUN_CV;
+                DCDC_LogStateChange(system_state, 13U);
 
-                /* ÏŞÁ÷ÍË³öÊ±£¬Èç¹ûÎó²îĞ¡£¬ÔÊĞíÖØĞÂ»ı·Ö */
+                /* é™æµé€€å‡ºæ—¶ï¼Œå¦‚æœè¯¯å·®å°ï¼Œå…è®¸é‡æ–°ç§¯åˆ† */
                 if (fabs(voltage_error) < V_ERR_THRESHOLD)
                 {
-                    // »ı·ÖÆ÷ÒÑ×Ô¶¯ÆôÓÃ
+                    // ç§¯åˆ†å™¨å·²è‡ªåŠ¨å¯ç”¨
                 }
             }
         }
@@ -312,12 +362,12 @@ void DCDC_Control_ISR(void)
 
 current_loop_section:
 
-    /* ========== 4. µçÁ÷ÄÚ»· (1kHz) ========== */
+    /* ========== 4. ç”µæµå†…ç¯ (1kHz) ========== */
     if (++current_loop_counter >= CURRENT_LOOP_DIV)
     {
         current_loop_counter = 0;
 
-        /* ----- 4.1 ·Ö¶ÎÊ½Ğ±ÂÊ¿ØÖÆ ----- */
+        /* ----- 4.1 åˆ†æ®µå¼æ–œç‡æ§åˆ¶ ----- */
         float delta_current = i_ref_target - i_ref_ramped;
 
         if (system_state == SYS_STOPPING)
@@ -340,7 +390,7 @@ current_loop_section:
         {
             if (delta_current > 0.0f)
             {
-                /* ÉÏÉıĞ±ÂÊ£º2A/s (½ÏÂı£¬±£»¤Ä¤µç¼«) */
+                /* ä¸Šå‡æ–œç‡ï¼š2A/s (è¾ƒæ…¢ï¼Œä¿æŠ¤è†œç”µæ) */
                 if (delta_current > SLEW_UP)
                 {
                     i_ref_ramped += SLEW_UP;
@@ -353,105 +403,125 @@ current_loop_section:
             else
             {
 
-                /* ÏÂ½µĞ±ÂÊ£º10A/s (½Ï¿ì£¬¿ìËÙÏìÓ¦) */
+                /* ä¸‹é™æ–œç‡ï¼š10A/s (è¾ƒå¿«ï¼Œå¿«é€Ÿå“åº”) */
                 if (delta_current < -SLEW_DOWN)
                 {
                     i_ref_ramped -= SLEW_DOWN;
                 }
                 else
                 {
-                    i_ref_ramped += delta_current; // delta_currentÎª¸º
+                    i_ref_ramped += delta_current; // delta_currentä¸ºè´Ÿ
                 }
             }
         }
 
-        /* È·±£Ğ±ÆÂÖµÔÚºÏÀí·¶Î§ÄÚ */
+        /* ç¡®ä¿æ–œå¡å€¼åœ¨åˆç†èŒƒå›´å†… */
         if (i_ref_ramped < 0.0f)
             i_ref_ramped = 0.0f;
         if (i_ref_ramped > I_MAX_LIMIT)
             i_ref_ramped = I_MAX_LIMIT;
 
-        /* ----- 4.2 ×ÔÊÊÓ¦Ç°À¡¼ÆËã ----- */
-        /* »ù´¡Ç°À¡£ºD_ff = 1 - (V_in / V_out)   Ç°À¡ (Feedforward) */
+        /* ----- 4.2 è‡ªé€‚åº”å‰é¦ˆè®¡ç®— ----- */
+        /* åŸºç¡€å‰é¦ˆï¼šD_ff = 1 - (V_in / V_out)   å‰é¦ˆ (Feedforward) */
 
         float duty_ff = DUTY_MIN;
 
-        // ¹Ø¼üµã£ºÈíÆô¶¯Ê±£¬Ç°À¡Òª¸úËæ v_ref_soft ÅÀÉı
+        // å…³é”®ç‚¹ï¼šè½¯å¯åŠ¨æ—¶ï¼Œå‰é¦ˆè¦è·Ÿéš v_ref_soft çˆ¬å‡
         float current_v_target = (system_state == SYS_STARTUP) ? v_ref_soft : V_BUS_TARGET;
 
-        if (current_v_target > (v_input + 1.0f)) // Ö»ÓĞÄ¿±ê´óÓÚÊäÈëÊ±²Å¼ÆËãÇ°À¡£¨·À³ıÒÔ0»ò¸ºÖµ£©
+        if (current_v_target > (v_input + 1.0f)) // åªæœ‰ç›®æ ‡å¤§äºè¾“å…¥æ—¶æ‰è®¡ç®—å‰é¦ˆï¼ˆé˜²é™¤ä»¥0æˆ–è´Ÿå€¼ï¼‰
         {
             duty_ff = 1.0f - (v_input / current_v_target);
         }
         else
         {
-            duty_ff = DUTY_MIN; // Èç¹ûÄ¿±ê»¹Ã»ÅÀ¹ıÊäÈëµçÑ¹£¬¸ø¸ö×îĞ¡Õ¼¿Õ±È¾ÍĞĞ
+            duty_ff = DUTY_MIN; // å¦‚æœç›®æ ‡è¿˜æ²¡çˆ¬è¿‡è¾“å…¥ç”µå‹ï¼Œç»™ä¸ªæœ€å°å ç©ºæ¯”å°±è¡Œ
         }
 
-        // ÔÚ 15V ¹¤¿öÏÂ£¬ÁÙ½çµãÔÚ 3.4A ×óÓÒ¡£
-        // ÎÒÃÇÉè¶¨½øÈë DCM ãĞÖµÎª 3.0A£¬ÍË³öÎª 4.0A£¬Áô³öÖÍ»Ø¿Õ¼ä·ÀÖ¹ÇĞÌø¡£
-        if (i_input < 3.0f && duty_cycle < (duty_ff + 0.01f))
+        // åœ¨ 15V å·¥å†µä¸‹ï¼Œä¸´ç•Œç‚¹åœ¨ 3.4A å·¦å³ã€‚
+        // æˆ‘ä»¬è®¾å®šè¿›å…¥ DCM é˜ˆå€¼ä¸º 3.0Aï¼Œé€€å‡ºä¸º 4.0Aï¼Œç•™å‡ºæ»å›ç©ºé—´é˜²æ­¢åˆ‡è·³ã€‚
+        if (i_input_ctrl < 3.0f && duty_cycle < (duty_ff + 0.01f))
         {
             g_sys_data.is_dcm = true;
         }
-        else if (i_input > 4.0f)
+        else if (i_input_ctrl > 4.0f)
         {
             g_sys_data.is_dcm = false;
         }
 
-        /* µçÑ¹µøÂä²¹³¥£º¼ì²âÊäÈëµçÑ¹±ä»¯ÂÊ */
+        /* ç”µå‹è·Œè½è¡¥å¿ï¼šæ£€æµ‹è¾“å…¥ç”µå‹å˜åŒ–ç‡ */
         float v_input_change = v_input - v_in_previous;
         v_in_previous = v_input;
 
-        /* ÔöÇ¿Ç°À¡£º»ù´¡Ç°À¡ + ¶¯Ì¬²¹³¥ */
+        /* å¢å¼ºå‰é¦ˆï¼šåŸºç¡€å‰é¦ˆ + åŠ¨æ€è¡¥å¿ */
         duty_ff += VOLT_DROP_COMP * v_input_change;
 
-        /* Ç°À¡ÏŞ·ù */
+        /* å‰é¦ˆé™å¹… */
         if (duty_ff > DUTY_MAX)
             duty_ff = DUTY_MAX;
         if (duty_ff < DUTY_MIN)
             duty_ff = DUTY_MIN;
 
+        gDcmVoltageTrimDbg = 0.0f; /* æ¯ä¸ªç”µæµç¯å‘¨æœŸå…ˆæ¸…é›¶ï¼ŒéDCMæˆ–æœªè¿‡å‹æ—¶æ—¥å¿—æ˜¾ç¤º0ï¼Œé¿å…è¯¯è¯»ä¸Šä¸€å‘¨æœŸæ®‹å€¼ã€‚ */
+        gDcmOverVoltageDbg = 0.0f; /* æ¯ä¸ªç”µæµç¯å‘¨æœŸå…ˆæ¸…é›¶ï¼Œåªæœ‰DCMéåœæœºåˆ†æ”¯æ‰è®°å½•æœ¬å‘¨æœŸè¶…ç›®æ ‡ç”µå‹ã€‚ */
+        gDcmCorrectionDbg = 0.0f;  /* æ¯ä¸ªç”µæµç¯å‘¨æœŸå…ˆæ¸…é›¶ï¼Œåªæœ‰DCMåˆ†æ”¯æ‰è®°å½•ç”µæµå‚è€ƒä¿®æ­£é‡ã€‚ */
+
         if (g_sys_data.is_dcm)
         {
-            /* ¡¾DCM Ä£Ê½¡¿£º15V ¸ßÉıÑ¹±ÈÊÊÅä */
-            // ÔÚ 15V ÉıÑ¹ÏÂ£¬µçÑ¹»·Êä³öµÄĞŞÕıÏµÊıĞèÒª¸ù¾İ 15/48 µÄÔöÒæÎ¢µ÷
-            // ĞŞÕıÏî = Ä¿±ê¹¦ÂÊĞèÇó * DCM ÔöÒæÏµÊı
+            /* ã€DCM æ¨¡å¼ã€‘ï¼š15V é«˜å‡å‹æ¯”é€‚é… */
+            // åœ¨ 15V å‡å‹ä¸‹ï¼Œç”µå‹ç¯è¾“å‡ºçš„ä¿®æ­£ç³»æ•°éœ€è¦æ ¹æ® 15/48 çš„å¢ç›Šå¾®è°ƒ
+            // ä¿®æ­£é¡¹ = ç›®æ ‡åŠŸç‡éœ€æ±‚ * DCM å¢ç›Šç³»æ•°
             float dcm_correction = i_ref_ramped * 0.004f;
+            gDcmCorrectionDbg = dcm_correction; /* è®°å½•æœ¬å‘¨æœŸDCMç”µæµå‚è€ƒä¿®æ­£é‡ï¼Œä¾¿äºå’Œè¿‡å‹æ‰£å‡é‡å¯¹æ¯”ã€‚ */
 
-            /* ĞŞÕıµã£ºÍ£»úÊ±£¬Ç°À¡ duty_ff ±ØĞëËæĞ±ÆÂ i_ref_ramped Í¬²½Î®Ëõ */
+            /* ä¿®æ­£ç‚¹ï¼šåœæœºæ—¶ï¼Œå‰é¦ˆ duty_ff å¿…é¡»éšæ–œå¡ i_ref_ramped åŒæ­¥èç¼© */
             if (system_state == SYS_STOPPING)
             {
-                // ÀûÓÃ i_ref_ramped ´Óµ±Ç°Öµ½µµ½ 0 µÄ¹ı³Ì£¬°Ñ duty_ff Ñ¹µÍ
-                // ÕâÀïµÄ 1.0f ÊÇÄãµÄ STOP_CURRENT_MIN£¬±£Ö¤Ğ±ÆÂ½Ó½ü 0 Ê±Õ¼¿Õ±ÈÒ²½Ó½ü 0
+                // åˆ©ç”¨ i_ref_ramped ä»å½“å‰å€¼é™åˆ° 0 çš„è¿‡ç¨‹ï¼ŒæŠŠ duty_ff å‹ä½
+                // è¿™é‡Œçš„ 1.0f æ˜¯ä½ çš„ STOP_CURRENT_MINï¼Œä¿è¯æ–œå¡æ¥è¿‘ 0 æ—¶å ç©ºæ¯”ä¹Ÿæ¥è¿‘ 0
                 duty_cycle = (duty_ff * (i_ref_ramped / STOP_CURRENT_MIN)) + dcm_correction;
             }
             else
             {
-                duty_cycle = duty_ff + dcm_correction;
+                float dcmVoltageTrim = 0.0f;                     /* DCMç”µå‹ä¿®æ­£é‡ï¼šåªåœ¨è¾“å‡ºé«˜äºç›®æ ‡æ—¶æ‰£å‡å ç©ºæ¯”ï¼Œé»˜è®¤ä¸ä¿®æ­£ã€‚ */
+                float dcmOverVoltage = v_bus - current_v_target; /* è¾“å‡ºè¶…ç›®æ ‡ç”µå‹ï¼šå¤§äº0è¡¨ç¤ºè¾“å‡ºå·²ç»é«˜äºå½“å‰ç›®æ ‡ï¼Œéœ€è¦å‡å°‘è¾“å…¥èƒ½é‡ã€‚ */
+                gDcmOverVoltageDbg = dcmOverVoltage;             /* è®°å½•æœ¬å‘¨æœŸè¾“å‡ºè¶…ç›®æ ‡ç”µå‹ï¼Œè´Ÿå€¼è¯´æ˜è¾“å‡ºä»ä½äºç›®æ ‡ã€‚ */
+
+                if (dcmOverVoltage > DCDC_DCM_OV_DEADBAND_V) /* åªæœ‰è¶…è¿‡æ­»åŒºæ‰å¤„ç†ï¼Œé¿å…ADCå™ªå£°æˆ–å°æ³¢åŠ¨é¢‘ç¹å½±å“dutyã€‚ */
+                {
+                    dcmVoltageTrim = dcmOverVoltage * DCDC_DCM_OV_TRIM_KP; /* æŒ‰è¶…å‡ºçš„ç”µå‹æ¯”ä¾‹é™ä½dutyï¼Œè¶…å¾—è¶Šå¤šï¼Œæ‰£å¾—è¶Šå¤šã€‚ */
+
+                    if (dcmVoltageTrim > DCDC_DCM_OV_TRIM_MAX) /* é™åˆ¶æœ¬æ¬¡æœ€å¤§æ‰£å‡é‡ï¼Œé˜²æ­¢è¿‡å‹è¾ƒå¤§æ—¶ä¸€æ¬¡æ€§æŠŠdutyæ‹‰å¾—å¤ªä½ã€‚ */
+                    {
+                        dcmVoltageTrim = DCDC_DCM_OV_TRIM_MAX; /* ä¿®æ­£é‡å°é¡¶ï¼Œä¿è¯æ§åˆ¶åŠ¨ä½œå°æ­¥ã€å¯è§‚å¯Ÿã€å¯å›é€€ã€‚ */
+                    }
+                }
+
+                gDcmVoltageTrimDbg = dcmVoltageTrim;                    /* è®°å½•æœ¬å‘¨æœŸå®é™…æ‰£å‡çš„dutyï¼Œæ—¥å¿—æŒ‰10000å€è¾“å‡ºã€‚ */
+                duty_cycle = duty_ff + dcm_correction - dcmVoltageTrim; /* ä¿ç•™åŸå‰é¦ˆå’Œç”µæµä¿®æ­£ï¼Œä½†è¾“å‡ºé«˜äºç›®æ ‡æ—¶ä¸»åŠ¨æ‰£ä¸€ç‚¹dutyã€‚ */
             }
 
             // duty_cycle = duty_ff + dcm_correction;
 
-            // ±£³Ö PID »ı·ÖÍ¬²½£ºÇ¿ÖÆÍ¬²½µ½µ±Ç°µÄĞŞÕıÖµ£¬·ÀÖ¹ÇĞ»Ø CCM Ê±µçÑ¹Í»½µ
+            // ä¿æŒ PID ç§¯åˆ†åŒæ­¥ï¼šå¼ºåˆ¶åŒæ­¥åˆ°å½“å‰çš„ä¿®æ­£å€¼ï¼Œé˜²æ­¢åˆ‡å› CCM æ—¶ç”µå‹çªé™
             current_loop.integral = dcm_correction;
         }
         else
         {
-            /* ----- 4.3 µçÁ÷»··´À¡¿ØÖÆ ----- */
-            float current_error = i_ref_ramped - i_input;
+            /* ----- 4.3 ç”µæµç¯åé¦ˆæ§åˆ¶ ----- */
+            float current_error = i_ref_ramped - i_input_ctrl;
 
-            /* µçÁ÷»·»ı·ÖÊ¼ÖÕÆôÓÃ£¬µ«ÓĞÏŞ·ù */
+            /* ç”µæµç¯ç§¯åˆ†å§‹ç»ˆå¯ç”¨ï¼Œä½†æœ‰é™å¹… */
             float duty_fb = PID_Compute(&current_loop, current_error, true);
 
-            /* ----- 4.4 Õ¼¿Õ±ÈºÏ³É ----- */
-            ff = duty_ff; // debug¿´
+            /* ----- 4.4 å ç©ºæ¯”åˆæˆ ----- */
+            ff = duty_ff; // debugçœ‹
             fb = duty_fb;
-            /* ĞŞÕıµã£ºCCM Ä£Ê½ºÏ³ÉÂß¼­ */
+            /* ä¿®æ­£ç‚¹ï¼šCCM æ¨¡å¼åˆæˆé€»è¾‘ */
             if (system_state == SYS_STOPPING)
             {
-                // Ç¿ÖÆÈÃÕ¼¿Õ±ÈËæĞ±ÆÂË¥¼õ£¬´òÆÆÇ°À¡µÄ¡°±£µ×¡±Ğ§Ó¦
-                // ·ñÔò duty_ff Ê¼ÖÕÔ¼Îª 0.68£¬µçÁ÷¸ù±¾¼õ²»ÏÂÀ´
+                // å¼ºåˆ¶è®©å ç©ºæ¯”éšæ–œå¡è¡°å‡ï¼Œæ‰“ç ´å‰é¦ˆçš„â€œä¿åº•â€æ•ˆåº”
+                // å¦åˆ™ duty_ff å§‹ç»ˆçº¦ä¸º 0.68ï¼Œç”µæµæ ¹æœ¬å‡ä¸ä¸‹æ¥
                 duty_cycle = (duty_ff + duty_fb) * (i_ref_ramped / I_IN_ELECTRICITY);
             }
             else
@@ -463,22 +533,22 @@ current_loop_section:
 
         if (system_state != SYS_STARTUP)
         {
-            static float duty_previous = 0.45f; // ³õÊ¼Öµ½¨ÒéÉèÎªÆô¶¯Ê±µÄÕ¼¿Õ±È //0.68
+            static float duty_previous = 0.45f; // åˆå§‹å€¼å»ºè®®è®¾ä¸ºå¯åŠ¨æ—¶çš„å ç©ºæ¯” //0.68
 
-            float duty_delta = 0.0002f; // ²½½øÏŞ·ù£º10kHzÆµÂÊ 0.0001f
-            // ¸ù¾İ²»Í¬×´Ì¬ÉèÖÃ²»Í¬µÄ²½½øËÙ¶È
+            float duty_delta = 0.0002f; // æ­¥è¿›é™å¹…ï¼š10kHzé¢‘ç‡ 0.0001f
+            // æ ¹æ®ä¸åŒçŠ¶æ€è®¾ç½®ä¸åŒçš„æ­¥è¿›é€Ÿåº¦
             if (system_state == SYS_STARTUP)
             {
-                duty_delta = 0.00005f; // ¿ª»úÊ±¼«Âı£¬ÏñË¿³ñÒ»Ñù»¬½øÈ¥£¬·ÀÖ¹¹ı³å
+                duty_delta = 0.00005f; // å¼€æœºæ—¶ææ…¢ï¼Œåƒä¸ç»¸ä¸€æ ·æ»‘è¿›å»ï¼Œé˜²æ­¢è¿‡å†²
             }
             else if (system_state == SYS_STOPPING)
             {
-                duty_delta = 0.001f; // ¹Ø»úÊ±·Å¿ªÏŞÖÆ£¬ÔÊĞí¿ìËÙĞ¶ÔØµçÁ÷±£»¤ MOS
+                duty_delta = 0.001f; // å…³æœºæ—¶æ”¾å¼€é™åˆ¶ï¼Œå…è®¸å¿«é€Ÿå¸è½½ç”µæµä¿æŠ¤ MOS
             }
 
             float duty_step = duty_cycle - duty_previous;
 
-            /* 2. ±ä»¯ÂÊÆ½»¬ÏŞ·ùÂß¼­ */
+            /* 2. å˜åŒ–ç‡å¹³æ»‘é™å¹…é€»è¾‘ */
             if (duty_step > duty_delta)
             {
                 duty_cycle = duty_previous + duty_delta;
@@ -488,81 +558,85 @@ current_loop_section:
                 duty_cycle = duty_previous - duty_delta;
             }
 
-            /* 3. ¸üĞÂ¼ÇÂ¼£¬ÓÃÓÚÏÂÒ»´ÎÔËĞĞ±È½Ï */
+            /* 3. æ›´æ–°è®°å½•ï¼Œç”¨äºä¸‹ä¸€æ¬¡è¿è¡Œæ¯”è¾ƒ */
             duty_previous = duty_cycle;
         }
 
-        /* ----- 4.5 Õ¼¿Õ±ÈÏŞ·ù ----- */
+        /* ----- 4.5 å ç©ºæ¯”é™å¹… ----- */
         if (duty_cycle > DUTY_MAX)
         {
             duty_cycle = DUTY_MAX;
 
-            /* Ç°À¡±¥ºÍÊ±£¬ÏŞÖÆµçÁ÷»·»ı·Ö */
+            /* å‰é¦ˆé¥±å’Œæ—¶ï¼Œé™åˆ¶ç”µæµç¯ç§¯åˆ† */
             if (current_loop.integral > 0)
             {
-                current_loop.integral *= 0.95f; // »ºÂıÊÍ·Å
+                current_loop.integral *= 0.95f; // ç¼“æ…¢é‡Šæ”¾
             }
         }
         else if (duty_cycle < DUTY_MIN)
         {
             duty_cycle = DUTY_MIN;
 
-            /* Õ¼¿Õ±È¹ıµÍÊ±£¬ÏŞÖÆµçÁ÷»·»ı·Ö */
+            /* å ç©ºæ¯”è¿‡ä½æ—¶ï¼Œé™åˆ¶ç”µæµç¯ç§¯åˆ† */
             if (current_loop.integral < 0)
             {
-                current_loop.integral *= 0.95f; // »ºÂıÊÍ·Å
+                current_loop.integral *= 0.95f; // ç¼“æ…¢é‡Šæ”¾
             }
         }
 
-        /* ----- 4.6 PWM¸üĞÂ ----- */
+        /* ----- 4.6 PWMæ›´æ–° ----- */
         if (system_state == SYS_IDLE)
         {
-            /* ´ı»ú×´Ì¬£º¹Ø±ÕPWM */
+            /* å¾…æœºçŠ¶æ€ï¼šå…³é—­PWM */
             PWM_Disable();
         }
         else if (system_state == SYS_STOPPING && i_ref_ramped <= 1.0f)
         {
-            /* Í£Ö¹Íê³É£ºµçÁ÷ÒÑ½µµ½0£¬¹Ø±ÕPWM */
+            /* åœæ­¢å®Œæˆï¼šç”µæµå·²é™åˆ°0ï¼Œå…³é—­PWM */
             DCDC_Stop();
         }
         else
         {
-            // ÉèÖÃPWMÕ¼¿Õ±È
+            // è®¾ç½®PWMå ç©ºæ¯”
             duty_cycle1x = duty_cycle;
             __HAL_TIM_SET_COMPARE(&htim3, TIM_CHANNEL_3, duty_cycle * 279.0f);
-            skip_cnt = 2;
+            /* LEBç°åœ¨ç”±è¾“å…¥ç”µæµçªé«˜æ£€æµ‹è§¦å‘ï¼Œä¸åœ¨æ¯æ¬¡PWMæ›´æ–°åå¼ºåˆ¶æ¶ˆéšï¼Œé¿å…æ§åˆ¶ç”¨ç”µæµé•¿æœŸå†»ç»“ */
         }
     }
 }
 /************************************************************
- *                     ÏµÍ³³õÊ¼»¯º¯Êı
+ *                     ç³»ç»Ÿåˆå§‹åŒ–å‡½æ•°
  ************************************************************/
 /**
- * @brief DCDC¿ØÖÆÏµÍ³³õÊ¼»¯
+ * @brief DCDCæ§åˆ¶ç³»ç»Ÿåˆå§‹åŒ–
  */
 void DCDC_System_Init(void)
 {
-    /* ¸´Î»ËùÓĞ±äÁ¿ */
+    /* å¤ä½æ‰€æœ‰å˜é‡ */
     system_state = SYS_IDLE;
+    DCDC_LogStateChange(system_state, 10U);
     volt_loop_counter = 0;
     current_loop_counter = 0;
 
     i_ref_target = 0.0f;
     i_ref_ramped = 0.0f;
     v_in_previous = 0.0f;
+    skip_cnt = 0U;
+    leb_last_i_input = 0.0f;
+    leb_i_input_ready = false;
     duty_cycle = 0.0f;
     duty_cycle1x = 0;
     duty_cyclexx = 0;
     PID_ResetIntegral(&voltage_loop);
     PID_ResetIntegral(&current_loop);
 
-    /* Ä¬ÈÏ½øÈë´ı»ú×´Ì¬ */
+    /* é»˜è®¤è¿›å…¥å¾…æœºçŠ¶æ€ */
     PWM_Disable();
 }
 
 /**
- * @brief Æô¶¯DCDC×ª»»Æ÷
- * @note Ö´ĞĞÈíÆô¶¯¹ı³Ì
+ * @brief å¯åŠ¨DCDCè½¬æ¢å™¨
+ * @note æ‰§è¡Œè½¯å¯åŠ¨è¿‡ç¨‹
  */
 
 void DCDC_Start(void)
@@ -570,20 +644,24 @@ void DCDC_Start(void)
     if (system_state == SYS_IDLE)
     {
 
-        /* ÈíÆô¶¯³õÊ¼»¯ */
+        /* è½¯å¯åŠ¨åˆå§‹åŒ– */
         i_ref_ramped = 0.0f;
 
-        i_ref_target = I_IN_ELECTRICITY * 0.1f; // ´Ó10%ÏŞÁ÷¿ªÊ¼
+        i_ref_target = I_IN_ELECTRICITY * 0.1f; // ä»10%é™æµå¼€å§‹
         debug_step = 0;
-        /* ÖØÖÃ»ı·ÖÆ÷ */
+        /* é‡ç½®ç§¯åˆ†å™¨ */
         PID_ResetIntegral(&voltage_loop);
         PID_ResetIntegral(&current_loop);
 
-        ADC_Process_ALLData();
+        ADC_Process_DCDC_FastData();
         v_ref_soft = DCDC_Voltage_IN;
         v_in_previous = DCDC_Voltage_IN;
+        skip_cnt = 0U;
+        leb_last_i_input = DCDC_Current_IN;
+        leb_i_input_ready = true;
 
         system_state = SYS_STARTUP;
+        DCDC_LogStateChange(system_state, 11U);
         HAL_TIM_PWM_Start(&htim3, TIM_CHANNEL_3);
         __HAL_TIM_SET_COMPARE(&htim3, TIM_CHANNEL_3, 0);
 
@@ -596,48 +674,109 @@ void DCDC_SoftStop(void)
     if (system_state != SYS_IDLE && system_state != SYS_STOPPING)
     {
         system_state = SYS_STOPPING;
+        DCDC_LogStateChange(system_state, 12U);
         debug_step |= 0x4000;
 
-        /* ÉèÖÃÍ£Ö¹Ä¿±êµçÁ÷Îª0 */
+        /* è®¾ç½®åœæ­¢ç›®æ ‡ç”µæµä¸º0 */
         // i_ref_target = 0.0f;
 
-        /* ÖØÖÃ»ı·ÖÆ÷ */
+        /* é‡ç½®ç§¯åˆ†å™¨ */
         // PID_ResetIntegral(&voltage_loop);
         // PID_ResetIntegral(&current_loop);
     }
 }
 
 /**
- * @brief Í£Ö¹DCDC×ª»»Æ÷
+ * @brief åœæ­¢DCDCè½¬æ¢å™¨
  */
 void DCDC_Stop(void)
 {
     system_state = SYS_IDLE;
+    DCDC_LogStateChange(system_state, 10U);
     PWM_Disable();
     PID_ResetIntegral(&voltage_loop);
     PID_ResetIntegral(&current_loop);
     i_ref_target = 0.0f;
+    skip_cnt = 0U;
+    leb_last_i_input = 0.0f;
+    leb_i_input_ready = false;
     duty_cycle = 0.0f;
 }
 
 /**
- * @brief PID¿ØÖÆÆ÷¼ÆËã
- * @param pid PID¿ØÖÆÆ÷½á¹¹ÌåÖ¸Õë
- * @param error µ±Ç°Îó²î
- * @param enable_integral ÊÇ·ñÔÊĞí»ı·Ö (ÓÃÓÚ»ı·Ö·ÖÀë)
- * @return PIDÊä³öÖµ
+ * @brief DCDCä½é¢‘è°ƒè¯•æ—¥å¿—ä»»åŠ¡ã€‚
+ * @param æ— ã€‚
+ * @return æ— ã€‚
+ * @note è¯¥å‡½æ•°ç”±ç³»ç»Ÿ100msä»»åŠ¡è°ƒç”¨ï¼Œå†…éƒ¨é™åˆ¶ä¸º500msæ‰“å°ä¸€æ¬¡ï¼›ç¦æ­¢æ”¾å…¥DCDC_Control_ISR()ï¼Œé¿å…SWOè¾“å‡ºå½±å“10kHzé—­ç¯æ§åˆ¶ã€‚
+ */
+void DCDC_DebugLogTask_100ms(void)
+{
+#if (SWO_LOG_DCDC_SNAPSHOT_ENABLE != 0U)
+    static uint32_t lastLogTick = 0U; /* ä¸Šä¸€æ¬¡DCDCå¿«ç…§æ‰“å°æ—¶é—´ï¼Œç”¨äºæŠŠ100msè°ƒç”¨é™é¢‘åˆ°500msè¾“å‡ºã€‚ */
+    uint32_t nowTick = HAL_GetTick();
+
+    /* ä½é¢‘èŠ‚æµï¼šç°åœºåªéœ€è¦çœ‹è¶‹åŠ¿ï¼Œä¸å…è®¸é«˜é¢‘åˆ·å±æ‹–æ…¢ç³»ç»Ÿã€‚ */
+    if ((nowTick - lastLogTick) < DCDC_DEBUG_LOG_INTERVAL_MS)
+    {
+        return;
+    }
+    lastLogTick = nowTick;
+
+    /* è¾“å…¥/è¾“å‡ºä¸»ç”µæ°”é‡ï¼Œç»Ÿä¸€æ”¾å¤§10å€è¾“å‡ºï¼Œä¾¿äºSWOæ–‡æœ¬é‡Œç›´æ¥çœ‹0.1å•ä½ã€‚ */
+    SWO_LogEventI32("DCDC",
+                    "vin10",
+                    (int32_t)(DCDC_Voltage_IN * 10.0f),
+                    (int32_t)(DCDC_Current_IN * 10.0f),
+                    (int32_t)(DCDC_Voltage_OUT * 10.0f));
+
+    /* é—­ç¯å‚è€ƒå’Œæœ€ç»ˆå ç©ºæ¯”ï¼šç”¨äºåˆ¤æ–­ç”µå‹ç¯ã€ç”µæµæ–œå¡ã€PWMè¾“å‡ºæ˜¯å¦ä¸€è‡´ã€‚ */
+    SWO_LogEventI32("DCDC",
+                    "ref10",
+                    (int32_t)(i_ref_target * 10.0f),
+                    (int32_t)(i_ref_ramped * 10.0f),
+                    (int32_t)(duty_cycle1x * 10000.0f));
+
+    /* å‰é¦ˆ/åé¦ˆå’ŒLEBçŠ¶æ€ï¼šç”¨äºåˆ¤æ–­å½“å‰æ˜¯å¦è¢«é‡‡æ ·å°–å³°æˆ–åé¦ˆé¡¹å½±å“ã€‚ */
+    SWO_LogEventI32("DCDC",
+                    "pid10k",
+                    (int32_t)(ff * 10000.0f),
+                    (int32_t)(fb * 10000.0f),
+                    (int32_t)skip_cnt);
+
+    /* DCMè½»è½½è¿‡å‹ä¿®æ­£é‡ï¼štrim/dcm_correctionæŒ‰10000å€è¾“å‡ºï¼ŒoverVæŒ‰10å€è¾“å‡ºï¼Œä¾¿äºåˆ¤æ–­é™dutyæ˜¯å¦ç”Ÿæ•ˆã€‚ */
+    SWO_LogEventI32("DCDC",
+                    "dcm10k",
+                    (int32_t)(gDcmVoltageTrimDbg * 10000.0f),
+                    (int32_t)(gDcmOverVoltageDbg * 10.0f),
+                    (int32_t)(gDcmCorrectionDbg * 10000.0f));
+
+    /* çŠ¶æ€å’Œæ•…éšœç ï¼šç”¨äºå’Œç³»ç»ŸçŠ¶æ€æœºã€ä¿æŠ¤é“¾æ—¥å¿—å¯¹é½ã€‚ */
+    SWO_LogEventI32("DCDC",
+                    "state",
+                    (int32_t)system_state,
+                    (int32_t)g_sys_data.is_dcm,
+                    (int32_t)g_sys_data.error_code);
+#endif
+}
+
+/**
+ * @brief PIDæ§åˆ¶å™¨è®¡ç®—
+ * @param pid PIDæ§åˆ¶å™¨ç»“æ„ä½“æŒ‡é’ˆ
+ * @param error å½“å‰è¯¯å·®
+ * @param enable_integral æ˜¯å¦å…è®¸ç§¯åˆ† (ç”¨äºç§¯åˆ†åˆ†ç¦»)
+ * @return PIDè¾“å‡ºå€¼
  */
 static float PID_Compute(PID_Controller_t *pid, float error, bool enable_integral)
 {
-    /* ±ÈÀıÏî */
+    /* æ¯”ä¾‹é¡¹ */
     float proportional = pid->Kp * error;
 
-    /* »ı·ÖÏî (´ø»ı·Ö·ÖÀë) */
+    /* ç§¯åˆ†é¡¹ (å¸¦ç§¯åˆ†åˆ†ç¦») */
     if (enable_integral)
     {
         pid->integral += pid->Ki * error;
 
-        /* ¿¹±¥ºÍÏŞ·ù */
+        /* æŠ—é¥±å’Œé™å¹… */
         if (pid->integral > pid->integral_max)
         {
             pid->integral = pid->integral_max;
@@ -648,14 +787,14 @@ static float PID_Compute(PID_Controller_t *pid, float error, bool enable_integra
         }
     }
 
-    /* Êä³ö = ±ÈÀı + »ı·Ö */
+    /* è¾“å‡º = æ¯”ä¾‹ + ç§¯åˆ† */
     pid->out = proportional + pid->integral;
 
     return pid->out;
 }
 
 /**
- * @brief PID»ı·ÖÏî¸´Î»
+ * @brief PIDç§¯åˆ†é¡¹å¤ä½
  */
 static void PID_ResetIntegral(PID_Controller_t *pid)
 {
@@ -663,39 +802,41 @@ static void PID_ResetIntegral(PID_Controller_t *pid)
 }
 
 /**
- * @brief PID»ı·ÖÏîÇ¯Î»µ½Ö¸¶¨Öµ
+ * @brief PIDç§¯åˆ†é¡¹é’³ä½åˆ°æŒ‡å®šå€¼
  */
 static void PID_ClampIntegral(PID_Controller_t *pid, float clamp_value)
 {
     //  pid->integral = clamp_value;
-    // Èç¹ûµ±Ç°»ı·ÖÖµÒÑ¾­³¬¹ıÁËÎÒÃÇÒªÏŞÖÆµÄ¡°Ìì»¨°å¡±
+    // å¦‚æœå½“å‰ç§¯åˆ†å€¼å·²ç»è¶…è¿‡äº†æˆ‘ä»¬è¦é™åˆ¶çš„â€œå¤©èŠ±æ¿â€
     if (pid->integral > clamp_value)
     {
-        pid->integral = clamp_value; // Ç¿ĞĞÀ­»Øµ½Ìì»¨°å
+        pid->integral = clamp_value; // å¼ºè¡Œæ‹‰å›åˆ°å¤©èŠ±æ¿
     }
-    // Èç¹û»ı·ÖÖµĞ¡ÓÚÌì»¨°å£¬Ôò²»×öÈÎºÎ²Ù×÷£¬ÔÊĞíËüÔÚÏÂ·½×ÔÓÉÀÛ»ı
+    // å¦‚æœç§¯åˆ†å€¼å°äºå¤©èŠ±æ¿ï¼Œåˆ™ä¸åšä»»ä½•æ“ä½œï¼Œå…è®¸å®ƒåœ¨ä¸‹æ–¹è‡ªç”±ç´¯ç§¯
 }
 
 /**
- * @brief ½ô¼±¹Ø¶Ï DCDC ²¢ÖØÖÃ¿ØÖÆ²ÎÊı
- * Ê¹ÓÃ static inline È·±£ÔÚ 10kHz ÖĞ¶ÏÖĞÖ´ĞĞËÙ¶È×î¿ì
+ * @brief ç´§æ€¥å…³æ–­ DCDC å¹¶é‡ç½®æ§åˆ¶å‚æ•°
+ * ä½¿ç”¨ static inline ç¡®ä¿åœ¨ 10kHz ä¸­æ–­ä¸­æ‰§è¡Œé€Ÿåº¦æœ€å¿«
  */
 static inline void DCDC_ForceShutdown(DCDC_Error_t err)
 {
-    // 1. Ó²¼ş²ã£ºÁ¢¼´Í£Ö¹ PWM Êä³ö
+    SWO_LOG_DCDC_EVENT("force_shutdown", (uint32_t)err, (uint32_t)system_state, (uint32_t)g_sys_data.error_code);
+    // 1. ç¡¬ä»¶å±‚ï¼šç«‹å³åœæ­¢ PWM è¾“å‡º
     PWM_Disable();
 
-    // 2. Êı¾İ²ã£ºÍ¬²½×´Ì¬¸øÈ«¾Ö½á¹¹Ìå
+    // 2. æ•°æ®å±‚ï¼šåŒæ­¥çŠ¶æ€ç»™å…¨å±€ç»“æ„ä½“
     g_sys_data.error_code = err;
     g_sys_data.is_running = false;
-    g_sys_data.enable_cmd = false; // Ç¿ÖÆÒªÇóÖ÷Ñ­»·ÖØĞÂÊ¹ÄÜ²ÅÄÜÆô¶¯
+    g_sys_data.enable_cmd = false; // å¼ºåˆ¶è¦æ±‚ä¸»å¾ªç¯é‡æ–°ä½¿èƒ½æ‰èƒ½å¯åŠ¨
 
-    // 3. Ëã·¨²ã£ºÇå¿Õ PID »ı·ÖÏî£¬·ÀÖ¹ÖØÆôÊ±²úÉú´ó·ù³¬µ÷£¨»ı·Ö±¥ºÍ£©
+    // 3. ç®—æ³•å±‚ï¼šæ¸…ç©º PID ç§¯åˆ†é¡¹ï¼Œé˜²æ­¢é‡å¯æ—¶äº§ç”Ÿå¤§å¹…è¶…è°ƒï¼ˆç§¯åˆ†é¥±å’Œï¼‰
     PID_ResetIntegral(&voltage_loop);
     PID_ResetIntegral(&current_loop);
 
-    // 4. ÏµÍ³²ã£ºÇĞ»»¾Ö²¿×´Ì¬»ú£¨Èç¹ûÓĞµÄ»°£©
+    // 4. ç³»ç»Ÿå±‚ï¼šåˆ‡æ¢å±€éƒ¨çŠ¶æ€æœºï¼ˆå¦‚æœæœ‰çš„è¯ï¼‰
     system_state = SYS_IDLE;
+    DCDC_LogStateChange(system_state, 10U);
 }
 
 void PWM_Disable()

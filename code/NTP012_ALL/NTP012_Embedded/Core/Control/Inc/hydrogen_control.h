@@ -10,50 +10,45 @@ extern "C"
 
 #include "stm32f4xx_hal.h"
 
-/* ���/��ɨģ��ͷ�ļ���
- * ���ļ������������̬�ṹ�壬�Լ������ṩ�ĳ�ʼ����������ɨ�����д�ɨ��
- * ͣ����ɨ�Ͳ��Դ�ɨ�ӿڡ�
- * ���͵���˳��Ϊ��
- * 1. ϵͳ��ʼ���׶ε��� HydrogenControlInit()����ո���ɨ�����̵���ʷ״̬��
- * 2. �����׶����ڵ��� HydrogenControlStartBlow()��ֱ������ SUCCESS��
- * 3. ����/�澯�׶����ڵ��� HydrogenControlProcess()��
- * 4. ͣ���׶����ڵ��� HydrogenControlShutBlow()��
- * 5. ����ģʽ��ɨ�׶����ڵ��� HydrogenControlTestProcess()��
+/* 氢控/吹扫模块头文件。
+ * 本文件定义氢控运行态结构体，以及对外提供的初始化、启动吹扫、运行吹扫、
+ * 停机吹扫和测试吹扫接口。
+ * 典型调用顺序为：
+ * 1. 系统初始化阶段调用 HydrogenControlInit()，清空各吹扫子流程的历史状态。
+ * 2. 启动阶段周期调用 HydrogenControlStartBlow()，直到返回 SUCCESS。
+ * 3. 运行/告警阶段周期调用 HydrogenControlProcess()。
+ * 4. 停机阶段周期调用 HydrogenControlShutBlow()。
  */
 
-/* �������̬�ṹ�壬�������������Ҫ�����ķ���״̬�Ͷ�ʱ��Ϣ�� */
+/* 氢控运行态结构体，仅保存跨周期需要保留的阀门状态和定时信息。 */
 typedef struct
 {
-    uint8_t valveState; /* ��ǰ��ɨ�����״̬��0 ��ʾ�رգ�1 ��ʾ�� */
+    uint8_t valveState; /* 当前吹扫阀输出状态，0 表示关闭，1 表示打开 */
 
-    uint32_t processLastSwitchTickMs; /* ������ɨ��һ���л�ʱ�������λ���� */
-    uint8_t processFirstRun;          /* ������ɨ�Ƿ��״�ִ�У�1 ��ʾ�� */
+    uint32_t processLastSwitchTickMs; /* 正常吹扫上一次切换时间戳，单位毫秒 */
+    uint8_t processFirstRun;          /* 正常吹扫是否首次执行，1 表示是 */
 
-    uint32_t testLastSwitchTickMs; /* ���Դ�ɨ��һ���л�ʱ�������λ���� */
-    uint8_t testFirstRun;          /* ���Դ�ɨ�Ƿ��״�ִ�У�1 ��ʾ�� */
+    uint32_t startupLastSwitchTickMs; /* 启动吹扫上一次切换时间戳，单位毫秒 */
+    uint8_t startupFirstRun;          /* 启动吹扫是否首次执行，1 表示是 */
+    uint8_t startupToggleCount;       /* 启动吹扫已经完成的阀门翻转次数 */
 
-    uint32_t startupLastSwitchTickMs; /* ������ɨ��һ���л�ʱ�������λ���� */
-    uint8_t startupFirstRun;          /* ������ɨ�Ƿ��״�ִ�У�1 ��ʾ�� */
-    uint8_t startupToggleCount;       /* ������ɨ�Ѿ���ɵķ��ŷ�ת���� */
-
-    uint32_t shutdownLastSwitchTickMs; /* ͣ����ɨ��һ���л�ʱ�������λ���� */
-    uint8_t shutdownFirstRun;          /* ͣ����ɨ�Ƿ��״�ִ�У�1 ��ʾ�� */
+    uint32_t shutdownLastSwitchTickMs; /* 停机吹扫上一次切换时间戳，单位毫秒 */
+    uint8_t shutdownFirstRun;          /* 停机吹扫是否首次执行，1 表示是 */
 } HydrogenControlState;
 
-/* ��ʼ���������̬���ָ��ɰ澲̬�ֲ������ĳ�ʼ״̬�� */
+/* 初始化氢控运行态，恢复旧版静态局部变量的初始状态。 */
 void HydrogenControlInit(HydrogenControlState *state);
 
-/* ִ��һ��������ɨ���ָ��ɰ� startBlow() �Ŀ�����Ϊ�� */
+/* 执行一次启动吹扫，恢复旧版 startBlow() 的控制行为。 */
 ErrorStatus HydrogenControlStartBlow(HydrogenControlState *state);
 
-/* ִ��һ�����н׶δ�ɨ���ȣ��ָ��ɰ� gpio_control_process() �Ŀ�����Ϊ�� */
+/* 执行一次运行阶段吹扫调度，恢复旧版 gpio_control_process() 的控制行为。 */
 void HydrogenControlProcess(HydrogenControlState *state);
 
-/* ִ��һ��ͣ����ɨ���ȣ��ָ��ɰ� shutBlow() �Ŀ�����Ϊ�� */
+/* 执行一次停机吹扫调度，恢复旧版 shutBlow() 的控制行为。 */
 void HydrogenControlShutBlow(HydrogenControlState *state);
 
-/* ִ��һ�β���ģʽ��ɨ���ȣ��ָ��ɰ� Test_gpio_control_process() �Ŀ�����Ϊ�� */
-void HydrogenControlTestProcess(HydrogenControlState *state);
+/* 执行一次测试模式吹扫调度，恢复旧版 Test_gpio_control_process() 的控制行为。 */
 
 #ifdef __cplusplus
 }

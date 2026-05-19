@@ -1,88 +1,185 @@
+/**
+ * @file ModbusRTU_handle.c
+ * @brief 实现 Modbus RTU 帧解析、CRC 校验、功能码分发和 RS485 响应发送。
+ *
+ * 典型调用关系：ModbusRTU_Simple_Init() 初始化从站上下文；串口接收路径逐字节调用
+ * SerialProtocol_Simple_ProcessByte() 组帧；主循环调用 HyBMS_Simple_Callback() 处理
+ * 已完成帧并回复。寄存器地址、读写校验和 UI 字段映射已拆到 modbus_registers.c，
+ * 本文件不直接处理具体寄存器业务含义。
+ */
 #include "ModbusRTU_handle.h"
 #include <stddef.h>
+#include <string.h>
 
 #include "control_diagnostic.h"
 #include "control_state_machine.h"
-#include "dcConfig.h"
-#include "DCDC_TEST_Driver.h"
+#include "RS485_Driver.h"
 
-/* Modbus RTU core for USART1 RS485. */
+/* Modbus RTU 核心：当前用于 USART1 RS485 从站通信。 */
 
-#define MODBUS_DIAG_REGISTER_VERSION 4U
+/* Modbus 广播地址：当前仅用于兼容旧逻辑，响应仍按本机地址返回。 */
+#define MODBUS_BROADCAST_ADDRESS 0xFFU
 
-volatile uint8_t modbus_frame_ready = 0;
-SystemData sys_data;
-uint8_t modbus_slave_address = 0x01;
-extern uint16_t FAN_Duty_Data;
-uint8_t DCDC_Test_Contrl_Flag = 0;
+/* Modbus 功能码：读保持寄存器。 */
+#define MODBUS_FUNC_READ_HOLDING_REGS 0x03U
 
-static uint8_t rx_buffer[MODBUS_RX_BUFFER_SIZE];
-static uint16_t rx_index = 0;
-static ModbusFrame received_frame;
-static uint8_t pending_response_buffer[MODBUS_TX_BUFFER_SIZE];
+/* Modbus 功能码：读输入寄存器。 */
+#define MODBUS_FUNC_READ_INPUT_REGS 0x04U
+
+/* Modbus 功能码：写多个保持寄存器。 */
+#define MODBUS_FUNC_WRITE_MULTIPLE_REGS 0x10U
+
+/* Modbus 异常码偏移：异常响应功能码等于原功能码或 0x80。 */
+#define MODBUS_EXCEPTION_FUNC_OFFSET 0x80U
+
+/* Modbus 异常码：非法功能。 */
+#define MODBUS_EXCEPTION_ILLEGAL_FUNC 0x01U
+
+/* Modbus 异常码：非法地址或非法数量。 */
+#define MODBUS_EXCEPTION_ILLEGAL_ADDR 0x02U
+
+/* Modbus 异常码：非法寄存器数值。 */
+#define MODBUS_EXCEPTION_ILLEGAL_VALUE 0x03U
+
+/* Modbus CRC 初始值：RTU CRC16 标准要求从 0xFFFF 开始。 */
+#define MODBUS_CRC_INIT_VALUE 0xFFFFU
+
+/* Modbus CRC 多项式：RTU CRC16 低位在前算法使用 0xA001。 */
+#define MODBUS_CRC_POLY_VALUE 0xA001U
+
+/* 16 位寄存器高低字节拆分掩码。 */
+#define MODBUS_BYTE_MASK 0xFFU
+
+/* Modbus 帧地址字段下标：用于统一解析请求帧地址。 */
+#define MODBUS_FRAME_ADDR_INDEX 0U
+
+/* Modbus 帧功能码字段下标：用于统一解析请求帧功能码。 */
+#define MODBUS_FRAME_FUNC_INDEX 1U
+
+/* Modbus 帧起始地址高字节下标。 */
+#define MODBUS_FRAME_START_ADDR_HI_INDEX 2U
+
+/* Modbus 帧起始地址低字节下标。 */
+#define MODBUS_FRAME_START_ADDR_LO_INDEX 3U
+
+/* Modbus 帧寄存器数量高字节下标。 */
+#define MODBUS_FRAME_REG_COUNT_HI_INDEX 4U
+
+/* Modbus 帧寄存器数量低字节下标。 */
+#define MODBUS_FRAME_REG_COUNT_LO_INDEX 5U
+
+/* 0x10 写多个寄存器请求中的数据字节数字段下标。 */
+#define MODBUS_FRAME_BYTE_COUNT_INDEX 6U
+
+/* 0x10 写多个寄存器请求中第一个寄存器高字节下标。 */
+#define MODBUS_FRAME_WRITE_DATA_INDEX 7U
+
+/* 单个 Modbus 寄存器占用字节数。 */
+#define MODBUS_REGISTER_BYTE_LEN 2U
+
+/* Modbus 请求中地址和功能码的最小长度。 */
+#define MODBUS_ADDR_FUNC_LEN 2U
+
+/* Modbus 异常响应长度：地址、异常功能码、异常码。 */
+#define MODBUS_EXCEPTION_RESPONSE_LEN 3U
+
+/* Modbus 正常读响应头长度：地址、功能码、字节数。 */
+#define MODBUS_READ_RESPONSE_HEADER_LEN 3U
+
+/* Modbus 读响应总开销：响应头 3 字节加 CRC 2 字节。 */
+#define MODBUS_READ_RESPONSE_OVERHEAD_LEN 5U
+
+/* Modbus 0x10 正常 ACK 长度：地址、功能码、起始地址、寄存器数量。 */
+#define MODBUS_WRITE_MULTIPLE_ACK_LEN 6U
+
+/* 读寄存器请求固定长度：地址、功能码、起始地址、数量、CRC。 */
+#define MODBUS_READ_REQUEST_LEN 8U
+
+/* 写多个寄存器最小请求长度：地址、功能码、起始地址、数量、字节数和 CRC。 */
+#define MODBUS_WRITE_MULTIPLE_MIN_LEN 9U
+
+/* 写多个寄存器数据前缀长度：地址到 byte count 共 7 字节。 */
+#define MODBUS_WRITE_MULTIPLE_HEADER_LEN 7U
+
+/* 写多个寄存器完整帧额外长度：数据前缀 7 字节加 CRC 2 字节。 */
+#define MODBUS_WRITE_MULTIPLE_FIXED_LEN 9U
+
+/* 完整帧就绪标志：接收路径置位，主循环处理后清零。 */
+volatile uint8_t modbus_frame_ready = 0U;
+
+/* Modbus 从站地址：默认 0x01，初始化时可由调用方覆盖。 */
+uint8_t modbus_slave_address = 0x01U;
+
+/* 临时接收缓存：串口字节流先在这里组完整 RTU 帧。 */
+static uint8_t rx_buffer[MODBUS_RX_BUFFER_SIZE] = {0U};
+
+/* 临时接收缓存写入下标：防止错误帧残留影响下一帧解析。 */
+static uint16_t rx_index = 0U;
+
+/* 当前已完成请求帧：主循环处理该快照，避免接收路径直接解析协议。 */
+static ModbusFrame received_frame = {0U};
+
+/* 待补发响应缓存：当 RS485 发送忙时保留上一帧响应。 */
+static uint8_t pending_response_buffer[MODBUS_TX_BUFFER_SIZE] = {0U};
+
+/* 待补发响应长度：非 0 表示主循环下次优先重试发送。 */
 static uint8_t pending_response_length = 0U;
-static uint16_t ui_inject_enable = 0U;
-static uint16_t ui_inject_registers[REG_UI_INJECT_REGISTER_COUNT];
-static uint8_t ui_inject_dirty = 0U;
 
-static uint16_t ModbusGetValveStatusBits(const StateMachineOutput *stateOutput);
-static uint16_t ModbusGetDeviceIdHigh(void);
-static uint16_t ModbusGetDeviceIdLow(void);
-static uint16_t ModbusGetHardwareVersion(void);
-static uint16_t ModbusParseSoftwareVersionPart(uint8_t startIndex);
-static uint8_t ModbusIsControlHoldingRange(uint16_t startAddr, uint16_t regCount);
-static uint8_t ModbusIsUiInjectHoldingRange(uint16_t startAddr, uint16_t regCount);
-static uint16_t ModbusGetHoldingRegisterValue(uint16_t regAddr);
-static uint8_t ModbusValidateHoldingRegisterValue(uint16_t regAddr, uint16_t regValue);
-static void ModbusSetHoldingRegisterValue(uint16_t regAddr, uint16_t regValue);
-static uint16_t ModbusGetUiLiveRegisterValue(uint16_t regAddr,
-                                             const DiagnosticInfo *diagnosticInfo,
-                                             const StateMachineOutput *stateOutput);
-static uint16_t ModbusGetUiRegisterValue(uint16_t regAddr,
-                                         const DiagnosticInfo *diagnosticInfo,
-                                         const StateMachineOutput *stateOutput);
-static void ModbusSyncUiInjectRegisters(void);
-static void execute_system_command(SystemCommand cmd);
-
-/* Reset the temporary RX assembly buffer. */
+/**
+ * @brief 清空临时接收组帧缓存。
+ * @param 无。
+ * @return 无。
+ * @note 错误地址、缓存满或完整帧已转存后调用，防止残留字节污染下一帧。
+ */
 void Modbus_Reset_Rx_Buffer(void)
 {
-    rx_index = 0;
-    memset(rx_buffer, 0, MODBUS_RX_BUFFER_SIZE);
+    rx_index = 0U;
+    (void)memset(rx_buffer, 0, sizeof(rx_buffer));
 }
 
-/* Initialize Modbus slave context and cached data. */
+/**
+ * @brief 初始化 Modbus 从站上下文和寄存器缓存。
+ * @param slave_address 本机 Modbus 从站地址。
+ * @return 无。
+ * @note 在 USART1/RS485 初始化后调用一次；寄存器缓存初始化委托给 modbus_registers.c。
+ */
 void ModbusRTU_Simple_Init(uint8_t slave_address)
 {
     modbus_slave_address = slave_address;
     Modbus_Reset_Rx_Buffer();
-    modbus_frame_ready = 0;
+    modbus_frame_ready = 0U;
     pending_response_length = 0U;
-    ui_inject_enable = 0U;
-    ui_inject_dirty = 0U;
-    memset(ui_inject_registers, 0, sizeof(ui_inject_registers));
-
-    
-    memset(&sys_data, 0, sizeof(SystemData));
-    sys_data.system_status = STATUS_INIT;
-    sys_data.fault_level = FAULT_NONE;
-    sys_data.system_control = 0x0000;
-    sys_data.request_power = 0;
+    (void)memset(pending_response_buffer, 0, sizeof(pending_response_buffer));
+    ModbusRegisters_Init();
 }
 
-/* Calculate CRC16 for a Modbus RTU frame. */
-uint16_t modbus_crc16(uint8_t *data, uint16_t length)
+/**
+ * @brief 计算 Modbus RTU CRC16。
+ * @param data 待计算数据指针，不包含末尾 CRC。
+ * @param length 待计算数据长度。
+ * @return CRC16 结果；data 为空时返回 0。
+ * @note 低字节先发送，调用方负责把返回值拆成 CRC_LO/CRC_HI。
+ */
+static uint16_t ModbusCalculateCrc16(const uint8_t *data, uint16_t length)
 {
-    uint16_t crc = 0xFFFF;
-    for (uint16_t i = 0; i < length; i++)
+    uint16_t crc = MODBUS_CRC_INIT_VALUE;
+    uint16_t index;
+    uint8_t bitIndex;
+
+    if (data == NULL)
     {
-        crc ^= (uint16_t)data[i];
-        for (uint8_t j = 0; j < 8; j++)
+        return 0U;
+    }
+
+    for (index = 0U; index < length; index++)
+    {
+        crc ^= (uint16_t)data[index];
+        for (bitIndex = 0U; bitIndex < 8U; bitIndex++)
         {
-            if (crc & 0x0001U)
+            if ((crc & 0x0001U) != 0U)
             {
                 crc >>= 1;
-                crc ^= 0xA001U;
+                crc ^= MODBUS_CRC_POLY_VALUE;
             }
             else
             {
@@ -93,628 +190,241 @@ uint16_t modbus_crc16(uint8_t *data, uint16_t length)
     return crc;
 }
 
-/* Decide whether the current RX bytes already form a full frame. */
-uint8_t check_frame_complete(uint8_t *buffer, uint16_t length)
+/**
+ * @brief 判断当前接收缓存是否已经形成完整 Modbus RTU 帧。
+ * @param buffer 接收缓存指针。
+ * @param length 当前缓存长度。
+ * @return 1 表示已经完整，0 表示仍需继续接收。
+ * @note 非本机地址会清空缓存重新同步，避免后续字节被误拼成合法帧。
+ */
+static uint8_t ModbusIsFrameComplete(const uint8_t *buffer, uint16_t length)
 {
+    if (buffer == NULL)
+    {
+        return 0U;
+    }
+
     if (length < MODBUS_MIN_FRAME_LEN)
     {
         return 0U;
     }
 
-    if ((buffer[0] != modbus_slave_address) && (buffer[0] != 0xFFU))
+    if ((buffer[MODBUS_FRAME_ADDR_INDEX] != modbus_slave_address) &&
+        (buffer[MODBUS_FRAME_ADDR_INDEX] != MODBUS_BROADCAST_ADDRESS))
     {
         Modbus_Reset_Rx_Buffer();
         return 0U;
     }
 
-    switch (buffer[1])
+    switch (buffer[MODBUS_FRAME_FUNC_INDEX])
     {
-    case 0x03:
-    case 0x04:
-        return (length >= 8U) ? 1U : 0U;
+    case MODBUS_FUNC_READ_HOLDING_REGS:
+    case MODBUS_FUNC_READ_INPUT_REGS:
+        return (length >= MODBUS_READ_REQUEST_LEN) ? 1U : 0U;
 
-    case 0x10:
-        if (length < 7U)
+    case MODBUS_FUNC_WRITE_MULTIPLE_REGS:
+        if (length < MODBUS_WRITE_MULTIPLE_HEADER_LEN)
         {
             return 0U;
         }
-        return (length >= (uint16_t)(9U + buffer[6])) ? 1U : 0U;
+        return (length >= (uint16_t)(MODBUS_WRITE_MULTIPLE_FIXED_LEN + buffer[MODBUS_FRAME_BYTE_COUNT_INDEX])) ? 1U : 0U;
 
     default:
+        /* 未支持功能码也需要尽快形成异常响应，避免接收缓存一直等待。 */
         return 1U;
     }
 }
 
-/* Feed one received byte into the frame assembler. */
+/**
+ * @brief 串口接收路径逐字节调用的 Modbus 组帧入口。
+ * @param byte 新收到的一个串口字节。
+ * @return 无。
+ * @note DMA/IDLE 层只负责搬运字节，完整帧解析和响应发送由主循环完成。
+ */
 void SerialProtocol_Simple_ProcessByte(uint8_t byte)
 {
-    
     if (rx_index >= MODBUS_RX_BUFFER_SIZE)
     {
+        /* 缓存满说明当前帧异常，清空后重新同步下一帧。 */
         Modbus_Reset_Rx_Buffer();
     }
 
-    
     rx_buffer[rx_index++] = byte;
 
-    
-    if (check_frame_complete(rx_buffer, rx_index) != 0U)
+    if (ModbusIsFrameComplete(rx_buffer, rx_index) != 0U)
     {
         if ((modbus_frame_ready == 0U) && (pending_response_length == 0U))
         {
-            memcpy(received_frame.buffer, rx_buffer, rx_index);
+            /* 收到完整帧后转存快照，避免主循环处理时接收缓存被继续写入。 */
+            (void)memcpy(received_frame.buffer, rx_buffer, rx_index);
             received_frame.length = rx_index;
-            received_frame.slave_address = rx_buffer[0];
-            received_frame.function_code = rx_buffer[1];
+            received_frame.slave_address = rx_buffer[MODBUS_FRAME_ADDR_INDEX];
+            received_frame.function_code = rx_buffer[MODBUS_FRAME_FUNC_INDEX];
             modbus_frame_ready = 1U;
         }
 
-        
         Modbus_Reset_Rx_Buffer();
     }
 }
 
-/* Apply system command side effects used by holding-register writes. */
-static void execute_system_command(SystemCommand cmd)
-{
-    switch (cmd)
-    {
-    case CMD_SHUTDOWN:
-        sys_data.system_status = STATUS_STANDBY;
-        BAT_realtimeInfo.systemStatus = SYSTEM_SHUTTING_DOWN;
-        System_Start = 3;
-        break;
-    case CMD_POWERON:
-        sys_data.system_status = STATUS_RUNNING;
-        BAT_realtimeInfo.systemStatus = SYSTEM_STANDBY;
-        ui_reset_reason = UI_RESET_REASON_NONE;
-        System_Start = 1;
-        break;
-    case CMD_EMERGENCY_STOP:
-        sys_data.system_status = STATUS_FAULT;
-        sys_data.fault_level = FAULT_ERROR;
-        ui_reset_reason = UI_RESET_REASON_EMERGENCY_STOP;
-        BAT_realtimeInfo.systemStatus = SYSTEM_PROTECT_SHUTDOWN;
-        break;
-    case CMD_RESET:
-        sys_data.system_status = STATUS_INIT;
-        sys_data.fault_level = FAULT_NONE;
-        sys_data.fault_code1 = 0U;
-        sys_data.fault_code2 = 0U;
-        ui_reset_reason = UI_RESET_REASON_CMD_RESET;
-        BAT_realtimeInfo.systemStatus = SYSTEM_SHUTTING_DOWN; 
-        System_Start = 1;
-        break;
-    default:
-        break;
-    }
-}
-
-static uint16_t ModbusGetValveStatusBits(const StateMachineOutput *stateOutput)
-{
-    uint16_t value = 0U;
-
-    if (stateOutput == NULL)
-    {
-        return 0U;
-    }
-
-    if (stateOutput->h2InletValveOn != 0U)
-    {
-        value |= 0x0001U;
-    }
-
-    if (stateOutput->purgeValveOn != 0U)
-    {
-        value |= 0x0002U;
-    }
-
-    return value;
-}
-
-static uint16_t ModbusGetDeviceIdHigh(void)
-{
-    const uint32_t uidWord0 = HAL_GetUIDw0();
-    return (uint16_t)((uidWord0 >> 16U) & 0xFFFFU);
-}
-
-static uint16_t ModbusGetDeviceIdLow(void)
-{
-    const uint32_t uidWord0 = HAL_GetUIDw0();
-    return (uint16_t)(uidWord0 & 0xFFFFU);
-}
-
-static uint16_t ModbusGetHardwareVersion(void)
-{
-#if defined(NT20AUI_V2_1)
-    return 0x0201U;
-#elif defined(NT20AUI_V2_0)
-    return 0x0200U;
-#elif defined(NT30AUDI_V2_1)
-    return 0x0201U;
-#elif defined(NT30AUDI_V2_0)
-    return 0x0200U;
-#elif defined(NT30AUDI_V1_0)
-    return 0x0100U;
-#else
-    return 0x0000U;
-#endif
-}
-
-static uint16_t ModbusParseSoftwareVersionPart(uint8_t startIndex)
-{
-    uint16_t value = 0U;
-    uint8_t index = 0U;
-
-    while (index < 4U)
-    {
-        const char ch = FCU_VER[startIndex + index];
-
-        if ((ch < '0') || (ch > '9'))
-        {
-            break;
-        }
-
-        value = (uint16_t)((value * 10U) + (uint16_t)(ch - '0'));
-        index++;
-    }
-
-    return value;
-}
-
-static uint8_t ModbusIsControlHoldingRange(uint16_t startAddr, uint16_t regCount)
-{
-    if ((regCount == 0U) || (startAddr > REG_HOLDING_CONTROL_END))
-    {
-        return 0U;
-    }
-
-    return (regCount <= (uint16_t)(REG_HOLDING_CONTROL_END - startAddr + 1U)) ? 1U : 0U;
-}
-
-static uint8_t ModbusIsUiInjectHoldingRange(uint16_t startAddr, uint16_t regCount)
-{
-    if ((regCount == 0U) || (startAddr < REG_UI_INJECT_ENABLE) || (startAddr > REG_UI_INJECT_END))
-    {
-        return 0U;
-    }
-
-    return (regCount <= (uint16_t)(REG_UI_INJECT_END - startAddr + 1U)) ? 1U : 0U;
-}
-
-static uint16_t ModbusGetHoldingRegisterValue(uint16_t regAddr)
-{
-    switch (regAddr)
-    {
-    case REG_SYS_CONTROL:
-        return sys_data.system_control;
-    case REG_SYS_REQUEST_POWER:
-        return sys_data.request_power;
-    case REG_INLET_VALVE_CONTRL:
-        return sys_data.inlet_valve_in;
-    case REG_EXHAUST_VALVE_CONTRL:
-        return sys_data.exhaust_valve_in;
-    case REG_FAN_CONTRL:
-        return sys_data.fan_ctrl;
-    case REG_DCDC_CONTRL:
-        return sys_data.dcdc_ctrl;
-    case REG_UI_INJECT_ENABLE:
-        return ui_inject_enable;
-    default:
-        if ((regAddr >= REG_UI_INJECT_START) && (regAddr <= REG_UI_INJECT_END))
-        {
-            return ui_inject_registers[regAddr - REG_UI_INJECT_START];
-        }
-        return 0U;
-    }
-}
-
-static uint8_t ModbusValidateHoldingRegisterValue(uint16_t regAddr, uint16_t regValue)
-{
-    switch (regAddr)
-    {
-    case REG_SYS_CONTROL:
-        return (((regValue == 0x55U) || (regValue == 0xAAU) ||
-                 (regValue == 0xCCU) || (regValue == 0x66U)) ? 1U : 0U);
-    case REG_SYS_REQUEST_POWER:
-        return (regValue <= 3000U) ? 1U : 0U;
-    case REG_INLET_VALVE_CONTRL:
-    case REG_EXHAUST_VALVE_CONTRL:
-    case REG_FAN_CONTRL:
-    case REG_DCDC_CONTRL:
-        return 1U;
-    case REG_UI_INJECT_ENABLE:
-        return (regValue <= 1U) ? 1U : 0U;
-    default:
-        if ((regAddr >= REG_UI_INJECT_START) && (regAddr <= REG_UI_INJECT_END))
-        {
-            return 1U;
-        }
-        return 0U;
-    }
-}
-
-static void ModbusSetHoldingRegisterValue(uint16_t regAddr, uint16_t regValue)
-{
-    switch (regAddr)
-    {
-    case REG_SYS_CONTROL:
-        sys_data.system_control = regValue;
-        execute_system_command((SystemCommand)regValue);
-        break;
-    case REG_SYS_REQUEST_POWER:
-        sys_data.request_power = regValue;
-        break;
-    case REG_INLET_VALVE_CONTRL:
-        sys_data.inlet_valve_in = regValue;
-        if (regValue != 0U)
-        {
-            HSD_H2in_ctrl_ENABLE;
-        }
-        else
-        {
-            HSD_H2in_ctrl_DISABLE;
-        }
-        break;
-    case REG_EXHAUST_VALVE_CONTRL:
-        sys_data.exhaust_valve_in = regValue;
-        if (regValue != 0U)
-        {
-            HSD_H2out_ctrl_ENABLE;
-        }
-        else
-        {
-            HSD_H2out_ctrl_DISABLE;
-        }
-        break;
-    case REG_FAN_CONTRL:
-        sys_data.fan_ctrl = regValue;
-        PWM_SETState(PWM_FAN_ctrl1, 25000U, regValue, 1U);
-        break;
-    case REG_DCDC_CONTRL:
-        sys_data.dcdc_ctrl = regValue;
-        DCDC_Test_Contrl_Flag = 1U;
-        break;
-    case REG_UI_INJECT_ENABLE:
-        ui_inject_enable = (regValue != 0U) ? 1U : 0U;
-        if (ui_inject_enable == 0U)
-        {
-            ui_inject_dirty = 0U;
-        }
-        break;
-    default:
-        if ((regAddr >= REG_UI_INJECT_START) && (regAddr <= REG_UI_INJECT_END))
-        {
-            ui_inject_registers[regAddr - REG_UI_INJECT_START] = regValue;
-            ui_inject_dirty = 1U;
-        }
-        break;
-    }
-}
-
-/* Map one compact UI register address to the current exported live value. */
-static uint16_t ModbusGetUiLiveRegisterValue(uint16_t regAddr,
-                                             const DiagnosticInfo *diagnosticInfo,
-                                             const StateMachineOutput *stateOutput)
-{
-    if ((diagnosticInfo == NULL) || (stateOutput == NULL))
-    {
-        return 0U;
-    }
-
-    switch (regAddr)
-    {
-    case REG_UI_PAYLOAD_VERSION:
-        return MODBUS_DIAG_REGISTER_VERSION;
-    case REG_UI_CURRENT_STATUS:
-        return diagnosticInfo->currentStatus;
-    case REG_UI_LAST_STATUS:
-        return diagnosticInfo->lastStatus;
-    case REG_UI_SEVERITY:
-        return diagnosticInfo->severity;
-    case REG_UI_SYSTEM_VOLTAGE_10X:
-        return sys_data.system_voltage;
-    case REG_UI_SYSTEM_CURRENT_10X:
-        return sys_data.system_current;
-    case REG_UI_STACK_VOLTAGE_10X:
-        return sys_data.stack_voltage;
-    case REG_UI_STACK_CURRENT_10X:
-        return sys_data.stack_current;
-    case REG_UI_STACK_TEMP_C:
-        return (uint16_t)sys_data.stack_temp;
-    case REG_UI_IN_H2_PRESSURE_KPA:
-        return sys_data.hydrogen_pressure;
-    case REG_UI_FAN_DUTY_PCT:
-        return sys_data.fan_opening;
-    case REG_UI_VALVE_STATUS_BITS:
-        return ModbusGetValveStatusBits(stateOutput);
-    case REG_UI_CURRENT_FAULT_CODE:
-        return diagnosticInfo->activeBugNumber;
-    case REG_UI_LAST_FAULT_CODE:
-        return diagnosticInfo->lastBugNumber;
-    case REG_UI_DCDC_FAULT_CODE:
-        return diagnosticInfo->dcdcFaultCode;
-    case REG_UI_PROTECT_SOURCE:
-        return diagnosticInfo->protectId;
-    case REG_UI_PROTECTION_TRIGGER_COUNT:
-        return diagnosticInfo->triggerCount;
-    case REG_UI_SENSOR_SELF_CHECK_BITS:
-        return ui_sensor_self_check_bits;
-    case REG_UI_START_CONDITION_BITS:
-        return ui_start_condition_bits;
-    case REG_UI_START_BLOCK_REASON:
-        return ui_start_block_reason;
-    case REG_UI_RESET_REASON:
-        return ui_reset_reason;
-    case REG_UI_STATE_MACHINE_STATE:
-        return stateOutput->state;
-    case REG_UI_STATE_MACHINE_LAST:
-        return stateOutput->lastState;
-    case REG_UI_DCDC_ENABLE:
-        return stateOutput->dcdcEnable;
-    case REG_UI_DCDC_TARGET_VOLTAGE_10X:
-        return stateOutput->dcdcTargetV10x;
-    case REG_UI_DCDC_TARGET_CURRENT_10X:
-        return stateOutput->dcdcTargetI10x;
-    case REG_UI_EVENT_TICK_HIGH:
-        return (uint16_t)((diagnosticInfo->tickMs >> 16U) & 0xFFFFU);
-    case REG_UI_EVENT_TICK_LOW:
-        return (uint16_t)(diagnosticInfo->tickMs & 0xFFFFU);
-    case REG_UI_SNAPSHOT_PILE_VOLTAGE_10X:
-        return diagnosticInfo->pileVoltage10x;
-    case REG_UI_SNAPSHOT_PILE_CURRENT_10X:
-        return diagnosticInfo->pileCurrent10x;
-    case REG_UI_SNAPSHOT_DC_VOLTAGE_10X:
-        return diagnosticInfo->dcVoltage10x;
-    case REG_UI_SNAPSHOT_DC_CURRENT_10X:
-        return diagnosticInfo->dcCurrent10x;
-    case REG_UI_SNAPSHOT_PILE_TEMP_C:
-        return (uint16_t)diagnosticInfo->pileTempC;
-    case REG_UI_SNAPSHOT_DC_TEMP_C:
-        return (uint16_t)diagnosticInfo->dcTempC;
-    case REG_UI_SNAPSHOT_ENV_TEMP_C:
-        return (uint16_t)diagnosticInfo->envTempC;
-    case REG_UI_SNAPSHOT_IN_H2_PRESSURE_10X:
-        return diagnosticInfo->inH2Pressure10x;
-    case REG_UI_SNAPSHOT_BOTTLE_H2_PRESSURE_10X:
-        return diagnosticInfo->bottleH2Pressure10x;
-    case REG_UI_DEVICE_ID_HIGH:
-        return ModbusGetDeviceIdHigh();
-    case REG_UI_DEVICE_ID_LOW:
-        return ModbusGetDeviceIdLow();
-    case REG_UI_HARDWARE_VERSION:
-        return ModbusGetHardwareVersion();
-    case REG_UI_SOFTWARE_VERSION_HIGH:
-        return ModbusParseSoftwareVersionPart(0U);
-    case REG_UI_SOFTWARE_VERSION_LOW:
-        return ModbusParseSoftwareVersionPart(4U);
-    default:
-        return 0U;
-    }
-}
-
-/* Map one compact UI register address to the currently visible value. */
-static uint16_t ModbusGetUiRegisterValue(uint16_t regAddr,
-                                         const DiagnosticInfo *diagnosticInfo,
-                                         const StateMachineOutput *stateOutput)
-{
-    if ((ui_inject_enable != 0U) &&
-        (regAddr >= REG_UI_CURRENT_STATUS) &&
-        (regAddr < MODBUS_INPUT_REGISTER_COUNT))
-    {
-        return ui_inject_registers[regAddr - REG_UI_CURRENT_STATUS];
-    }
-
-    return ModbusGetUiLiveRegisterValue(regAddr, diagnosticInfo, stateOutput);
-}
-
-static void ModbusSyncUiInjectRegisters(void)
-{
-    DiagnosticInfo diagnosticInfo = {0U};
-    StateMachineOutput stateOutput = {0U};
-    uint16_t regAddr = 0U;
-
-    DiagnosticGetInfo(&diagnosticInfo);
-    StateMachineGetOutput(&stateOutput);
-
-    for (regAddr = REG_UI_CURRENT_STATUS; regAddr < MODBUS_INPUT_REGISTER_COUNT; regAddr++)
-    {
-        ui_inject_registers[regAddr - REG_UI_CURRENT_STATUS] =
-            ModbusGetUiLiveRegisterValue(regAddr, &diagnosticInfo, &stateOutput);
-    }
-
-    ui_inject_dirty = 0U;
-}
-
-/* Refresh live measurements used by the compact UI register map. */
-void update_system_data(void)
-{
-    if (BAT_realtimeInfo.systemStatus == SYSTEM_SELF_TESTING)
-    {
-        sys_data.system_status = STATUS_INIT;
-        sys_data.fault_level = FAULT_NONE;
-    }
-    else if ((BAT_realtimeInfo.systemStatus == SYSTEM_STANDBY) ||
-             (BAT_realtimeInfo.systemStatus == SYSTEM_STARTING))
-    {
-        sys_data.system_status = STATUS_STANDBY;
-        sys_data.fault_level = FAULT_NONE;
-    }
-    else if (BAT_realtimeInfo.systemStatus == SYSTEM_RUNNING)
-    {
-        sys_data.system_status = STATUS_RUNNING;
-        sys_data.fault_level = FAULT_NONE;
-    }
-    else if (BAT_realtimeInfo.systemStatus >= SYSTEM_PROTECT_SHUTDOWN)
-    {
-        sys_data.system_status = STATUS_FAULT;
-        sys_data.fault_level = FAULT_ERROR;
-
-        if (BAT_realtimeInfo.systemStatus == SYSTEM_ALARM)
-        {
-            sys_data.fault_level = FAULT_WARNING;
-        }
-    }
-
-    extern uint16_t debug_step;
-    extern SystemState_t system_state;
-    extern float duty_cyclexx;
-    (void)debug_step;
-    (void)system_state;
-    (void)duty_cyclexx;
-
-    sys_data.output_power = DCDC_Current_OUT * DCDC_Voltage_OUT;
-    sys_data.system_voltage = DCDC_Voltage_OUT * 10;
-    sys_data.system_current = DCDC_Current_OUT * 10;
-    sys_data.stack_voltage = DCDC_Voltage_IN * 10;
-    sys_data.stack_current = DCDC_Current_IN * 10;
-    sys_data.stack_temp = Pile_Temperature;
-    sys_data.hydrogen_pressure = inH2Pressure;
-    sys_data.fan_opening = FAN_Duty_Data;
-    sys_data.fault_code1 = System_ParaStructure.BugNumber;
-}
-
-/* Parse one Modbus request and build the response payload without CRC. */
-uint8_t process_modbus_request(uint8_t *request, uint16_t req_len, uint8_t *response)
+/**
+ * @brief 解析一帧 Modbus 请求并生成不含 CRC 的响应。
+ * @param request 请求帧指针，包含地址、功能码、数据和 CRC。
+ * @param req_len 请求帧长度。
+ * @param response 响应缓存指针，返回时不包含 CRC。
+ * @return 响应长度；0 表示无需响应或请求无效。
+ * @note 非法地址/数量返回异常码 0x02，非法数值返回异常码 0x03。
+ */
+static uint8_t ModbusProcessRequest(const uint8_t *request, uint16_t req_len, uint8_t *response)
 {
     if ((request == NULL) || (response == NULL))
     {
-        
+        /* 入参异常说明调用链有问题，不能继续访问请求或响应缓冲区。 */
         return 0U;
     }
 
-    if (req_len < 2U)
+    if (req_len < MODBUS_ADDR_FUNC_LEN)
     {
-        
+        /* 至少需要地址和功能码，长度不足时不能判断 CRC 或生成异常响应。 */
         return 0U;
     }
 
-    
-    if ((request[0] != modbus_slave_address) && (request[0] != 0xFFU))
+    if ((request[MODBUS_FRAME_ADDR_INDEX] != modbus_slave_address) &&
+        (request[MODBUS_FRAME_ADDR_INDEX] != MODBUS_BROADCAST_ADDRESS))
     {
-        return 0U; 
+        /* 非本机地址直接丢弃，不响应，避免多从站总线冲突。 */
+        return 0U;
     }
 
-    uint16_t crc_calc = modbus_crc16(request, req_len - 2U);
+    uint16_t crc_calc = ModbusCalculateCrc16(request, (uint16_t)(req_len - MODBUS_REGISTER_BYTE_LEN));
     uint16_t crc_received = (uint16_t)((request[req_len - 1U] << 8U) | request[req_len - 2U]);
 
     if (crc_calc != crc_received)
     {
-        return 0U; 
+        /* CRC 错误说明链路帧损坏，按 Modbus RTU 习惯静默丢弃。 */
+        return 0U;
     }
 
-    uint8_t func_code = request[1];
+    uint8_t func_code = request[MODBUS_FRAME_FUNC_INDEX];
     uint8_t response_len = 0U;
 
     switch (func_code)
     {
-    case 0x03:
-    { 
-        uint16_t start_addr = (uint16_t)((request[2] << 8U) | request[3]);
-        uint16_t reg_count = (uint16_t)((request[4] << 8U) | request[5]);
+    case MODBUS_FUNC_READ_HOLDING_REGS:
+    {
+        uint16_t start_addr = (uint16_t)((request[MODBUS_FRAME_START_ADDR_HI_INDEX] << 8U) |
+                                         request[MODBUS_FRAME_START_ADDR_LO_INDEX]);
+        uint16_t reg_count = (uint16_t)((request[MODBUS_FRAME_REG_COUNT_HI_INDEX] << 8U) |
+                                        request[MODBUS_FRAME_REG_COUNT_LO_INDEX]);
 
         if ((reg_count == 0U) ||
-            ((((uint32_t)reg_count) * 2U) + 5U > MODBUS_TX_BUFFER_SIZE) ||
-            ((ModbusIsControlHoldingRange(start_addr, reg_count) == 0U) &&
-             (ModbusIsUiInjectHoldingRange(start_addr, reg_count) == 0U)))
+            ((((uint32_t)reg_count) * MODBUS_REGISTER_BYTE_LEN) + MODBUS_READ_RESPONSE_OVERHEAD_LEN >
+             MODBUS_TX_BUFFER_SIZE) ||
+            ((ModbusRegisters_IsControlHoldingRange(start_addr, reg_count) == 0U) &&
+             (ModbusRegisters_IsUiInjectHoldingRange(start_addr, reg_count) == 0U)))
         {
             response[0] = modbus_slave_address;
-            response[1] = 0x83U;
-            response[2] = 0x02U;
-            return 3U;
+            response[1] = (uint8_t)(MODBUS_FUNC_READ_HOLDING_REGS | MODBUS_EXCEPTION_FUNC_OFFSET);
+            response[2] = MODBUS_EXCEPTION_ILLEGAL_ADDR;
+            return MODBUS_EXCEPTION_RESPONSE_LEN;
         }
 
         response[0] = modbus_slave_address;
-        response[1] = 0x03U;
-        response[2] = (uint8_t)(reg_count * 2U);
-        response_len = 3U;
+        response[1] = MODBUS_FUNC_READ_HOLDING_REGS;
+        response[2] = (uint8_t)(reg_count * MODBUS_REGISTER_BYTE_LEN);
+        response_len = MODBUS_READ_RESPONSE_HEADER_LEN;
 
         for (uint16_t i = 0U; i < reg_count; i++)
         {
             uint16_t reg_addr = start_addr + i;
-            uint16_t reg_value = ModbusGetHoldingRegisterValue(reg_addr);
+            uint16_t reg_value = ModbusRegisters_GetHoldingValue(reg_addr);
 
-            response[response_len++] = (uint8_t)((reg_value >> 8U) & 0xFFU);
-            response[response_len++] = (uint8_t)(reg_value & 0xFFU);
+            response[response_len++] = (uint8_t)((reg_value >> 8U) & MODBUS_BYTE_MASK);
+            response[response_len++] = (uint8_t)(reg_value & MODBUS_BYTE_MASK);
         }
         break;
     }
 
-    case 0x04:
-    { 
-        uint16_t start_addr = (uint16_t)((request[2] << 8U) | request[3]);
-        uint16_t reg_count = (uint16_t)((request[4] << 8U) | request[5]);
+    case MODBUS_FUNC_READ_INPUT_REGS:
+    {
+        uint16_t start_addr = (uint16_t)((request[MODBUS_FRAME_START_ADDR_HI_INDEX] << 8U) |
+                                         request[MODBUS_FRAME_START_ADDR_LO_INDEX]);
+        uint16_t reg_count = (uint16_t)((request[MODBUS_FRAME_REG_COUNT_HI_INDEX] << 8U) |
+                                        request[MODBUS_FRAME_REG_COUNT_LO_INDEX]);
         DiagnosticInfo diagnosticInfo = {0U};
         StateMachineOutput stateOutput = {0U};
 
-        
         if ((reg_count == 0U) ||
             (reg_count > MODBUS_MAX_READ_INPUT_REGS) ||
             (start_addr >= MODBUS_INPUT_REGISTER_COUNT) ||
             (reg_count > (MODBUS_INPUT_REGISTER_COUNT - start_addr)))
         {
-            
+            /* 读输入寄存器只能访问 UI 快照表，越界统一返回非法地址/数量。 */
             response[0] = modbus_slave_address;
-            response[1] = 0x84U;
-            response[2] = 0x02U;
-            return 3U;
+            response[1] = (uint8_t)(MODBUS_FUNC_READ_INPUT_REGS | MODBUS_EXCEPTION_FUNC_OFFSET);
+            response[2] = MODBUS_EXCEPTION_ILLEGAL_ADDR;
+            return MODBUS_EXCEPTION_RESPONSE_LEN;
         }
 
-        
+        /* 每次响应前抓取诊断和状态机快照，保证同一帧内字段来自同一轮状态。 */
         DiagnosticGetInfo(&diagnosticInfo);
         StateMachineGetOutput(&stateOutput);
 
         response[0] = modbus_slave_address;
-        response[1] = 0x04U;
-        response[2] = (uint8_t)(reg_count * 2U);
-        response_len = 3U;
+        response[1] = MODBUS_FUNC_READ_INPUT_REGS;
+        response[2] = (uint8_t)(reg_count * MODBUS_REGISTER_BYTE_LEN);
+        response_len = MODBUS_READ_RESPONSE_HEADER_LEN;
 
         for (uint16_t i = 0U; i < reg_count; i++)
         {
             uint16_t reg_addr = start_addr + i;
-            uint16_t reg_value = ModbusGetUiRegisterValue(reg_addr, &diagnosticInfo, &stateOutput);
+            uint16_t reg_value = ModbusRegisters_GetUiValue(reg_addr, &diagnosticInfo, &stateOutput);
 
-            response[response_len++] = (uint8_t)((reg_value >> 8U) & 0xFFU);
-            response[response_len++] = (uint8_t)(reg_value & 0xFFU);
+            response[response_len++] = (uint8_t)((reg_value >> 8U) & MODBUS_BYTE_MASK);
+            response[response_len++] = (uint8_t)(reg_value & MODBUS_BYTE_MASK);
         }
         break;
     }
 
-    case 0x10:
+    case MODBUS_FUNC_WRITE_MULTIPLE_REGS:
     {
-        uint16_t start_addr = (uint16_t)((request[2] << 8U) | request[3]);
-        uint16_t reg_count = (uint16_t)((request[4] << 8U) | request[5]);
-        uint8_t byte_count = request[6];
+        uint16_t start_addr = (uint16_t)((request[MODBUS_FRAME_START_ADDR_HI_INDEX] << 8U) |
+                                         request[MODBUS_FRAME_START_ADDR_LO_INDEX]);
+        uint16_t reg_count = (uint16_t)((request[MODBUS_FRAME_REG_COUNT_HI_INDEX] << 8U) |
+                                        request[MODBUS_FRAME_REG_COUNT_LO_INDEX]);
+        uint8_t byte_count = request[MODBUS_FRAME_BYTE_COUNT_INDEX];
         uint16_t reg_values[MODBUS_MAX_WRITE_HOLDING_REGS] = {0U};
         uint8_t write_success = 1U;
         uint8_t sync_ui_inject_before_write = 0U;
 
-        if ((req_len < 9U) ||
+        if ((req_len < MODBUS_WRITE_MULTIPLE_MIN_LEN) ||
             (reg_count == 0U) ||
             (reg_count > MODBUS_MAX_WRITE_HOLDING_REGS) ||
-            (byte_count != (uint8_t)(reg_count * 2U)) ||
-            (req_len != (uint16_t)(9U + byte_count)) ||
-            ((ModbusIsControlHoldingRange(start_addr, reg_count) == 0U) &&
-             (ModbusIsUiInjectHoldingRange(start_addr, reg_count) == 0U)))
+            (byte_count != (uint8_t)(reg_count * MODBUS_REGISTER_BYTE_LEN)) ||
+            (req_len != (uint16_t)(MODBUS_WRITE_MULTIPLE_FIXED_LEN + byte_count)) ||
+            ((ModbusRegisters_IsControlHoldingRange(start_addr, reg_count) == 0U) &&
+             (ModbusRegisters_IsUiInjectHoldingRange(start_addr, reg_count) == 0U)))
         {
+            /* 地址、数量、字节数或帧长不匹配时，按非法地址/数量响应。 */
             response[0] = modbus_slave_address;
-            response[1] = 0x90U;
-            response[2] = 0x02U;
-            return 3U;
+            response[1] = (uint8_t)(MODBUS_FUNC_WRITE_MULTIPLE_REGS | MODBUS_EXCEPTION_FUNC_OFFSET);
+            response[2] = MODBUS_EXCEPTION_ILLEGAL_ADDR;
+            return MODBUS_EXCEPTION_RESPONSE_LEN;
         }
 
         for (uint16_t i = 0U; i < reg_count; i++)
         {
-            reg_values[i] = (uint16_t)((request[7U + i * 2U] << 8U) | request[8U + i * 2U]);
-            if (ModbusValidateHoldingRegisterValue((uint16_t)(start_addr + i), reg_values[i]) == 0U)
+            uint16_t value_offset = (uint16_t)(MODBUS_FRAME_WRITE_DATA_INDEX +
+                                               (i * MODBUS_REGISTER_BYTE_LEN));
+            reg_values[i] = (uint16_t)((request[value_offset] << 8U) |
+                                       request[(uint16_t)(value_offset + 1U)]);
+            if (ModbusRegisters_ValidateHoldingValue((uint16_t)(start_addr + i), reg_values[i]) == 0U)
             {
+                /* 数值非法要先停止整帧写入，避免一部分寄存器已经生效。 */
                 write_success = 0U;
             }
 
-            if ((start_addr + i == REG_UI_INJECT_ENABLE) &&
-                (reg_values[i] != 0U) &&
-                (ui_inject_enable == 0U) &&
-                (ui_inject_dirty == 0U))
+            if (ModbusRegisters_ShouldSyncUiInject((uint16_t)(start_addr + i), reg_values[i]) != 0U)
             {
                 sync_ui_inject_before_write = 1U;
             }
@@ -728,51 +438,59 @@ uint8_t process_modbus_request(uint8_t *request, uint16_t req_len, uint8_t *resp
         if (write_success == 0U)
         {
             response[0] = modbus_slave_address;
-            response[1] = 0x90U;
-            response[2] = 0x03U;
-            return 3U;
+            response[1] = (uint8_t)(MODBUS_FUNC_WRITE_MULTIPLE_REGS | MODBUS_EXCEPTION_FUNC_OFFSET);
+            response[2] = MODBUS_EXCEPTION_ILLEGAL_VALUE;
+            return MODBUS_EXCEPTION_RESPONSE_LEN;
         }
 
         if (sync_ui_inject_before_write != 0U)
         {
-            ModbusSyncUiInjectRegisters();
+            /* 首次打开 UI 注入前先复制实时值，避免未写字段被默认 0 覆盖。 */
+            ModbusRegisters_SyncUiInject();
         }
 
         for (uint16_t i = 0U; i < reg_count; i++)
         {
             uint16_t reg_addr = (uint16_t)(start_addr + i);
             uint16_t reg_value = reg_values[i];
-            ModbusSetHoldingRegisterValue(reg_addr, reg_value);
+            ModbusRegisters_SetHoldingValue(reg_addr, reg_value);
         }
 
         response[0] = modbus_slave_address;
-        response[1] = 0x10U;
-        response[2] = request[2];
-        response[3] = request[3];
-        response[4] = request[4];
-        response[5] = request[5];
-        response_len = 6U;
+        response[1] = MODBUS_FUNC_WRITE_MULTIPLE_REGS;
+        response[2] = request[MODBUS_FRAME_START_ADDR_HI_INDEX];
+        response[3] = request[MODBUS_FRAME_START_ADDR_LO_INDEX];
+        response[4] = request[MODBUS_FRAME_REG_COUNT_HI_INDEX];
+        response[5] = request[MODBUS_FRAME_REG_COUNT_LO_INDEX];
+        response_len = MODBUS_WRITE_MULTIPLE_ACK_LEN;
         break;
     }
 
-    default: 
+    default:
+        /* 不支持的功能码按 Modbus 异常响应，不进入寄存器层。 */
         response[0] = modbus_slave_address;
-        response[1] = (uint8_t)(func_code | 0x80U);
-        response[2] = 0x01U;
-        response_len = 3U;
+        response[1] = (uint8_t)(func_code | MODBUS_EXCEPTION_FUNC_OFFSET);
+        response[2] = MODBUS_EXCEPTION_ILLEGAL_FUNC;
+        response_len = MODBUS_EXCEPTION_RESPONSE_LEN;
         break;
     }
 
     return response_len;
 }
 
-/* Handle one completed Modbus frame in the main loop. */
+/**
+ * @brief 主循环中的 Modbus 处理入口。
+ * @param 无。
+ * @return 无。
+ * @note 若上一帧因 RS485 发送忙被暂存，则优先补发；否则处理新完成的请求帧。
+ */
 void HyBMS_Simple_Callback(void)
 {
     HAL_StatusTypeDef tx_status;
 
     if (pending_response_length > 0U)
     {
+        /* 上一轮发送忙时缓存了完整响应，本轮先补发，避免丢掉主站请求结果。 */
         tx_status = RS485_SendResponse_IT(pending_response_buffer, pending_response_length);
         if (tx_status == HAL_OK)
         {
@@ -789,24 +507,24 @@ void HyBMS_Simple_Callback(void)
     uint8_t response[MODBUS_TX_BUFFER_SIZE];
     uint8_t response_len = 0U;
 
-    
-    response_len = process_modbus_request(received_frame.buffer, received_frame.length, response);
+    /* 先解析并生成不带 CRC 的响应，CRC 统一在发送前追加。 */
+    response_len = ModbusProcessRequest(received_frame.buffer, received_frame.length, response);
 
-    
     if (response_len > 0U)
     {
-        uint16_t crc = modbus_crc16(response, response_len);
-        response[response_len++] = (uint8_t)(crc & 0xFFU);
-        response[response_len++] = (uint8_t)((crc >> 8U) & 0xFFU);
+        uint16_t crc = ModbusCalculateCrc16(response, response_len);
+        response[response_len++] = (uint8_t)(crc & MODBUS_BYTE_MASK);
+        response[response_len++] = (uint8_t)((crc >> 8U) & MODBUS_BYTE_MASK);
 
         tx_status = RS485_SendResponse_IT(response, response_len);
         if (tx_status != HAL_OK)
         {
-            memcpy(pending_response_buffer, response, response_len);
+            /* 发送忙时暂存响应，下轮主循环优先重试，避免直接丢帧。 */
+            (void)memcpy(pending_response_buffer, response, response_len);
             pending_response_length = response_len;
         }
     }
 
-    
+    /* 当前请求已经处理完成，即使 CRC 错误无响应，也要释放帧就绪标志。 */
     modbus_frame_ready = 0U;
 }

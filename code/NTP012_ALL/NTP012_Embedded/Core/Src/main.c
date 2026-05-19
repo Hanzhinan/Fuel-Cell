@@ -35,6 +35,10 @@
 #include "ModbusRTU_handle.h"
 #include "control_state_machine.h"
 #include "System_Data.h"
+#include "swo_log.h"
+#define MAIN_ADC_FAST_PERIOD_MS 1U
+#define MAIN_ADC_SLOW_PERIOD_MS 100U
+
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
 #include "ADC_Driver.h"
@@ -71,7 +75,7 @@ void SystemClock_Config_HSI_Fallback(void);
 /* Private user code ---------------------------------------------------------*/
 /* USER CODE BEGIN 0 */
 volatile uint16_t err_cunt = 0;
-// ÊµÀı»¯È«¾ÖÊı¾İ
+// å®ä¾‹åŒ–å…¨å±€æ•°æ®
 System_Interface_t g_sys_data = {0};
 
 /* USER CODE END 0 */
@@ -87,6 +91,8 @@ int main(void)
 {
 
   /* USER CODE BEGIN 1 */
+  uint32_t lastAdcFastTickMs = 0U;
+  uint32_t lastAdcSlowTickMs = 0U;
 
   /* USER CODE END 1 */
 
@@ -109,6 +115,8 @@ int main(void)
 
   /* Initialize all configured peripherals */
   MX_GPIO_Init();
+  SWO_LogInit();
+  SWO_LOG_BOOT_EVENT("boot", SystemCoreClock, HAL_RCC_GetHCLKFreq(), 0U);
   MX_CAN1_Init();
   MX_DMA_Init();
   MX_USART1_UART_Init();
@@ -126,23 +134,40 @@ int main(void)
 
   flash_helper_init();
   /* USER CODE END 2 */
+#if (NTP012_FAN_TACH_FEEDBACK_ENABLE != 0U)
+  /* å½“å‰ç¡¬ä»¶æ¥å…¥é£æ‰‡æµ‹é€Ÿåé¦ˆæ—¶æ‰å¯åŠ¨ TIM4 è¾“å…¥æ•è·ï¼Œé¿å…æœªæ¥æµ‹é€Ÿçº¿æ—¶äº§ç”Ÿæ— æ•ˆä¸­æ–­ã€‚ */
   FAN_FG_Start();
+#endif
   SerialProtocol_Reset();
   BAT_realtimeInfo.systemStatus = SYSTEM_SELF_TESTING;
   ModbusRTU_Simple_Init(0x01);
-  PWM_SETState(PWM_FAN_ctrl1, 25000, 30, 1); // Ô½´óÔ½Ğ¡
+  PWM_SETState(PWM_FAN_ctrl1, 25000, 30, 1); // è¶Šå¤§è¶Šå°
 
   /* Infinite loop */
   /* USER CODE BEGIN WHILE */
   DCDC_System_Init();
   HAL_Delay(1);
-  StateMachineRuntimeInit(); // ³õÊ¼»¯ 10ms ¸úÅÜ²ã£¬¾É×´Ì¬»úÈÔÓÉÄÚ²¿ System_StatusSW() Ö´ĞĞ
+  lastAdcFastTickMs = HAL_GetTick();
+  lastAdcSlowTickMs = HAL_GetTick();
+  StateMachineRuntimeInit(); // åˆå§‹åŒ– 10ms è·Ÿè·‘å±‚ï¼Œæ—§çŠ¶æ€æœºä»ç”±å†…éƒ¨ System_StatusSW() æ‰§è¡Œ
 
   while (1)
   {
     /* USER CODE BEGIN 3 */
-    ADC_Process_ALLData();
-    StateMachineStep10ms(); // ¹Ì¶¨ 10ms µ÷¶È¾É×´Ì¬»ú£¬²¢Í¬²½Õï¶Ï×´Ì¬¾µÏñ
+    uint32_t nowTickMs = HAL_GetTick();
+
+    if ((nowTickMs - lastAdcFastTickMs) >= MAIN_ADC_FAST_PERIOD_MS)
+    {
+      lastAdcFastTickMs = nowTickMs;
+      ADC_Process_DCDC_FastData();
+    }
+
+    if ((nowTickMs - lastAdcSlowTickMs) >= MAIN_ADC_SLOW_PERIOD_MS)
+    {
+      lastAdcSlowTickMs = nowTickMs;
+      ADC_Process_SystemSlowData();
+    }
+    StateMachineStep10ms(); // å›ºå®š 10ms è°ƒåº¦æ—§çŠ¶æ€æœºï¼Œå¹¶åŒæ­¥è¯Šæ–­çŠ¶æ€é•œåƒ
 
     update_system_data();
     HyBMS_Simple_Callback();
@@ -163,7 +188,7 @@ void SystemClock_Config_HSI_Fallback(void)
   __HAL_RCC_PWR_CLK_ENABLE();
   __HAL_PWR_VOLTAGESCALING_CONFIG(PWR_REGULATOR_VOLTAGE_SCALE1);
 
-  /** Ê¹ÓÃHSI×÷ÎªÊ±ÖÓÔ´ */
+  /** ä½¿ç”¨HSIä½œä¸ºæ—¶é’Ÿæº */
   RCC_OscInitStruct.OscillatorType = RCC_OSCILLATORTYPE_HSI;
   RCC_OscInitStruct.HSIState = RCC_HSI_ON;
   RCC_OscInitStruct.HSICalibrationValue = RCC_HSICALIBRATION_DEFAULT;
@@ -179,7 +204,7 @@ void SystemClock_Config_HSI_Fallback(void)
     Error_Handler();
   }
 
-  /** ÅäÖÃÊ±ÖÓ */
+  /** é…ç½®æ—¶é’Ÿ */
   RCC_ClkInitStruct.ClockType = RCC_CLOCKTYPE_HCLK | RCC_CLOCKTYPE_SYSCLK | RCC_CLOCKTYPE_PCLK1 | RCC_CLOCKTYPE_PCLK2;
   RCC_ClkInitStruct.SYSCLKSource = RCC_SYSCLKSOURCE_PLLCLK;
   RCC_ClkInitStruct.AHBCLKDivider = RCC_SYSCLK_DIV1;
@@ -253,7 +278,7 @@ void SystemClock_STOPConfig(void)
     Error_Handler();
   }
   while (!__HAL_RCC_GET_FLAG(RCC_FLAG_HSERDY))
-    ; // µÈ´ı HSE ÎÈ¶¨
+    ; // ç­‰å¾… HSE ç¨³å®š
 
   /** Initializes the CPU, AHB and APB buses clocks
    */
