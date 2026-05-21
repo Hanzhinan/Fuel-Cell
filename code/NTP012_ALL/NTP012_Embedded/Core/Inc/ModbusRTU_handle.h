@@ -58,4 +58,6 @@ void SerialProtocol_Simple_ProcessByte(uint8_t byte);
 void HyBMS_Simple_Callback(void);
 /* 清空接收组帧缓存，通常在错误帧或缓冲区满时调用。 */
 void Modbus_Reset_Rx_Buffer(void);
+/* 兼容旧主循环调用名：当前只清空 Modbus RTU 接收缓存，不恢复旧 ECU 协议。 */
+void SerialProtocol_Reset(void);
 #endif

@@ -138,6 +138,19 @@ void Modbus_Reset_Rx_Buffer(void)
 }
 
 /**
+ * @brief 兼容旧串口协议的复位函数名。
+ * @param 无。
+ * @return 无。
+ * @note 旧 ecu_handle.c 已经从当前工程隔离；这里保留同名入口只清空当前 Modbus RTU
+ *       接收组帧缓存，避免旧 main.o 或旧调用点在链接阶段缺符号，同时不恢复旧 ECU 协议解析。
+ */
+void SerialProtocol_Reset(void)
+{
+    /* 当前通信链路只使用 Modbus RTU，因此旧复位名直接转发到新的接收缓存复位函数。 */
+    Modbus_Reset_Rx_Buffer();
+}
+
+/**
  * @brief 初始化 Modbus 从站上下文和寄存器缓存。
  * @param slave_address 本机 Modbus 从站地址。
  * @return 无。
@@ -455,6 +468,9 @@ static uint8_t ModbusProcessRequest(const uint8_t *request, uint16_t req_len, ui
             uint16_t reg_value = reg_values[i];
             ModbusRegisters_SetHoldingValue(reg_addr, reg_value);
         }
+
+        /* 整帧寄存器全部写完后再提交 DCDC 目标，避免同一帧内电压/电流分两次生效。 */
+        ModbusRegisters_CommitDcdcTargetsIfTouched(start_addr, reg_count);
 
         response[0] = modbus_slave_address;
         response[1] = MODBUS_FUNC_WRITE_MULTIPLE_REGS;

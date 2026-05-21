@@ -3,10 +3,12 @@
  * @brief 实现 Modbus 寄存器表、保持寄存器写入校验、UI 输入寄存器映射和注入缓存。
  *
  * 本文件对外提供 ModbusRegisters_Init()、ModbusRegisters_GetHoldingValue()、
- * ModbusRegisters_SetHoldingValue()、ModbusRegisters_GetUiValue() 和
+ * ModbusRegisters_SetHoldingValue()、ModbusRegisters_CommitDcdcTargetsIfTouched()、
+ * ModbusRegisters_GetUiValue() 和
  * update_system_data() 等入口。ModbusRTU_handle.c 负责 RTU 帧、CRC 和功能码分发，
- * 收到读写请求后调用本文件接口完成寄存器访问；main.c 和 DCDC 调试路径继续通过
- * update_system_data() 刷新实时测量缓存。
+ * 收到读写请求后调用本文件接口完成寄存器访问；0x10 整帧写完后再提交 DCDC 目标，
+ * 避免同一帧电压和电流分两次提交；main.c 和 DCDC 调试路径继续通过 update_system_data()
+ * 刷新实时测量缓存。
  */
 
 #include "modbus_registers.h"
@@ -41,6 +43,15 @@ static uint16_t gUiInjectRegisters[REG_UI_INJECT_REGISTER_COUNT] = {0U};
 
 /* UI 注入脏标志：避免重复同步覆盖上位机刚写入的注入值。 */
 static uint8_t gUiInjectDirty = 0U;
+
+/* 上一次已提交给 DCDC 的目标电压原始值，单位 0.1V，用于避免重复提交相同目标。 */
+static uint16_t gLastCommittedDcdcTargetVoltage10x = 0U;
+
+/* 上一次已提交给 DCDC 的输入限流原始值，单位 0.1A，用于避免重复提交相同目标。 */
+static uint16_t gLastCommittedDcdcInputCurrent10x = 0U;
+
+/* DCDC 目标是否已经提交过；首次写入目标寄存器时必须提交一次。 */
+static uint8_t gDcdcTargetCommitted = 0U;
 
 /* PWM 驱动记录的当前风扇占空比：这里仅作为 UI 快照来源，不直接控制风扇策略。 */
 extern uint16_t FAN_Duty_Data;
@@ -77,10 +88,10 @@ static void ModbusRegisters_ExecuteSystemCommand(SystemCommand cmd)
     switch (cmd)
     {
     case CMD_SHUTDOWN:
-        /* 关机命令走旧 System_Start=3 路径，避免改变现有停机时序。 */
+        /* 关机命令走旧软停机请求路径，避免改变现有停机时序。 */
         sys_data.system_status = STATUS_STANDBY;
         BAT_realtimeInfo.systemStatus = SYSTEM_SHUTTING_DOWN;
-        System_Start = 3U;
+        System_Start = SYS_START_CMD_SOFT_SHUTDOWN;
         break;
 
     case CMD_POWERON:
@@ -88,7 +99,7 @@ static void ModbusRegisters_ExecuteSystemCommand(SystemCommand cmd)
         sys_data.system_status = STATUS_RUNNING;
         BAT_realtimeInfo.systemStatus = SYSTEM_STANDBY;
         ui_reset_reason = UI_RESET_REASON_NONE;
-        System_Start = 1U;
+        System_Start = SYS_START_CMD_POWER_ON;
         break;
 
     case CMD_EMERGENCY_STOP:
@@ -107,7 +118,7 @@ static void ModbusRegisters_ExecuteSystemCommand(SystemCommand cmd)
         sys_data.fault_code2 = 0U;
         ui_reset_reason = UI_RESET_REASON_CMD_RESET;
         BAT_realtimeInfo.systemStatus = SYSTEM_SHUTTING_DOWN;
-        System_Start = 1U;
+        System_Start = SYS_START_CMD_POWER_ON;
         break;
 
     default:
@@ -447,6 +458,65 @@ void ModbusRegisters_SetHoldingValue(uint16_t regAddr, uint16_t regValue)
             gUiInjectDirty = 1U;
         }
         break;
+    }
+}
+
+/**
+ * @brief 在 0x10 整帧写入完成后提交 DCDC 目标。
+ * @param startAddr 本帧写入起始保持寄存器地址。
+ * @param regCount 本帧写入寄存器数量。
+ * @return 无。
+ * @note 只有本帧覆盖目标电压或输入限流寄存器，且原始 0.1 单位值相对上次提交发生变化时，
+ *       才调用 DCDC_SetTargets()。这样可以避免 UI 同一帧写两个寄存器时出现“新电压+旧电流”的中间提交。
+ */
+void ModbusRegisters_CommitDcdcTargetsIfTouched(uint16_t startAddr, uint16_t regCount)
+{
+    uint32_t writeStart = (uint32_t)startAddr;
+    uint32_t writeEnd;
+    uint16_t voltage10x;
+    uint16_t current10x;
+    uint8_t targetTouched = 0U;
+
+    if (regCount == 0U)
+    {
+        /* 防御异常调用：0 个寄存器不可能包含 DCDC 目标，直接返回。 */
+        return;
+    }
+
+    writeEnd = writeStart + (uint32_t)regCount - 1U;
+
+    if ((writeStart <= (uint32_t)REG_SYS_TARGET_OUTPUT_VOLTAGE_10X) &&
+        (writeEnd >= (uint32_t)REG_SYS_TARGET_OUTPUT_VOLTAGE_10X))
+    {
+        targetTouched = 1U;
+    }
+
+    if ((writeStart <= (uint32_t)REG_SYS_INPUT_CURRENT_10X) &&
+        (writeEnd >= (uint32_t)REG_SYS_INPUT_CURRENT_10X))
+    {
+        targetTouched = 1U;
+    }
+
+    if (targetTouched == 0U)
+    {
+        /* 本帧没有写 0x0001/0x0002，不需要打扰 DCDC 控制线程。 */
+        return;
+    }
+
+    voltage10x = sys_data.target_output_voltage_10x;
+    current10x = sys_data.input_current_10x;
+
+    if ((gDcdcTargetCommitted == 0U) ||
+        (voltage10x != gLastCommittedDcdcTargetVoltage10x) ||
+        (current10x != gLastCommittedDcdcInputCurrent10x))
+    {
+        /* 只提交变化后的整组目标；DCDC 内部继续负责限幅、斜坡和控制环使用时机。 */
+        DCDC_SetTargets(((float)voltage10x) * 0.1f,
+                        ((float)current10x) * 0.1f);
+
+        gLastCommittedDcdcTargetVoltage10x = voltage10x;
+        gLastCommittedDcdcInputCurrent10x = current10x;
+        gDcdcTargetCommitted = 1U;
     }
 }
 

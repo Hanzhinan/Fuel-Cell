@@ -1,15 +1,16 @@
 #include "DCDC_TEST_Driver.h"
 #include "swo_log.h"
 
-/*
- * DCDC 双闭环控制程序
- * 设计要求：
- * 1. 电压外环 (500Hz) + 电流内环 (10kHz)
- * 2. 自适应前馈 + 实时电压跌落补偿
- * 3. CV/CC 模式自动切换
- * 4. 积分分离与抗饱和优化
- * 5. 分段式斜率控制 (2A/s上升, 10A/s下降)
- * 6. 硬件保护：超流关断、占空比限幅
+/**
+ * @file DCDC_TEST_Driver.c
+ * @brief DCDC底层升压控制实现，包含软启动、CV/CC切换、DCM轻载修正、PWM输出和内部硬保护。
+ * @details
+ * 1. DCDC_System_Init() 上电初始化控制变量和PWM输出状态。
+ * 2. DCDC_SetTargets() 接收外部目标电压和输入限流请求，内部再做限幅和变化率限制。
+ * 3. DCDC_Start() 在外部允许启动后进入软启动，由 DCDC_Control_ISR() 在10kHz定时中断内闭环控制。
+ * 4. DCDC_SoftStop() 用于按斜率退出，DCDC_Stop() 用于立即关闭PWM并复位控制量。
+ * 5. DCDC_DebugLogTask_100ms() 只能由低频任务调用，内部500ms输出一次SWO快照，禁止放入10kHz中断。
+ * @note 本文件直接驱动PWM和DCDC功率级，任何控制参数修改都必须先小功率验证，避免过压、过流或烧板。
  */
 
 /* ========== PID控制器结构体 ========== */
@@ -34,24 +35,53 @@ static inline void DCDC_ForceShutdown(DCDC_Error_t err);
 #define DUTY_MAX 0.75f       // 最大占空比 (85%)
 #define DUTY_MIN 0.05f       // 最小占空比 (5%)
 
-#define V_ 30.0f // 母线目标电压 48V
+#define DCDC_DEFAULT_TARGET_VOLTAGE_V 48.0f                                /* DCDC默认目标电压：外部未写入有效目标时使用该值，不代表允许的最高充电电压。 */
+#define DCDC_TARGET_VOLTAGE_MIN_V 30.0f                                    /* DCDC目标电压下限：外部请求低于该值时按本板安全下限处理，避免误写过低目标。 */
+#define DCDC_TARGET_VOLTAGE_MAX_V 54.0f                                    /* DCDC目标电压上限：用于锂电充电目标电压，外部请求超过该值时按54V限幅。 */
+#define DCDC_BUS_OV_MARGIN_V 8.0f                                          /* DCDC输出过压保护余量：相对目标电压上限预留8V，当前过压阈值为54V+8V=62V。 */
+#define V_BUS_TARGET DCDC_DEFAULT_TARGET_VOLTAGE_V                         /* 历史默认目标电压别名：保留用于兼容旧注释/旧逻辑，运行目标以gDcdcTargetVoltage为准。 */
+#define V_BUS_MAX_LINIT (DCDC_TARGET_VOLTAGE_MAX_V + DCDC_BUS_OV_MARGIN_V) /* DCDC输出过压保护阈值：超过该值连续计数后触发DCDC_ERR_OVER_V。 */
+#define V_IN_MAX_LIMIT 15.0f                                               // 未用
+#define V_IN_MIN_LIMIT 12.0f
+#define I_MAX_LIMIT 14.0f                                                                     // 最大输入电流
+#define I_CRITICAL_LIMIT 20.0f                                                                // 尖峰电流
+#define DCDC_LEB_CURRENT_SPIKE_DELTA_A 3.0f                                                   /* LEB电流尖峰判断阈值：当前输入电流比上一可信值突高超过该值时，认为可能采到MOS开关噪声 */
+#define DCDC_LEB_HOLD_MAX_TICKS 2U                                                            /* LEB最多连续保持2个10kHz控制周期，避免真实电流上升时被长期隐藏 */
+#define DCDC_DEBUG_LOG_INTERVAL_MS 500U                                                       /* DCDC调试快照打印周期：由100ms低频任务调用，实际500ms输出一次，避免影响10kHz控制中断 */
+#define DCDC_DCM_OV_DEADBAND_V 0.5f                                                           /* DCM输出过压修正死区：输出只高出目标0.5V以内不降duty，避免轻微ADC抖动导致占空比来回跳。 */
+#define DCDC_DCM_OV_TRIM_KP 0.12f                                                             /* DCM输出过压快速修正比例：输出每高1V，先尝试降低0.12 duty，用于快速压住轻载过压。 */
+#define DCDC_DCM_OV_TRIM_MAX 0.16f                                                            /* DCM输出过压快速修正上限：单次最多降低0.16 duty；0.18实测会触发过流，先固定为安全基线。 */
+#define DCDC_DCM_OV_SLOW_TRIM_START_V 1.0f                                                    /* DCM慢速修正启动阈值：输出持续高于目标1V以上，才允许额外慢慢降低有效duty。 */
+#define DCDC_DCM_OV_SLOW_TRIM_I_REF_MAX_A 0.5f                                                /* DCM慢速修正电流参考门限：电压环仍明显要电流时不继续扣duty，降低过流风险。 */
+#define DCDC_DCM_OV_SLOW_TRIM_MAX 0.0f                                                        /* DCM慢速修正最大值：当前先关闭慢速累加修正，避免和启动瞬态问题混在一起。 */
+#define DCDC_DCM_OV_SLOW_TRIM_UP_STEP 0.000002f                                               /* DCM慢速修正上升步进：10kHz下约每秒增加0.02 duty，避免突然降duty触发过流。 */
+#define DCDC_DCM_OV_SLOW_TRIM_DOWN_STEP 0.00002f                                              /* DCM慢速修正释放步进：负载加重或电压回落时更快释放，避免输出掉压。 */
+#define DCDC_DUTY_SLEW_STARTUP 0.00005f                                                       /* 启动阶段duty限速步进：10kHz下约每秒增加0.5 duty，用于抑制带载启动电流冲击。 */
+#define DCDC_DUTY_SLEW_RUN_UP 0.0002f                                                         /* 运行阶段duty上升限速步进：负载加重时慢慢加能量，降低输入过流风险。 */
+#define DCDC_DUTY_SLEW_RUN_DOWN 0.001f                                                        /* 运行阶段duty下降限速步进：负载突然变轻时更快减能量，降低输出过压风险。 */
+#define DCDC_DUTY_SLEW_STOP 0.001f                                                            /* 停止阶段duty限速步进：停机时允许更快卸载，减少关断过程的功率级应力。 */
+#define DCDC_OV_FAST_DROP_START_V 2.0f                                                        /* 输出快速过压降流阈值：输出高于当前目标2V时，不等电压环慢慢处理，直接快降输入电流参考。 */
+#define DCDC_OV_FAST_DROP_A_PER_S 100.0f                                                      /* 输出快速过压降流斜率：减载瞬间按100A/s降低电流参考，优先压住输出过冲。 */
+#define DCDC_OV_FAST_DROP_STEP (DCDC_OV_FAST_DROP_A_PER_S / ISR_FREQ * CURRENT_LOOP_DIV)      /* 电流环单次快速降流步进：随ISR频率和电流环分频自动换算。 */
+#define DCDC_UV_FAST_RISE_START_V 2.0f                                                        /* 输出快速欠压升流阈值：输出低于当前目标2V时，允许更快提高输入电流参考，减少加载掉压。 */
+#define DCDC_UV_FAST_RISE_MARGIN_A 0.3f                                                       /* 输出欠压快速升流余量：输入电流距离限流值至少0.3A时才加速，避免贴着限流继续猛拉电源。 */
+#define DCDC_UV_FAST_RISE_A_PER_S 20.0f                                                       /* 输出快速欠压升流斜率：加载瞬间按20A/s提高电流参考，先保守验证掉压改善效果。 */
+#define DCDC_UV_FAST_RISE_STEP (DCDC_UV_FAST_RISE_A_PER_S / ISR_FREQ * CURRENT_LOOP_DIV)      /* 电流环单次快速升流步进：随ISR频率和电流环分频自动换算。 */
+#define DCDC_TARGET_VOLTAGE_SLEW_V_PER_S 10.0f                                                /* DCDC运行目标电压变化率：运行中目标每秒最多变化10V，避免48V到30V一步跳变。 */
+#define DCDC_TARGET_VOLTAGE_SLEW_STEP (DCDC_TARGET_VOLTAGE_SLEW_V_PER_S / ISR_FREQ)           /* 10kHz中断内单周期目标电压变化步进。 */
+#define DCDC_INPUT_CURRENT_LIMIT_MIN_A 1.0f                                                   /* DCDC输入限流下限：外部TargetCurrent低于该值时按本板安全下限处理。 */
+#define DCDC_INPUT_CURRENT_LIMIT_MAX_A I_MAX_LIMIT                                            /* DCDC输入限流上限：运行限流不超过当前软件最大输入电流限制。 */
+#define DCDC_INPUT_CURRENT_LIMIT_SLEW_A_PER_S 2.0f                                            /* DCDC输入限流变化率：运行中限流每秒最多变化2A，避免输入功率目标突变。 */
+#define DCDC_INPUT_CURRENT_LIMIT_SLEW_STEP (DCDC_INPUT_CURRENT_LIMIT_SLEW_A_PER_S / ISR_FREQ) /* 10kHz中断内单周期输入限流变化步进。 */
+#define DCDC_STARTUP_INPUT_POWER_LIMIT_W 160.0f                                               /* DCDC启动输入功率限制：按54V/23Ω最重启动负载加约20%裕量估算，启动阶段先限制输入功率，运行稳定后再放开到外部限流。 */
+#define DCDC_STARTUP_POWER_CALC_MIN_V 1.0f                                                    /* DCDC启动功率限流计算最小输入电压：避免输入电压异常接近0时发生除0或算出无效大电流。 */
+#define DCDC_TARGET_UNSET_EPSILON 0.1f                                                        /* 外部目标未初始化判断阈值：TargetVoltage/TargetCurrent接近0时保持当前运行目标。 */
+#define ILOOP_INTEGRAL_MAX 0.15f                                                              // 电流环积分最大限幅_未用
 
-#define V_BUS_TARGET V_ // 母线目标电压 48V
-#define V_BUS_MAX_LINIT (V_ + 10.0f)
-#define V_IN_MAX_LIMIT 15.0f                // 未用
-#define V_IN_MIN_LIMIT 12.0f                // 5 gai
-#define I_MAX_LIMIT 6.0f                    // 最大输入电流
-#define I_CRITICAL_LIMIT 20.0f              // 尖峰电流
-#define DCDC_LEB_CURRENT_SPIKE_DELTA_A 3.0f /* LEB电流尖峰判断阈值：当前输入电流比上一可信值突高超过该值时，认为可能采到MOS开关噪声 */
-#define DCDC_LEB_HOLD_MAX_TICKS 2U          /* LEB最多连续保持2个10kHz控制周期，避免真实电流上升时被长期隐藏 */
-#define DCDC_DEBUG_LOG_INTERVAL_MS 500U     /* DCDC调试快照打印周期：由100ms低频任务调用，实际500ms输出一次，避免影响10kHz控制中断 */
-#define DCDC_DCM_OV_DEADBAND_V 0.5f         /* DCM输出过压修正死区：输出只高出目标0.5V以内不降duty，避免轻微ADC抖动导致占空比来回跳。 */
-#define DCDC_DCM_OV_TRIM_KP 0.02f           /* DCM输出过压修正比例：输出每高1V，先尝试降低1% duty，用于验证DCM轻载是否缺少电压反馈。 */
-#define DCDC_DCM_OV_TRIM_MAX 0.12f          /* DCM输出过压最大修正量：单次计算最多降低8% duty，避免过压较大时把输出瞬间拉塌。 */
-#define ILOOP_INTEGRAL_MAX 0.15f            // 电流环积分最大限幅_未用
-
-float V_BUS_VOLTAGE = V_;      // 目标输出电压值，可通过485调整
-float I_IN_ELECTRICITY = 6.0f; // 目标输入电流值，可通过485调整 // 16
+float gDcdcTargetVoltage = DCDC_DEFAULT_TARGET_VOLTAGE_V;                          /* DCDC运行目标电压：外部请求经过限幅和斜率限制后同步到该值，控制环统一使用该值。 */
+float gDcdcInputCurrentLimit = 8.0f;                                               /* DCDC输入电流运行限值：后续由外部TargetCurrent限幅后同步，用于输入恒流和限流判断。 */
+static volatile float gDcdcRequestedTargetVoltage = DCDC_DEFAULT_TARGET_VOLTAGE_V; /* DCDC外部请求目标电压：由DCDC_SetTargets()写入，ISR内再限幅和斜坡同步到运行目标。 */
+static volatile float gDcdcRequestedInputCurrentLimit = 8.0f;                      /* DCDC外部请求输入限流：由DCDC_SetTargets()写入，避免外部直接改控制环运行限值。 */
 
 /* 电压环PID (100Hz) - 需根据实测整定 */
 static PID_Controller_t voltage_loop = {
@@ -72,12 +102,12 @@ static PID_Controller_t current_loop = {
     .integral_min = -0.15f};
 
 /* 斜率控制 - 每周期增量 (100kHz) */
-#define SLEW_UP_PER_CYCLE (2.0f / ISR_FREQ)   // 2A/s = 0.00002A/周期
-#define SLEW_DOWN_PER_CYCLE (1.0f / ISR_FREQ) // 10A/s = 0.0001A/周期
+#define SLEW_UP_PER_CYCLE (2.0f / ISR_FREQ)    // 2A/s = 0.00002A/周期
+#define SLEW_DOWN_PER_CYCLE (10.0f / ISR_FREQ) // 电流参考下降斜率：负载快速减小时按10A/s降低，减少输出电压过冲
 
 /* 电流环执行周期对应的斜率增量 */
 #define SLEW_UP (SLEW_UP_PER_CYCLE * CURRENT_LOOP_DIV)     // 0.00004A/电流环周期
-#define SLEW_DOWN (SLEW_DOWN_PER_CYCLE * CURRENT_LOOP_DIV) // 0.0002A/电流环周期
+#define SLEW_DOWN (SLEW_DOWN_PER_CYCLE * CURRENT_LOOP_DIV) // 电流环单次下降步进，随CURRENT_LOOP_DIV自动换算
 
 /* 停止参数 */
 #define STOP_SLOPE 5.0f       // 停止斜率 (A/s)
@@ -101,16 +131,193 @@ static uint16_t volt_loop_counter = 0;
 static uint8_t current_loop_counter = 0;
 
 /* 控制变量 */
-static float i_ref_target = 0.0f;  // 电压环输出的目标电流
-static float i_ref_ramped = 0.0f;  // 经过斜率限制后的目标电流
-static float v_in_previous = 0.0f; // 前次输入电压 (用于跌落补偿)
-static float duty_cycle = 0.0f;    // 当前占空比
+static float i_ref_target = 0.0f;      // 电压环输出的目标电流
+static float i_ref_ramped = 0.0f;      // 经过斜率限制后的目标电流
+static float v_in_previous = 0.0f;     // 前次输入电压 (用于跌落补偿)
+static float duty_cycle = 0.0f;        // 当前占空比
+static float gDutyPrevious = DUTY_MIN; /* duty限速上一周期输出值：启动/停止时复位到最小占空比，避免从旧占空比突跳。 */
 
 static void PID_ResetIntegral(PID_Controller_t *pid);
 static void PID_ClampIntegral(PID_Controller_t *pid, float clamp_value);
 static float PID_Compute(PID_Controller_t *pid, float error, bool enable_integral);
+/* 对外部目标做上下限保护，避免上位机或寄存器误写超出本板安全范围。 */
+static float DCDC_ClampTargetValue(float value, float minValue, float maxValue);
+/* 对运行目标做斜率限制，避免目标电压或输入限流在运行中阶跃。 */
+static float DCDC_SlewTargetValue(float currentValue, float targetValue, float step);
+/* 计算启动阶段有效输入限流，避免启动时直接按外部10A限流猛拉输入功率。 */
+static float DCDC_GetStartupInputCurrentLimit(float inputVoltage);
+/* 从DCDC外部请求目标同步内部运行目标，启动前可立即同步，运行中按斜率同步。 */
+static void DCDC_UpdateRunTargets(bool allowImmediate);
 extern void update_system_data(void);
 static SystemState_t dcdc_log_last_state = SYS_IDLE;
+
+/**
+ * @brief 对DCDC外部目标值做上下限保护。
+ * @param value 需要限幅的目标值，单位由调用方决定。
+ * @param minValue 允许的最小值。
+ * @param maxValue 允许的最大值。
+ * @retval 限幅后的目标值。
+ * @note 只做简单边界保护，不改变目标变化速度；用于避免上位机或寄存器误写超出本板安全范围。
+ */
+static float DCDC_ClampTargetValue(float value, float minValue, float maxValue)
+{
+    float clampedValue = value;
+
+    /* 外部目标先进入本板安全边界，后续控制环只使用边界内的值。 */
+    if (clampedValue < minValue)
+    {
+        clampedValue = minValue;
+    }
+    else if (clampedValue > maxValue)
+    {
+        clampedValue = maxValue;
+    }
+    else
+    {
+        /* 目标已经在安全范围内，不需要额外处理。 */
+    }
+
+    return clampedValue;
+}
+
+/**
+ * @brief 按固定斜率让运行目标跟随外部目标。
+ * @param currentValue 当前DCDC内部运行目标。
+ * @param targetValue 外部请求目标经过限幅后的值。
+ * @param step 单次允许变化量，通常由每秒斜率除以ISR频率得到。
+ * @retval 本次更新后的DCDC内部运行目标。
+ * @note 用于防止48V直接切到30V、或30V直接切到48V时，电压环目标阶跃过大导致过冲或掉压。
+ */
+static float DCDC_SlewTargetValue(float currentValue, float targetValue, float step)
+{
+    float nextValue = currentValue;
+    float deltaValue = targetValue - currentValue;
+
+    /* 外部目标比当前值高很多时，每个控制周期只允许上升一个固定步长。 */
+    if (deltaValue > step)
+    {
+        nextValue = currentValue + step;
+    }
+    /* 外部目标比当前值低很多时，每个控制周期只允许下降一个固定步长。 */
+    else if (deltaValue < (-step))
+    {
+        nextValue = currentValue - step;
+    }
+    else
+    {
+        /* 目标差值已经小于单步变化量，直接贴合目标避免长期留下微小误差。 */
+        nextValue = targetValue;
+    }
+
+    return nextValue;
+}
+
+/**
+ * @brief 计算启动阶段实际允许使用的输入限流。
+ * @param inputVoltage 当前DCDC输入电压，单位V。
+ * @retval 启动阶段有效输入限流，单位A。
+ * @note 启动阶段按输入功率限制换算电流，再与外部TargetCurrent取较小值；这样用户设置10A仍保留为运行目标，但启动瞬间不会直接按10A拉功率级。
+ */
+static float DCDC_GetStartupInputCurrentLimit(float inputVoltage)
+{
+    float startupCurrentLimit = gDcdcInputCurrentLimit;
+    float voltageForCalc = inputVoltage;
+
+    /* 输入电压异常偏低时不直接参与除法，避免算出过大的启动电流上限。 */
+    if (voltageForCalc < DCDC_STARTUP_POWER_CALC_MIN_V)
+    {
+        voltageForCalc = DCDC_STARTUP_POWER_CALC_MIN_V;
+    }
+
+    startupCurrentLimit = DCDC_STARTUP_INPUT_POWER_LIMIT_W / voltageForCalc;
+
+    /* 启动限流不能超过外部设置值，避免用户设置小电流时被功率限制反向放大。 */
+    if (startupCurrentLimit > gDcdcInputCurrentLimit)
+    {
+        startupCurrentLimit = gDcdcInputCurrentLimit;
+    }
+
+    /* 保留最低限流边界，避免输入电压很高时启动限流被算得过小导致无法爬升。 */
+    if (startupCurrentLimit < DCDC_INPUT_CURRENT_LIMIT_MIN_A)
+    {
+        startupCurrentLimit = DCDC_INPUT_CURRENT_LIMIT_MIN_A;
+    }
+
+    return startupCurrentLimit;
+}
+
+/**
+ * @brief 从DCDC外部请求目标同步内部运行目标。
+ * @param allowImmediate true表示立即同步，false表示按斜率缓慢同步。
+ * @retval 无。
+ * @note 启动前允许立即接收请求目标；运行中必须按斜率变化，避免上位机大跨度改目标造成电压环阶跃。
+ */
+static void DCDC_UpdateRunTargets(bool allowImmediate)
+{
+    float requestedVoltage = gDcdcRequestedTargetVoltage;
+    float requestedCurrentLimit = gDcdcRequestedInputCurrentLimit;
+
+    /* 请求电压接近0时认为外部还没有写入有效目标，保留DCDC内部默认值，避免上电被0V误覆盖。 */
+    if (requestedVoltage > DCDC_TARGET_UNSET_EPSILON)
+    {
+        float limitedVoltage = DCDC_ClampTargetValue(requestedVoltage,
+                                                     DCDC_TARGET_VOLTAGE_MIN_V,
+                                                     DCDC_TARGET_VOLTAGE_MAX_V);
+
+        if (allowImmediate)
+        {
+            gDcdcTargetVoltage = limitedVoltage;
+        }
+        else
+        {
+            gDcdcTargetVoltage = DCDC_SlewTargetValue(gDcdcTargetVoltage,
+                                                      limitedVoltage,
+                                                      DCDC_TARGET_VOLTAGE_SLEW_STEP);
+        }
+    }
+
+    /* 请求限流接近0时认为外部还没有写入有效限流，继续使用DCDC内部默认限流，避免误写0A导致无法启动。 */
+    if (requestedCurrentLimit > DCDC_TARGET_UNSET_EPSILON)
+    {
+        float limitedCurrentLimit = DCDC_ClampTargetValue(requestedCurrentLimit,
+                                                          DCDC_INPUT_CURRENT_LIMIT_MIN_A,
+                                                          DCDC_INPUT_CURRENT_LIMIT_MAX_A);
+
+        if (allowImmediate)
+        {
+            gDcdcInputCurrentLimit = limitedCurrentLimit;
+        }
+        else
+        {
+            gDcdcInputCurrentLimit = DCDC_SlewTargetValue(gDcdcInputCurrentLimit,
+                                                          limitedCurrentLimit,
+                                                          DCDC_INPUT_CURRENT_LIMIT_SLEW_STEP);
+        }
+    }
+}
+
+/**
+ * @brief 设置DCDC外部请求目标。
+ * @param targetVoltage 请求输出目标电压，单位V。
+ * @param inputCurrentLimit 请求输入限流目标，单位A。
+ * @retval 无。
+ * @note 本函数只接收请求值，不直接改变控制环运行目标；真正使用前会由DCDC_UpdateRunTargets()做限幅和变化率限制。
+ */
+void DCDC_SetTargets(float targetVoltage, float inputCurrentLimit)
+{
+#if (SWO_LOG_DCDC_SNAPSHOT_ENABLE != 0U)
+    /* 目标写入事件只在外部设置时打印，便于确认UI/Modbus写入是否真的进入DCDC驱动入口。 */
+    SWO_LogEventI32("DCDC",
+                    "setT10",
+                    (int32_t)(targetVoltage * 10.0f),
+                    (int32_t)(inputCurrentLimit * 10.0f),
+                    (int32_t)system_state);
+#endif
+
+    /* 外部入口只更新请求值，避免上位机写寄存器时直接造成控制目标阶跃。 */
+    gDcdcRequestedTargetVoltage = targetVoltage;
+    gDcdcRequestedInputCurrentLimit = inputCurrentLimit;
+}
 
 static void DCDC_LogStateChange(SystemState_t next_state, uint32_t reason)
 {
@@ -123,20 +330,24 @@ static void DCDC_LogStateChange(SystemState_t next_state, uint32_t reason)
 /************************************************************
  *                     DCDC控制主中断
  ************************************************************/
-static uint8_t skip_cnt = 0U;           /* LEB电流样本保持计数：只影响控制用电流，不跳过整个DCDC ISR */
-static float leb_last_i_input = 0.0f;   /* 上一次可信输入电流，LEB期间供电流环和模式判断使用 */
-static bool leb_i_input_ready = false;  /* 可信输入电流是否已经初始化，避免第一次采样被误判为尖峰 */
-static float gDcmVoltageTrimDbg = 0.0f; /* DCM输出过压扣减duty调试值，500ms SWO快照读取，禁止在10kHz中断内直接打印。 */
-static float gDcmOverVoltageDbg = 0.0f; /* DCM输出高于目标的电压差调试值，单位V，用于判断过压修正是否触发。 */
-static float gDcmCorrectionDbg = 0.0f;  /* DCM电流参考补偿duty调试值，用于和过压扣减量一起判断最终duty来源。 */
-static float v_ref_soft = 0.0f;         // 软启动实时目标电压
-float ff = 0.0f, fb = 0.0f;             // 前馈
+static uint8_t skip_cnt = 0U;            /* LEB电流样本保持计数：只影响控制用电流，不跳过整个DCDC ISR */
+static float leb_last_i_input = 0.0f;    /* 上一次可信输入电流，LEB期间供电流环和模式判断使用 */
+static bool leb_i_input_ready = false;   /* 可信输入电流是否已经初始化，避免第一次采样被误判为尖峰 */
+static float gDcmVoltageTrimDbg = 0.0f;  /* DCM输出过压扣减duty调试值，500ms SWO快照读取，禁止在10kHz中断内直接打印。 */
+static float gDcmOverVoltageDbg = 0.0f;  /* DCM输出高于目标的电压差调试值，单位V，用于判断过压修正是否触发。 */
+static float gDcmCorrectionDbg = 0.0f;   /* DCM电流参考补偿duty调试值，用于和过压扣减量一起判断最终duty来源。 */
+static float gDcmSlowVoltageTrim = 0.0f; /* DCM慢速降duty修正量：只在轻载持续过压时累加，用于避免一次性大幅扣duty导致过流。 */
+static float v_ref_soft = 0.0f;          // 软启动实时目标电压
+float ff = 0.0f, fb = 0.0f;              // 前馈
 uint16_t debug_step = 0;
 float duty_cyclexx = 0.0f;
 float duty_cycle1x = 0.0f;
 
 /**
- * @brief DCDC控制中断服务程序
+ * @brief DCDC控制中断服务程序。
+ * @param 无。
+ * @retval 无。
+ * @note 由10kHz定时中断周期调用，内部完成保护判断、软启动、CV/CC控制、DCM修正和PWM占空比更新；禁止在本函数内做阻塞打印。
  */
 void DCDC_Control_ISR(void)
 {
@@ -144,24 +355,20 @@ void DCDC_Control_ISR(void)
     float i_input = 0.0f;      /* ADC原始输入电流，单位A，硬保护仍然使用该值 */
     float i_input_ctrl = 0.0f; /* LEB处理后的控制用输入电流，只给电流环/模式判断使用 */
     float v_bus = 0.0f;        /* 母线输出电压，单位V */
-                               //		return ;
-    /* ========== 2. 安全底线检查 ========== */
-
-    // LEB前沿消隐
-    //    if (skip_cnt > 0)
-    //    {
-    //        // mos刚打开时噪声高，选择跳过
-    //        skip_cnt--;
-    //        return;
-    //    }
 
     /* ========== 1. 高速采样 (必须最先执行) ========== */
     ADC_Process_DCDC_FastData();
+
+    /* 运行中同步外部目标：上位机大跨度改目标时，内部目标按斜率跟随，避免控制目标突跳。 */
+    DCDC_UpdateRunTargets(false);
 
     v_input = DCDC_Voltage_IN; // 输入电压 (电堆电压)
     i_input = DCDC_Current_IN; // 输入电流
     v_bus = DCDC_Voltage_OUT;  // 母线输出电压
     i_input_ctrl = i_input;
+    float effectiveInputCurrentLimit = (system_state == SYS_STARTUP)
+                                           ? DCDC_GetStartupInputCurrentLimit(v_input)
+                                           : gDcdcInputCurrentLimit; /* 启动阶段使用按输入功率换算的安全限流，运行后恢复外部设置的输入限流。 */
 
     /* LEB只处理控制用电流：MOS开关尖峰通常表现为输入电流突高，硬过流保护仍使用原始i_input */
     if (system_state == SYS_IDLE)
@@ -265,7 +472,7 @@ void DCDC_Control_ISR(void)
             // voltage_loop.integral = 0.0f;
 
             /* 检查是否停止完成 */
-            // if (i_input <= STOP_CURRENT_MIN && v_bus <= V_BUS_VOLTAGE)
+            // if (i_input <= STOP_CURRENT_MIN && v_bus <= gDcdcTargetVoltage)
             if (i_input <= STOP_CURRENT_MIN && v_bus <= (v_input + 5.0f))
             {
                 /* 电流已降到阈值以下，完全停止 */
@@ -277,7 +484,7 @@ void DCDC_Control_ISR(void)
         }
 
         /* 计算电压误差 */
-        float voltage_error = V_BUS_VOLTAGE - v_bus;
+        float voltage_error = gDcdcTargetVoltage - v_bus;
 
         /* 积分分离策略 (图片要求)：
          * 1. 限流模式下停止积分
@@ -298,11 +505,11 @@ void DCDC_Control_ISR(void)
 
         /* 计算电压环PID输出 (目标电流) */
         i_ref_target = PID_Compute(&voltage_loop, voltage_error, enable_integral);
-        PID_ClampIntegral(&voltage_loop, I_IN_ELECTRICITY); // gai2
+        PID_ClampIntegral(&voltage_loop, effectiveInputCurrentLimit); // gai2
 
-        if (i_ref_target > I_IN_ELECTRICITY)
+        if (i_ref_target > effectiveInputCurrentLimit)
         {
-            i_ref_target = I_IN_ELECTRICITY;
+            i_ref_target = effectiveInputCurrentLimit;
         }
         else if (i_ref_target < 0.0f)
         {
@@ -316,11 +523,15 @@ void DCDC_Control_ISR(void)
             {
                 /* 软启动完成条件：电压接近目标值且电流稳定 */
                 // 1. 让参考电压从当前实际输入电压缓慢爬升到目标电压
-                if (v_ref_soft < V_BUS_TARGET)
+                if (v_ref_soft < gDcdcTargetVoltage)
                 {
                     v_ref_soft += 0.05f; // 每 10ms 增加 0.5V
+                    if (v_ref_soft > gDcdcTargetVoltage)
+                    {
+                        v_ref_soft = gDcdcTargetVoltage;
+                    }
                 }
-                else if (v_bus > (V_BUS_TARGET * 0.9f) && i_input_ctrl < (I_MAX_LIMIT * 0.5f))
+                else if (v_bus > (gDcdcTargetVoltage * 0.9f) && i_input_ctrl < (I_MAX_LIMIT * 0.5f))
                 {
                     system_state = SYS_RUN_CV;
                     DCDC_LogStateChange(system_state, 13U);
@@ -328,6 +539,21 @@ void DCDC_Control_ISR(void)
                 // 2. 使用这个爬升的 v_ref_soft 进行计算
                 float voltage_error = v_ref_soft - v_bus;
                 i_ref_target = PID_Compute(&voltage_loop, voltage_error, true);
+                PID_ClampIntegral(&voltage_loop, effectiveInputCurrentLimit);
+
+                if (i_ref_target > effectiveInputCurrentLimit)
+                {
+                    /* 启动阶段即使用户设置10A，也先按输入功率限制电压环目标，降低软启动过压风险。 */
+                    i_ref_target = effectiveInputCurrentLimit;
+                }
+                else if (i_ref_target < 0.0f)
+                {
+                    i_ref_target = 0.0f;
+                }
+                else
+                {
+                    /* 电压环目标已经在启动安全限流范围内，不需要额外处理。 */
+                }
             }
 
             /* 模式切换逻辑：
@@ -335,15 +561,15 @@ void DCDC_Control_ISR(void)
              * 条件2：实际电流已达限值 或
              * 条件3：启动过程中电流过大
              */
-            else if (i_ref_target >= I_IN_ELECTRICITY || i_input_ctrl >= I_IN_ELECTRICITY)
+            else if (i_ref_target >= effectiveInputCurrentLimit || i_input_ctrl >= effectiveInputCurrentLimit)
             {
                 /* 切换到恒流模式 */
                 system_state = SYS_RUN_CC;
                 DCDC_LogStateChange(system_state, 14U);
-                i_ref_target = I_IN_ELECTRICITY;
+                i_ref_target = effectiveInputCurrentLimit;
 
                 /* 积分钳位：防止积分饱和 (图片要求) */
-                PID_ClampIntegral(&voltage_loop, I_IN_ELECTRICITY); // gaipwm
+                PID_ClampIntegral(&voltage_loop, effectiveInputCurrentLimit); // gaipwm
             }
             else
             {
@@ -369,6 +595,9 @@ current_loop_section:
 
         /* ----- 4.1 分段式斜率控制 ----- */
         float delta_current = i_ref_target - i_ref_ramped;
+        float rampVoltageTarget = (system_state == SYS_STARTUP) ? v_ref_soft : gDcdcTargetVoltage; /* 电流斜坡使用的当前目标：启动时跟随软启动目标，运行时使用动态输出目标。 */
+        float rampOverVoltage = v_bus - rampVoltageTarget;                                         /* 输出超过当前目标的电压差：用于减载瞬间快速降低输入电流参考。 */
+        float rampUnderVoltage = rampVoltageTarget - v_bus;                                        /* 输出低于当前目标的电压差：用于加载瞬间快速提高输入电流参考。 */
 
         if (system_state == SYS_STOPPING)
         {
@@ -386,14 +615,35 @@ current_loop_section:
                 }
             }
         }
+        else if ((rampOverVoltage > DCDC_OV_FAST_DROP_START_V) && (i_ref_ramped > 0.0f))
+        {
+            /* 负载快速变轻时，电压环和普通下降斜率可能来不及把输入功率降下来；此处直接快降i_ref_ramped，优先避免输出过压。 */
+            if (i_ref_ramped > DCDC_OV_FAST_DROP_STEP)
+            {
+                i_ref_ramped -= DCDC_OV_FAST_DROP_STEP;
+            }
+            else
+            {
+                i_ref_ramped = 0.0f;
+            }
+        }
         else
         {
             if (delta_current > 0.0f)
             {
-                /* 上升斜率：2A/s (较慢，保护膜电极) */
-                if (delta_current > SLEW_UP)
+                float slewUpStep = SLEW_UP; /* 默认使用普通升流斜率，只有确认欠压且输入电流还有余量时才临时加快。 */
+
+                if ((rampUnderVoltage > DCDC_UV_FAST_RISE_START_V) &&
+                    (i_input_ctrl < (effectiveInputCurrentLimit - DCDC_UV_FAST_RISE_MARGIN_A)))
                 {
-                    i_ref_ramped += SLEW_UP;
+                    /* 负载快速加重时，普通2A/s升流太慢会导致输出掉压；此处只加快追赶i_ref_target，不越过电压环目标。 */
+                    slewUpStep = DCDC_UV_FAST_RISE_STEP;
+                }
+
+                /* 升流斜率：正常按2A/s保护输入侧，输出明显欠压时临时加快，减少负载快切掉压。 */
+                if (delta_current > slewUpStep)
+                {
+                    i_ref_ramped += slewUpStep;
                 }
                 else
                 {
@@ -418,8 +668,8 @@ current_loop_section:
         /* 确保斜坡值在合理范围内 */
         if (i_ref_ramped < 0.0f)
             i_ref_ramped = 0.0f;
-        if (i_ref_ramped > I_MAX_LIMIT)
-            i_ref_ramped = I_MAX_LIMIT;
+        if (i_ref_ramped > effectiveInputCurrentLimit)
+            i_ref_ramped = effectiveInputCurrentLimit;
 
         /* ----- 4.2 自适应前馈计算 ----- */
         /* 基础前馈：D_ff = 1 - (V_in / V_out)   前馈 (Feedforward) */
@@ -427,7 +677,7 @@ current_loop_section:
         float duty_ff = DUTY_MIN;
 
         // 关键点：软启动时，前馈要跟随 v_ref_soft 爬升
-        float current_v_target = (system_state == SYS_STARTUP) ? v_ref_soft : V_BUS_TARGET;
+        float current_v_target = (system_state == SYS_STARTUP) ? v_ref_soft : gDcdcTargetVoltage;
 
         if (current_v_target > (v_input + 1.0f)) // 只有目标大于输入时才计算前馈（防除以0或负值）
         {
@@ -477,6 +727,7 @@ current_loop_section:
             /* 修正点：停机时，前馈 duty_ff 必须随斜坡 i_ref_ramped 同步萎缩 */
             if (system_state == SYS_STOPPING)
             {
+                gDcmSlowVoltageTrim = 0.0f; /* 停机过程不保留轻载慢速扣减，避免下次启动继承旧的低duty状态。 */
                 // 利用 i_ref_ramped 从当前值降到 0 的过程，把 duty_ff 压低
                 // 这里的 1.0f 是你的 STOP_CURRENT_MIN，保证斜坡接近 0 时占空比也接近 0
                 duty_cycle = (duty_ff * (i_ref_ramped / STOP_CURRENT_MIN)) + dcm_correction;
@@ -485,7 +736,12 @@ current_loop_section:
             {
                 float dcmVoltageTrim = 0.0f;                     /* DCM电压修正量：只在输出高于目标时扣减占空比，默认不修正。 */
                 float dcmOverVoltage = v_bus - current_v_target; /* 输出超目标电压：大于0表示输出已经高于当前目标，需要减少输入能量。 */
-                gDcmOverVoltageDbg = dcmOverVoltage;             /* 记录本周期输出超目标电压，负值说明输出仍低于目标。 */
+                float dcmTotalVoltageTrim = 0.0f;                /* DCM总扣减量：快速过压修正和慢速轻载修正相加后统一参与duty计算。 */
+                bool dcmSlowTrimAllowed = ((system_state == SYS_RUN_CV) &&
+                                           (g_sys_data.is_dcm == true) &&
+                                           (i_ref_target <= DCDC_DCM_OV_SLOW_TRIM_I_REF_MAX_A) &&
+                                           (i_ref_ramped <= DCDC_DCM_OV_SLOW_TRIM_I_REF_MAX_A)); /* 只有稳定进入恒压、确认为DCM且电压环/电流斜坡几乎不再要电流时，才允许慢速降duty，避免启动阶段误介入。 */
+                gDcmOverVoltageDbg = dcmOverVoltage;                                             /* 记录本周期输出超目标电压，负值说明输出仍低于目标。 */
 
                 if (dcmOverVoltage > DCDC_DCM_OV_DEADBAND_V) /* 只有超过死区才处理，避免ADC噪声或小波动频繁影响duty。 */
                 {
@@ -497,8 +753,33 @@ current_loop_section:
                     }
                 }
 
-                gDcmVoltageTrimDbg = dcmVoltageTrim;                    /* 记录本周期实际扣减的duty，日志按10000倍输出。 */
-                duty_cycle = duty_ff + dcm_correction - dcmVoltageTrim; /* 保留原前馈和电流修正，但输出高于目标时主动扣一点duty。 */
+                if ((dcmOverVoltage > DCDC_DCM_OV_SLOW_TRIM_START_V) && dcmSlowTrimAllowed)
+                {
+                    /* 持续轻载过压时，说明快速trim已经不够；慢慢追加扣减，避免像直接把MAX调到0.18那样冲击电流环。 */
+                    gDcmSlowVoltageTrim += DCDC_DCM_OV_SLOW_TRIM_UP_STEP;
+
+                    if (gDcmSlowVoltageTrim > DCDC_DCM_OV_SLOW_TRIM_MAX)
+                    {
+                        /* 慢速修正只做小范围验证，封顶后不再继续降duty，避免轻载调参扩散成新的过流风险。 */
+                        gDcmSlowVoltageTrim = DCDC_DCM_OV_SLOW_TRIM_MAX;
+                    }
+                }
+                else if ((dcmOverVoltage < DCDC_DCM_OV_DEADBAND_V) || (!dcmSlowTrimAllowed))
+                {
+                    /* 电压已经回到死区，或者电压环重新需要电流时，释放慢速扣减，避免负载加重后输出被压低。 */
+                    if (gDcmSlowVoltageTrim > DCDC_DCM_OV_SLOW_TRIM_DOWN_STEP)
+                    {
+                        gDcmSlowVoltageTrim -= DCDC_DCM_OV_SLOW_TRIM_DOWN_STEP;
+                    }
+                    else
+                    {
+                        gDcmSlowVoltageTrim = 0.0f;
+                    }
+                }
+
+                dcmTotalVoltageTrim = dcmVoltageTrim + gDcmSlowVoltageTrim;
+                gDcmVoltageTrimDbg = dcmVoltageTrim;                         /* 记录本周期实际扣减的duty，日志按10000倍输出。 */
+                duty_cycle = duty_ff + dcm_correction - dcmTotalVoltageTrim; /* 保留原前馈和电流修正，持续轻载过压时额外慢慢降低有效duty。 */
             }
 
             // duty_cycle = duty_ff + dcm_correction;
@@ -508,6 +789,7 @@ current_loop_section:
         }
         else
         {
+            gDcmSlowVoltageTrim = 0.0f; /* 退出DCM后立即清零慢速扣减，CCM由电流环闭环控制，不沿用轻载修正量。 */
             /* ----- 4.3 电流环反馈控制 ----- */
             float current_error = i_ref_ramped - i_input_ctrl;
 
@@ -522,7 +804,7 @@ current_loop_section:
             {
                 // 强制让占空比随斜坡衰减，打破前馈的“保底”效应
                 // 否则 duty_ff 始终约为 0.68，电流根本减不下来
-                duty_cycle = (duty_ff + duty_fb) * (i_ref_ramped / I_IN_ELECTRICITY);
+                duty_cycle = (duty_ff + duty_fb) * (i_ref_ramped / gDcdcInputCurrentLimit);
             }
             else
             {
@@ -531,35 +813,40 @@ current_loop_section:
             // duty_cycle = duty_ff + duty_fb;
         }
 
-        if (system_state != SYS_STARTUP)
+        if (system_state == SYS_IDLE)
         {
-            static float duty_previous = 0.45f; // 初始值建议设为启动时的占空比 //0.68
+            gDutyPrevious = DUTY_MIN; /* 待机时预置下一次启动的限速起点，避免继承上次运行的高占空比。 */
+        }
+        else
+        {
+            float dutyUpDelta = DCDC_DUTY_SLEW_RUN_UP;     /* duty上升限速：默认按运行态加能量速度处理。 */
+            float dutyDownDelta = DCDC_DUTY_SLEW_RUN_DOWN; /* duty下降限速：默认按运行态卸载速度处理。 */
+            float dutyStep = 0.0f;                         /* 本周期期望duty相对上一周期的变化量，用于做斜率限制。 */
 
-            float duty_delta = 0.0002f; // 步进限幅：10kHz频率 0.0001f
-            // 根据不同状态设置不同的步进速度
             if (system_state == SYS_STARTUP)
             {
-                duty_delta = 0.00005f; // 开机时极慢，像丝绸一样滑进去，防止过冲
+                dutyUpDelta = DCDC_DUTY_SLEW_STARTUP; /* 启动时加duty最慢，降低带载启动输入电流冲击。 */
+                dutyDownDelta = DUTY_MAX;             /* 启动时降duty不再慢限速，避免DCM过压反馈被限速挡住。 */
             }
             else if (system_state == SYS_STOPPING)
             {
-                duty_delta = 0.001f; // 关机时放开限制，允许快速卸载电流保护 MOS
+                dutyUpDelta = DCDC_DUTY_SLEW_STOP;   /* 停机过程通常不需要加duty，保留同一限速值避免异常突变。 */
+                dutyDownDelta = DCDC_DUTY_SLEW_STOP; /* 停机时允许更快降低duty，避免关断过程拖太久。 */
             }
 
-            float duty_step = duty_cycle - duty_previous;
+            dutyStep = duty_cycle - gDutyPrevious;
 
-            /* 2. 变化率平滑限幅逻辑 */
-            if (duty_step > duty_delta)
+            /* 状态相关限速：运行态区分加能量和减能量，负载突降时允许更快降低duty以抑制过压。 */
+            if (dutyStep > dutyUpDelta)
             {
-                duty_cycle = duty_previous + duty_delta;
+                duty_cycle = gDutyPrevious + dutyUpDelta;
             }
-            else if (duty_step < -duty_delta)
+            else if (dutyStep < -dutyDownDelta)
             {
-                duty_cycle = duty_previous - duty_delta;
+                duty_cycle = gDutyPrevious - dutyDownDelta;
             }
 
-            /* 3. 更新记录，用于下一次运行比较 */
-            duty_previous = duty_cycle;
+            gDutyPrevious = duty_cycle; /* 记录限速后的duty，下一次中断从这个实际控制值继续平滑变化。 */
         }
 
         /* ----- 4.5 占空比限幅 ----- */
@@ -608,7 +895,10 @@ current_loop_section:
  *                     系统初始化函数
  ************************************************************/
 /**
- * @brief DCDC控制系统初始化
+ * @brief DCDC控制系统初始化。
+ * @param 无。
+ * @retval 无。
+ * @note 上电或系统初始化阶段调用一次，用于复位状态机、控制环积分、LEB采样状态、DCM慢速修正和PWM输出。
  */
 void DCDC_System_Init(void)
 {
@@ -624,6 +914,9 @@ void DCDC_System_Init(void)
     skip_cnt = 0U;
     leb_last_i_input = 0.0f;
     leb_i_input_ready = false;
+    gDcmSlowVoltageTrim = 0.0f;  /* 初始化时清除DCM慢速扣减，保证每次上电从已知占空比状态开始。 */
+    gDutyPrevious = DUTY_MIN;    /* 初始化时复位duty限速记忆值，保证首次启动从最小占空比开始。 */
+    DCDC_UpdateRunTargets(true); /* 初始化阶段立即接收外部有效目标；如果外部还未写入，则保留DCDC默认目标。 */
     duty_cycle = 0.0f;
     duty_cycle1x = 0;
     duty_cyclexx = 0;
@@ -635,8 +928,10 @@ void DCDC_System_Init(void)
 }
 
 /**
- * @brief 启动DCDC转换器
- * @note 执行软启动过程
+ * @brief 启动DCDC转换器。
+ * @param 无。
+ * @retval 无。
+ * @note 仅在SYS_IDLE状态有效；调用后进入SYS_STARTUP，由DCDC_Control_ISR()按10kHz节拍执行软启动和duty限速。
  */
 
 void DCDC_Start(void)
@@ -645,20 +940,24 @@ void DCDC_Start(void)
     {
 
         /* 软启动初始化 */
+        g_sys_data.error_code = DCDC_OK; /* 新一轮启动已被接受，先清除DCDC内部旧故障，避免上一次保护结果污染本次UI和日志诊断。 */
         i_ref_ramped = 0.0f;
 
-        i_ref_target = I_IN_ELECTRICITY * 0.1f; // 从10%限流开始
+        DCDC_UpdateRunTargets(true); /* 启动前立即同步一次目标，保证软启动从当前上位机设置值开始爬坡。 */
+        ADC_Process_DCDC_FastData(); /* 启动限流按当前输入电压换算，先刷新一次ADC，避免使用上一次运行残留采样。 */
+        i_ref_target = DCDC_GetStartupInputCurrentLimit(DCDC_Voltage_IN) * 0.1f; // 从10%启动安全限流开始
         debug_step = 0;
         /* 重置积分器 */
         PID_ResetIntegral(&voltage_loop);
         PID_ResetIntegral(&current_loop);
 
-        ADC_Process_DCDC_FastData();
         v_ref_soft = DCDC_Voltage_IN;
         v_in_previous = DCDC_Voltage_IN;
         skip_cnt = 0U;
         leb_last_i_input = DCDC_Current_IN;
         leb_i_input_ready = true;
+        gDcmSlowVoltageTrim = 0.0f; /* 每次启动前清除上一次轻载修正，避免旧值影响软启动爬升。 */
+        gDutyPrevious = DUTY_MIN;   /* 每次启动前复位duty限速起点，避免从上次运行占空比突跳。 */
 
         system_state = SYS_STARTUP;
         DCDC_LogStateChange(system_state, 11U);
@@ -687,7 +986,10 @@ void DCDC_SoftStop(void)
 }
 
 /**
- * @brief 停止DCDC转换器
+ * @brief 停止DCDC转换器。
+ * @param 无。
+ * @retval 无。
+ * @note 立即关闭PWM并复位控制状态；用于保护关断或软停完成后的最终停机，不做延时等待。
  */
 void DCDC_Stop(void)
 {
@@ -700,6 +1002,8 @@ void DCDC_Stop(void)
     skip_cnt = 0U;
     leb_last_i_input = 0.0f;
     leb_i_input_ready = false;
+    gDcmSlowVoltageTrim = 0.0f; /* 停止后清除DCM慢速扣减，避免重新启动时继承轻载运行残留。 */
+    gDutyPrevious = DUTY_MIN;   /* 停止后复位duty限速记忆值，确保下次启动重新平滑爬升。 */
     duty_cycle = 0.0f;
 }
 
@@ -736,6 +1040,30 @@ void DCDC_DebugLogTask_100ms(void)
                     (int32_t)(i_ref_ramped * 10.0f),
                     (int32_t)(duty_cycle1x * 10000.0f));
 
+    /* 目标电压链路快照：req为外部请求，run为DCDC运行目标，soft为启动软目标，全部按0.1V输出。 */
+    SWO_LogEventI32("DCDC",
+                    "tgt10",
+                    (int32_t)(gDcdcRequestedTargetVoltage * 10.0f),
+                    (int32_t)(gDcdcTargetVoltage * 10.0f),
+                    (int32_t)(v_ref_soft * 10.0f));
+
+    /* 输入限流链路快照：req为外部请求限流，run为DCDC运行限流，err为DCDC内部故障码。 */
+    SWO_LogEventI32("DCDC",
+                    "lim10",
+                    (int32_t)(gDcdcRequestedInputCurrentLimit * 10.0f),
+                    (int32_t)(gDcdcInputCurrentLimit * 10.0f),
+                    (int32_t)g_sys_data.error_code);
+
+    if (system_state == SYS_STARTUP)
+    {
+        /* 启动限流快照：eff为启动有效限流，vin为当前输入电压，tar为电压环目标电流，全部按0.1单位输出。 */
+        SWO_LogEventI32("DCDC",
+                        "stLim10",
+                        (int32_t)(DCDC_GetStartupInputCurrentLimit(DCDC_Voltage_IN) * 10.0f),
+                        (int32_t)(DCDC_Voltage_IN * 10.0f),
+                        (int32_t)(i_ref_target * 10.0f));
+    }
+
     /* 前馈/反馈和LEB状态：用于判断当前是否被采样尖峰或反馈项影响。 */
     SWO_LogEventI32("DCDC",
                     "pid10k",
@@ -749,6 +1077,13 @@ void DCDC_DebugLogTask_100ms(void)
                     (int32_t)(gDcmVoltageTrimDbg * 10000.0f),
                     (int32_t)(gDcmOverVoltageDbg * 10.0f),
                     (int32_t)(gDcmCorrectionDbg * 10000.0f));
+
+    /* DCM慢速修正观察量：slow为慢速扣减，total为快速+慢速扣减，用于判断轻载是否被进一步压住。 */
+    SWO_LogEventI32("DCDC",
+                    "dcmSlow10k",
+                    (int32_t)(gDcmSlowVoltageTrim * 10000.0f),
+                    (int32_t)((gDcmVoltageTrimDbg + gDcmSlowVoltageTrim) * 10000.0f),
+                    (int32_t)g_sys_data.is_dcm);
 
     /* 状态和故障码：用于和系统状态机、保护链日志对齐。 */
     SWO_LogEventI32("DCDC",

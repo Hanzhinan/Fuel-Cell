@@ -37,8 +37,8 @@ extern "C" {
 /* 目标输出电压上限：单位 0.1V，540 表示 54.0V。 */
 #define MODBUS_TARGET_OUTPUT_VOLTAGE_10X_MAX 540U
 
-/* 输入电流上限：单位 0.1A，50 表示 5.0A。 */
-#define MODBUS_INPUT_CURRENT_10X_MAX 50U
+/* 输入电流上限：单位 0.1A，140 表示 14.0A；这里只校验 Modbus 写入值，DCDC 内部仍会独立限幅。 */
+#define MODBUS_INPUT_CURRENT_10X_MAX 140U
 
 /* 保持寄存器地址：系统控制命令寄存器。 */
 #define REG_SYS_CONTROL 0x0000U
@@ -295,6 +295,9 @@ uint8_t ModbusRegisters_ShouldSyncUiInject(uint16_t regAddr, uint16_t regValue);
 
 /* 写入单个保持寄存器，并执行对应的控制副作用。 */
 void ModbusRegisters_SetHoldingValue(uint16_t regAddr, uint16_t regValue);
+
+/* 0x10 整帧写入完成后，如目标电压/输入限流发生变化，则统一提交 DCDC 目标。 */
+void ModbusRegisters_CommitDcdcTargetsIfTouched(uint16_t startAddr, uint16_t regCount);
 
 /* 同步 UI 注入缓存为当前实时值，通常在注入开关从 0 写 1 前调用。 */
 void ModbusRegisters_SyncUiInject(void);
