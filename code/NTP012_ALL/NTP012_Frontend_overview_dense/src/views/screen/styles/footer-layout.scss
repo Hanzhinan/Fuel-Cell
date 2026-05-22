@@ -1,0 +1,82 @@
+.quick-footer {
+  grid-template-columns: minmax(0, 1fr) 590px;
+  align-items: stretch;
+  padding: 10px 16px;
+}
+.quick-section {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+.quick-section > strong,
+.target-box > strong {
+  color: #1b2944;
+  font-size: 14px;
+}
+.quick-section > strong {
+  line-height: 1;
+}
+.quick-actions {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(118px, 1fr));
+  gap: 12px;
+  min-width: 0;
+}
+.quick-actions button {
+  min-width: 0;
+  height: 54px;
+  grid-template-columns: 38px minmax(0, 1fr);
+  grid-template-rows: 1fr 1fr;
+  place-items: center start;
+  column-gap: 8px;
+  padding: 0 14px;
+}
+.quick-actions button::before {
+  content: "";
+  grid-row: 1 / 3;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: #eef5ff;
+  box-shadow: inset 0 0 0 1px #dbe8ff;
+}
+.quick-actions .success::before {
+  background: #eafaf1;
+  box-shadow: inset 0 0 0 1px #c9efd9;
+}
+.quick-actions .danger::before,
+.quick-actions .solid::before {
+  background: #fff0ee;
+  box-shadow: inset 0 0 0 1px #ffd6d1;
+}
+.quick-actions span {
+  align-self: end;
+  font-size: 15px;
+  line-height: 1.1;
+}
+.quick-actions small {
+  align-self: start;
+  font-size: 12px;
+}
+.target-box {
+  display: grid;
+  grid-template-columns: auto auto auto 86px;
+  align-content: center;
+  align-items: center;
+  gap: 14px;
+}
+.target-box > strong {
+  display: grid;
+  gap: 2px;
+  min-width: 160px;
+}
+.target-box > strong small {
+  color: #7f8aa0;
+  font-size: 11px;
+  font-weight: 600;
+}
+.target-box b {
+  min-width: 72px;
+  padding: 7px 12px;
+  text-align: center;
+}

@@ -13,9 +13,21 @@
       </div>
     </div>
     <div class="target-box">
-      <strong>目标设置 <small>仅供参考，详细设置请前往【设置】页</small></strong>
-      <span>目标电压 <b>{{ targetVoltage.toFixed(1) }} V</b></span>
-      <span>目标电流 <b>{{ targetCurrent.toFixed(1) }} A</b></span>
+      <strong>目标输出/输入设置 <small>仅供参考，详细设置请前往【设置】页</small></strong>
+      <label class="target-field">
+        <span>目标输出电压</span>
+        <div class="target-input-wrap">
+          <input v-model.number="targetVoltage" type="number" min="0" max="54" step="0.1" :disabled="targetApplyBusy" />
+          <em>V</em>
+        </div>
+      </label>
+      <label class="target-field">
+        <span>输入电流</span>
+        <div class="target-input-wrap">
+          <input v-model.number="targetCurrent" type="number" min="0" max="14" step="0.1" :disabled="targetApplyBusy" />
+          <em>A</em>
+        </div>
+      </label>
       <button class="primary-action" type="button" :disabled="targetApplyBusy" @click="$emit('applyTargetSettings')">{{ targetApplyBusy ? '应用中...' : '应用' }}</button>
     </div>
   </footer>
@@ -27,14 +39,15 @@ import AppIcon from './AppIcon.vue';
 
 type SystemControlAction = 'poweron' | 'shutdown' | 'reset' | 'emergencyStop';
 
+const targetVoltage = defineModel<number>('targetVoltage', { required: true });
+const targetCurrent = defineModel<number>('targetCurrent', { required: true });
+
 defineProps<{
   serialStatusText: string;
   serialDebugTitle: string;
   serialConnectionState: SerialConnectionState;
   controlCommandBusy: string | null;
   targetApplyBusy: boolean;
-  targetVoltage: number;
-  targetCurrent: number;
 }>();
 
 defineEmits<{

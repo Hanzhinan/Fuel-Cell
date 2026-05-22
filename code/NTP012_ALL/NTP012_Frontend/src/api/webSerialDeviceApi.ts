@@ -61,7 +61,7 @@ let stopChunkSync: (() => void) | null = null;
 let pollTimer: ReturnType<typeof setInterval> | null = null;
 let pollTimeoutTimer: ReturnType<typeof setTimeout> | null = null;
 let pollInFlight = false;
-let activePollIntervalMs = 500;
+let activePollIntervalMs = 300;
 let lastPollSentAt = 0;
 const writeAckWaiters: WriteAckWaiter[] = [];
 const pollIdleWaiters = new Set<() => void>();
@@ -284,7 +284,7 @@ const pollSnapshotOnce = async (): Promise<void> => {
 const startPolling = (pollIntervalMs: number): void => {
   stopPolling();
 
-  const intervalMs = Math.max(200, Math.round(pollIntervalMs || 500));
+  const intervalMs = Math.max(200, Math.round(pollIntervalMs || 300));
   activePollIntervalMs = intervalMs;
   pollTimer = setInterval(() => {
     void pollSnapshotOnce().catch((error) => {
@@ -308,7 +308,7 @@ export const connectBrowserSerial = async (
     stopBits: options.stopBits,
   });
 
-  startPolling(options.pollIntervalMs ?? 500);
+  startPolling(options.pollIntervalMs ?? 300);
   await pollSnapshotOnce();
 };
 

@@ -1,5 +1,5 @@
 <template>
-  <article class="panel-card">
+  <article class="panel-card startup-trace-card">
     <div class="panel-head"><h2>启动链路追踪</h2></div>
     <div class="trace-mini arrow-trace">
       <div v-for="step in steps" :key="step.name" :class="['step', step.status]">

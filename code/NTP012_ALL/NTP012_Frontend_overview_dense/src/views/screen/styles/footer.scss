@@ -1,0 +1,137 @@
+.quick-footer {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 620px;
+  gap: 16px;
+  align-items: center;
+  margin: 0 14px 10px;
+  padding: 12px 16px;
+  border-radius: 16px;
+}
+.quick-actions {
+  gap: 14px;
+}
+.quick-actions button {
+  min-width: 150px;
+  height: 58px;
+  display: grid;
+  place-items: center;
+  border: 1px solid #dfe7f3;
+  border-radius: 14px;
+  background: #fff;
+  color: #33415f;
+  box-shadow: 0 8px 20px rgba(54, 82, 130, 0.05);
+}
+.quick-actions button:disabled {
+  opacity: 0.58;
+  box-shadow: none;
+}
+.quick-actions span {
+  font-size: 16px;
+  font-weight: 900;
+}
+.quick-actions small {
+  color: #77839a;
+}
+.quick-actions .success span {
+  color: #16a265;
+}
+.quick-actions .danger span {
+  color: var(--red);
+}
+.quick-actions .solid {
+  border-color: #ffd7d2;
+  background: #fff7f6;
+}
+.target-box {
+  justify-content: space-between;
+  gap: 16px;
+  padding-left: 18px;
+  border-left: 1px solid var(--line);
+}
+.target-box span {
+  color: #627089;
+}
+.target-box b {
+  display: inline-block;
+  min-width: 78px;
+  margin-left: 8px;
+  padding: 8px 12px;
+  border: 1px solid #dfe7f3;
+  border-radius: 10px;
+  color: var(--text);
+  background: #f8fbff;
+}
+.target-field {
+  min-width: 96px;
+  display: grid;
+  gap: 4px;
+  color: #627089;
+  font-size: 13px;
+}
+.target-field > span {
+  text-align: center;
+}
+.target-input-wrap {
+  width: 112px;
+  height: 40px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 4px;
+  padding: 0 10px;
+  border: 1px solid #dfe7f3;
+  border-radius: 10px;
+  background: #f8fbff;
+}
+.target-input-wrap input {
+  min-width: 0;
+  width: 100%;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 18px;
+  font-weight: 900;
+  text-align: right;
+}
+.target-input-wrap em {
+  color: var(--text);
+  font-style: normal;
+  font-size: 18px;
+  font-weight: 900;
+}
+.target-input-wrap input:disabled,
+.target-input-wrap input:disabled + em {
+  opacity: 0.58;
+}
+.primary-action {
+  height: 40px;
+  padding: 0 22px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--blue);
+  color: #fff;
+  font-weight: 800;
+}
+.status-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  column-gap: 26px;
+  row-gap: 8px;
+  margin: 0 14px 10px;
+  padding: 6px 18px;
+  border-radius: 14px;
+  color: #61708a;
+  font-size: 12px;
+}
+.status-footer span {
+  display: inline-flex;
+  align-items: center;
+  min-width: max-content;
+}
+.status-footer b {
+  color: #18a76d;
+}

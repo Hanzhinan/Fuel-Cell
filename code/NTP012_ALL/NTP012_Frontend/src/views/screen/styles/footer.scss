@@ -61,6 +61,50 @@
   color: var(--text);
   background: #f8fbff;
 }
+.target-field {
+  min-width: 96px;
+  display: grid;
+  gap: 4px;
+  color: #627089;
+  font-size: 13px;
+}
+.target-field > span {
+  text-align: center;
+}
+.target-input-wrap {
+  width: 112px;
+  height: 40px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 4px;
+  padding: 0 10px;
+  border: 1px solid #dfe7f3;
+  border-radius: 10px;
+  background: #f8fbff;
+}
+.target-input-wrap input {
+  min-width: 0;
+  width: 100%;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 18px;
+  font-weight: 900;
+  text-align: right;
+}
+.target-input-wrap em {
+  color: var(--text);
+  font-style: normal;
+  font-size: 18px;
+  font-weight: 900;
+}
+.target-input-wrap input:disabled,
+.target-input-wrap input:disabled + em {
+  opacity: 0.58;
+}
 .primary-action {
   height: 40px;
   padding: 0 22px;

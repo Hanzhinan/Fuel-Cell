@@ -1,0 +1,1143 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>NTP012 总览紧凑版效果图</title>
+  <style>
+    :root {
+      --bg: #f5f8fc;
+      --panel: #ffffff;
+      --line: #dbe6f4;
+      --line-soft: #edf3fa;
+      --text: #17243a;
+      --muted: #6f7f98;
+      --blue: #2b74ff;
+      --cyan: #05a8c2;
+      --green: #17b978;
+      --orange: #ff8a00;
+      --red: #ff4d4f;
+      --purple: #7b4dff;
+      --shadow: 0 18px 42px rgba(20, 54, 93, .08);
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      background:
+        linear-gradient(rgba(210, 225, 246, .38) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(210, 225, 246, .38) 1px, transparent 1px),
+        var(--bg);
+      background-size: 24px 24px;
+      font-family: "Microsoft YaHei", "PingFang SC", Arial, sans-serif;
+      color: var(--text);
+    }
+
+    .canvas {
+      width: 1920px;
+      height: 1080px;
+      position: relative;
+      overflow: hidden;
+      background:
+        linear-gradient(rgba(210, 225, 246, .28) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(210, 225, 246, .28) 1px, transparent 1px),
+        #f7faff;
+      background-size: 24px 24px;
+    }
+
+    .topbar {
+      position: absolute;
+      left: 0;
+      top: 0;
+      right: 0;
+      height: 54px;
+      background: rgba(255, 255, 255, .96);
+      border-bottom: 1px solid var(--line);
+      display: flex;
+      align-items: center;
+      padding: 0 18px;
+      gap: 14px;
+    }
+
+    .brand-icon {
+      width: 34px;
+      height: 34px;
+      border: 1px solid #9db4d1;
+      clip-path: polygon(50% 0, 94% 25%, 94% 75%, 50% 100%, 6% 75%, 6% 25%);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-weight: 900;
+      font-size: 13px;
+      color: #13253f;
+      background: #fff;
+    }
+
+    .brand {
+      display: flex;
+      flex-direction: column;
+      width: 300px;
+      gap: 3px;
+    }
+
+    .brand strong {
+      font-size: 18px;
+      letter-spacing: 0;
+    }
+
+    .brand span {
+      color: var(--muted);
+      font-size: 11px;
+      word-spacing: 8px;
+    }
+
+    .top-spacer { flex: 1; }
+
+    .pill {
+      height: 28px;
+      border: 1px solid var(--line);
+      background: #fff;
+      border-radius: 999px;
+      padding: 0 13px;
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      color: #41506a;
+      font-size: 12px;
+      white-space: nowrap;
+    }
+
+    .dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--green);
+      flex: 0 0 auto;
+    }
+
+    .sidebar {
+      position: absolute;
+      left: 10px;
+      top: 64px;
+      bottom: 84px;
+      width: 72px;
+      border: 1px solid var(--line);
+      background: rgba(255,255,255,.94);
+      border-radius: 14px;
+      box-shadow: var(--shadow);
+      padding: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .side-btn {
+      height: 44px;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: #41506a;
+      font-size: 15px;
+      font-weight: 800;
+      background: #fff;
+    }
+
+    .side-btn.active {
+      color: var(--blue);
+      border-color: var(--blue);
+      box-shadow: inset 3px 0 0 var(--blue);
+    }
+
+    .side-collapse {
+      margin-top: auto;
+      height: 28px;
+      border: 1px solid var(--line);
+      border-radius: 9px;
+      text-align: center;
+      line-height: 26px;
+      color: #8190a8;
+    }
+
+    .tabs {
+      position: absolute;
+      left: 96px;
+      top: 64px;
+      right: 12px;
+      height: 42px;
+      border: 1px solid var(--line);
+      background: rgba(255,255,255,.96);
+      border-radius: 14px 14px 0 0;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 7px 12px;
+    }
+
+    .tab {
+      min-width: 80px;
+      height: 26px;
+      border: 1px solid var(--line);
+      border-radius: 7px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 12px;
+      font-weight: 700;
+      color: #2d3d58;
+      background: #fff;
+    }
+
+    .tab.active {
+      color: #0f57ce;
+      border-color: #79a9ff;
+      box-shadow: inset 0 -2px 0 var(--blue);
+    }
+
+    .content {
+      position: absolute;
+      left: 96px;
+      top: 106px;
+      right: 12px;
+      bottom: 84px;
+      border: 1px solid var(--line);
+      border-top: 0;
+      background: rgba(255,255,255,.9);
+      border-radius: 0 0 14px 14px;
+      padding: 12px;
+      overflow: hidden;
+    }
+
+    .page-title {
+      height: 44px;
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .page-title h1 {
+      margin: 0;
+      font-size: 19px;
+      line-height: 24px;
+    }
+
+    .page-title p {
+      margin: 2px 0 0;
+      color: var(--muted);
+      font-size: 12px;
+    }
+
+    .actions {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+    }
+
+    .button {
+      height: 28px;
+      padding: 0 12px;
+      border-radius: 8px;
+      border: 1px solid var(--line);
+      background: #fff;
+      color: #42526d;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-weight: 700;
+      font-size: 12px;
+    }
+
+    .button.blue {
+      border-color: var(--blue);
+      background: var(--blue);
+      color: #fff;
+    }
+
+    .grid {
+      display: grid;
+      gap: 10px;
+    }
+
+    .top-grid {
+      grid-template-columns: 340px minmax(500px, 1fr) 470px;
+      height: 116px;
+    }
+
+    .card {
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      background: #fff;
+      box-shadow: 0 10px 28px rgba(20, 54, 93, .045);
+      overflow: hidden;
+    }
+
+    .status-card {
+      display: grid;
+      grid-template-columns: 82px 1fr;
+      align-items: center;
+      padding: 12px 16px;
+      gap: 8px;
+    }
+
+    .shield {
+      width: 58px;
+      height: 68px;
+      background: linear-gradient(180deg, #1ed481, #13b976);
+      clip-path: polygon(50% 0, 88% 15%, 88% 52%, 50% 100%, 12% 52%, 12% 15%);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: #fff;
+      font-size: 30px;
+      font-weight: 900;
+    }
+
+    .status-main small {
+      color: var(--muted);
+      font-size: 12px;
+      font-weight: 700;
+    }
+
+    .status-main h2 {
+      margin: 1px 0 2px;
+      color: #16b973;
+      font-size: 28px;
+      line-height: 30px;
+    }
+
+    .kv-row {
+      display: flex;
+      align-items: baseline;
+      gap: 9px;
+      line-height: 1.2;
+      font-size: 12px;
+      color: #41506a;
+    }
+
+    .kv-row b {
+      font-size: 22px;
+      color: #10203a;
+    }
+
+    .tiny-tags {
+      margin-top: 6px;
+      display: flex;
+      gap: 5px;
+      flex-wrap: wrap;
+    }
+
+    .tag {
+      padding: 2px 7px;
+      border-radius: 999px;
+      background: #eef5ff;
+      color: #2468d8;
+      border: 1px solid #d7e8ff;
+      font-size: 10px;
+      font-weight: 700;
+    }
+
+    .card-title {
+      height: 32px;
+      padding: 10px 12px 0;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-weight: 800;
+      font-size: 13px;
+    }
+
+    .card-sub {
+      color: var(--muted);
+      font-weight: 600;
+      font-size: 11px;
+    }
+
+    .power-flow {
+      padding: 8px 12px 12px;
+      display: grid;
+      grid-template-columns: 1fr 26px 1fr 26px 1fr;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .flow-node {
+      height: 64px;
+      border: 1px solid var(--line);
+      border-radius: 9px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      background: #fbfdff;
+    }
+
+    .flow-node label {
+      font-size: 11px;
+      color: var(--muted);
+      font-weight: 700;
+    }
+
+    .flow-node strong {
+      margin-top: 2px;
+      font-size: 18px;
+      color: #182941;
+    }
+
+    .flow-node.output strong { color: var(--orange); }
+    .arrow { color: #0daa7b; text-align: center; font-weight: 900; }
+
+    .diag-list {
+      padding: 8px 12px 12px;
+      display: grid;
+      gap: 6px;
+    }
+
+    .diag-row {
+      display: grid;
+      grid-template-columns: 1fr auto;
+      gap: 12px;
+      align-items: center;
+      min-height: 18px;
+      border-bottom: 1px solid var(--line-soft);
+      font-size: 12px;
+      color: #50617b;
+    }
+
+    .diag-row:last-child { border-bottom: 0; }
+    .diag-row b { color: var(--text); }
+    .diag-row .danger { color: var(--red); font-weight: 900; }
+
+    .metric-shell {
+      margin-top: 10px;
+      height: 152px;
+      display: grid;
+      grid-template-columns: 1fr .56fr;
+      gap: 10px;
+    }
+
+    .metric-board {
+      padding: 10px;
+    }
+
+    .metric-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 8px;
+    }
+
+    .metric-head strong {
+      font-size: 13px;
+    }
+
+    .metric-grid.stack { grid-template-columns: repeat(6, 1fr); }
+    .metric-grid.bus { grid-template-columns: repeat(3, 1fr); }
+
+    .metric-tile {
+      min-height: 104px;
+      border: 1px solid var(--line);
+      border-radius: 9px;
+      padding: 10px;
+      display: grid;
+      grid-template-rows: auto auto 1fr;
+      gap: 4px;
+      background: #fbfdff;
+      overflow: hidden;
+    }
+
+    .metric-label {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      color: #50617b;
+      font-size: 11px;
+      font-weight: 800;
+      white-space: nowrap;
+    }
+
+    .icon-line {
+      width: 18px;
+      height: 18px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--blue);
+      font-size: 13px;
+      font-weight: 900;
+    }
+
+    .metric-value {
+      font-size: 21px;
+      line-height: 26px;
+      font-weight: 900;
+      color: #15253e;
+    }
+
+    .metric-value span {
+      font-size: 11px;
+      color: #566983;
+      margin-left: 3px;
+      font-weight: 800;
+    }
+
+    .spark {
+      width: 100%;
+      height: 28px;
+      align-self: end;
+    }
+
+    .lower {
+      margin-top: 10px;
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 470px;
+      gap: 10px;
+      height: 502px;
+    }
+
+    .charts {
+      display: grid;
+      grid-template-rows: 256px 236px;
+      gap: 10px;
+    }
+
+    .chart-card {
+      position: relative;
+      padding: 10px 12px;
+    }
+
+    .chart-head {
+      height: 34px;
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 12px;
+    }
+
+    .chart-title strong {
+      font-size: 14px;
+    }
+
+    .chart-title div {
+      margin-top: 2px;
+      color: var(--muted);
+      font-size: 11px;
+    }
+
+    .switches {
+      display: flex;
+      gap: 4px;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      padding: 2px;
+      background: #fbfdff;
+    }
+
+    .switches span {
+      height: 22px;
+      min-width: 42px;
+      border-radius: 6px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 11px;
+      color: #65748d;
+      font-weight: 800;
+    }
+
+    .switches .on {
+      background: #eaf3ff;
+      color: var(--blue);
+    }
+
+    .chart-area {
+      position: absolute;
+      left: 12px;
+      right: 12px;
+      top: 48px;
+      bottom: 12px;
+    }
+
+    .chart-area svg { width: 100%; height: 100%; display: block; }
+
+    .legend {
+      display: flex;
+      gap: 12px;
+      align-items: center;
+      color: #53657f;
+      font-size: 11px;
+      font-weight: 700;
+    }
+
+    .legend i {
+      width: 7px;
+      height: 7px;
+      display: inline-block;
+      border-radius: 50%;
+      margin-right: 4px;
+      vertical-align: middle;
+    }
+
+    .right-stack {
+      display: grid;
+      grid-template-rows: 134px 142px 206px;
+      gap: 10px;
+    }
+
+    .chain {
+      padding: 10px 12px;
+    }
+
+    .chain-list {
+      margin-top: 12px;
+      display: grid;
+      grid-template-columns: repeat(6, 1fr);
+      gap: 8px;
+      align-items: start;
+    }
+
+    .chain-step {
+      text-align: center;
+      position: relative;
+      color: #50617b;
+      font-size: 11px;
+      font-weight: 800;
+    }
+
+    .chain-step:not(:last-child)::after {
+      content: "→";
+      position: absolute;
+      right: -9px;
+      top: 14px;
+      color: #8ea0ba;
+    }
+
+    .circle {
+      margin: 0 auto 5px;
+      width: 30px;
+      height: 30px;
+      border-radius: 50%;
+      border: 1px solid #ffd28b;
+      background: #fff8e9;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: #f59a18;
+    }
+
+    .circle.ok {
+      color: #14b878;
+      border-color: #9deac9;
+      background: #effcf6;
+    }
+
+    .chain-step small {
+      display: block;
+      color: var(--muted);
+      margin-top: 1px;
+      font-size: 10px;
+      font-weight: 700;
+    }
+
+    .alarm {
+      padding: 10px 12px;
+    }
+
+    .alarm-list {
+      margin-top: 8px;
+      display: grid;
+      gap: 6px;
+    }
+
+    .alarm-row {
+      height: 28px;
+      display: grid;
+      grid-template-columns: 46px 1fr auto;
+      align-items: center;
+      gap: 8px;
+      border-bottom: 1px solid var(--line-soft);
+      font-size: 12px;
+    }
+
+    .badge {
+      border-radius: 999px;
+      padding: 2px 8px;
+      font-weight: 900;
+      font-size: 10px;
+      text-align: center;
+    }
+
+    .badge.red { color: var(--red); background: #fff1f0; }
+    .badge.orange { color: var(--orange); background: #fff7e8; }
+    .badge.blue { color: var(--blue); background: #eaf3ff; }
+
+    .maint {
+      padding: 10px 12px;
+    }
+
+    .maint-grid {
+      margin-top: 10px;
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 8px;
+    }
+
+    .mini {
+      min-height: 56px;
+      border: 1px solid var(--line);
+      border-radius: 9px;
+      padding: 8px;
+      display: flex;
+      gap: 8px;
+      align-items: center;
+      background: #fbfdff;
+    }
+
+    .mini-icon {
+      width: 28px;
+      height: 28px;
+      border-radius: 8px;
+      background: #eef5ff;
+      color: var(--blue);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-weight: 900;
+      flex: 0 0 auto;
+    }
+
+    .mini strong {
+      display: block;
+      font-size: 12px;
+    }
+
+    .mini span {
+      display: block;
+      color: var(--muted);
+      font-size: 10px;
+      margin-top: 2px;
+    }
+
+    .bottombar {
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      height: 76px;
+      background: rgba(255,255,255,.96);
+      border-top: 1px solid var(--line);
+      padding: 9px 14px;
+      display: grid;
+      grid-template-columns: 1fr 156px 156px 156px 156px 340px;
+      gap: 9px;
+      align-items: center;
+    }
+
+    .quick {
+      height: 48px;
+      border: 1px solid var(--line);
+      border-radius: 9px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 0 12px;
+      background: #fff;
+    }
+
+    .quick-title {
+      display: block;
+      font-size: 13px;
+      font-weight: 900;
+    }
+
+    .quick-sub {
+      display: block;
+      margin-top: 2px;
+      font-size: 10px;
+      color: var(--muted);
+    }
+
+    .quick.start .mini-icon { color: #12b777; background: #eafaf3; }
+    .quick.stop .mini-icon { color: var(--red); background: #fff1f0; }
+    .quick.reset .mini-icon { color: var(--blue); background: #eaf3ff; }
+    .quick.emergency { border-color: #ffd5d1; background: #fff8f7; }
+    .quick.emergency .mini-icon { color: var(--red); background: #fff1f0; }
+
+    .target {
+      height: 48px;
+      border-left: 1px solid var(--line);
+      display: grid;
+      grid-template-columns: 1fr 72px 72px 70px;
+      gap: 8px;
+      align-items: center;
+      padding-left: 12px;
+    }
+
+    .target b {
+      display: block;
+      font-size: 12px;
+    }
+
+    .target small {
+      color: var(--muted);
+      font-size: 10px;
+    }
+
+    .target-value {
+      height: 36px;
+      border: 1px solid var(--line);
+      border-radius: 9px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: #f7fbff;
+      font-size: 15px;
+      font-weight: 900;
+    }
+
+    .apply {
+      height: 36px;
+      border-radius: 9px;
+      color: #fff;
+      background: var(--blue);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-weight: 900;
+      font-size: 13px;
+    }
+
+    .footer-status {
+      position: absolute;
+      left: 14px;
+      right: 14px;
+      bottom: 2px;
+      height: 14px;
+      display: grid;
+      grid-template-columns: repeat(6, 1fr);
+      color: #6f7f98;
+      font-size: 9px;
+    }
+  </style>
+</head>
+<body>
+  <div class="canvas">
+    <header class="topbar">
+      <div class="brand-icon">H₂</div>
+      <div class="brand">
+        <strong>风氢源科技 <span style="font-size:13px;color:#17243a;margin-left:10px;">氢燃料电池控制系统</span></strong>
+        <span>安全 · 高效 · 智能 · 可靠</span>
+      </div>
+      <div class="top-spacer"></div>
+      <div class="pill"><i class="dot"></i> 串口/485 已连接</div>
+      <div class="pill">最近帧 21:44:02</div>
+      <div class="pill">2026-05-20 21:44:12</div>
+      <div class="pill"><b style="color:#2b74ff">搜索</b> 参数 / 告警 / 功能</div>
+      <div class="pill">告警 3</div>
+      <div class="pill">管理员</div>
+    </header>
+
+    <aside class="sidebar">
+      <div class="side-btn active">▦</div>
+      <div class="side-btn">⌁</div>
+      <div class="side-btn">▤</div>
+      <div class="side-btn">⚙</div>
+      <div class="side-collapse">‹</div>
+    </aside>
+
+    <nav class="tabs">
+      <div class="tab">首页</div>
+      <div class="tab active">总览</div>
+      <div class="tab">诊断 ×</div>
+      <div class="tab">日志 ×</div>
+      <div class="tab">设置 ×</div>
+    </nav>
+
+    <main class="content">
+      <div class="page-title">
+        <div>
+          <h1>系统总览</h1>
+          <p>紧凑模式：同屏显示运行结论、核心指标、曲线、告警与启动链路</p>
+        </div>
+        <div class="actions">
+          <div class="button">抓取快照</div>
+          <div class="button">导出诊断包</div>
+          <div class="button blue">紧凑总览</div>
+        </div>
+      </div>
+
+      <section class="grid top-grid">
+        <div class="card status-card">
+          <div class="shield">✓</div>
+          <div class="status-main">
+            <small>运行结论</small>
+            <h2>保护中</h2>
+            <div class="kv-row">系统状态 <b>SYSTEM_STANDBY</b></div>
+            <div class="kv-row">运行计时 <b>00:00:30</b></div>
+            <div class="tiny-tags">
+              <span class="tag">串口485</span>
+              <span class="tag">Modbus v5</span>
+              <span class="tag">轮询 0.3s</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-title">
+            <span>功率总览</span>
+            <span class="card-sub">电堆侧 → DCDC → 母线侧</span>
+          </div>
+          <div class="power-flow">
+            <div class="flow-node">
+              <label>电堆侧</label>
+              <strong>13.8 W</strong>
+            </div>
+            <div class="arrow">→</div>
+            <div class="flow-node">
+              <label>DCDC</label>
+              <strong>待机</strong>
+            </div>
+            <div class="arrow">→</div>
+            <div class="flow-node output">
+              <label>母线输出</label>
+              <strong>15.5 W</strong>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-title">
+            <span>开发诊断信息</span>
+            <span class="card-sub">代表码 / 保护 / 通信</span>
+          </div>
+          <div class="diag-list">
+            <div class="diag-row"><span>当前代表故障</span><b class="danger">进氢欠压保护 (0x0204)</b></div>
+            <div class="diag-row"><span>最近代表故障</span><b>进氢欠压</b></div>
+            <div class="diag-row"><span>保护来源 / 触发计数</span><b>旧保护链 / 1</b></div>
+            <div class="diag-row"><span>DCDC 原始故障码</span><b>无故障 (0x00)</b></div>
+          </div>
+        </div>
+      </section>
+
+      <section class="metric-shell">
+        <div class="card metric-board">
+          <div class="metric-head">
+            <strong>电堆侧核心指标</strong>
+            <span class="card-sub">电压、电流、功率、风扇、温度、供氢压力</span>
+          </div>
+          <div class="grid metric-grid stack">
+            <div class="metric-tile">
+              <div class="metric-label"><span class="icon-line">V</span>电堆电压</div>
+              <div class="metric-value">19.7<span>V</span></div>
+              <svg class="spark" viewBox="0 0 140 28"><path d="M0 16 L25 18 L50 18 L75 17 L100 14 L125 16 L140 15" fill="none" stroke="#18b778" stroke-width="3"/></svg>
+            </div>
+            <div class="metric-tile">
+              <div class="metric-label"><span class="icon-line">A</span>电堆电流</div>
+              <div class="metric-value">0.7<span>A</span></div>
+              <svg class="spark" viewBox="0 0 140 28"><path d="M0 18 L25 18 L50 18 L75 18 L100 18 L125 18 L140 18" fill="none" stroke="#2b74ff" stroke-width="3"/></svg>
+            </div>
+            <div class="metric-tile">
+              <div class="metric-label"><span class="icon-line" style="color:#ff8a00">P</span>电堆功率</div>
+              <div class="metric-value">13.8<span>W</span></div>
+              <svg class="spark" viewBox="0 0 140 28"><path d="M0 15 L25 16 L50 18 L75 17 L100 17 L125 14 L140 17" fill="none" stroke="#ff7a1a" stroke-width="3"/></svg>
+            </div>
+            <div class="metric-tile">
+              <div class="metric-label"><span class="icon-line">F</span>电堆风扇</div>
+              <div class="metric-value">0<span>%</span></div>
+              <svg class="spark" viewBox="0 0 140 28"><path d="M0 20 L140 20" fill="none" stroke="#5093ff" stroke-width="3"/></svg>
+            </div>
+            <div class="metric-tile">
+              <div class="metric-label"><span class="icon-line" style="color:#ff7a1a">T</span>电堆温度</div>
+              <div class="metric-value">26.0<span>℃</span></div>
+              <svg class="spark" viewBox="0 0 140 28"><path d="M0 19 L25 18 L50 18 L75 18 L100 17 L125 17 L140 17" fill="none" stroke="#22c08f" stroke-width="3"/></svg>
+            </div>
+            <div class="metric-tile">
+              <div class="metric-label"><span class="icon-line" style="color:#13b776">H</span>供氢压力</div>
+              <div class="metric-value">19.0<span>kPa</span></div>
+              <svg class="spark" viewBox="0 0 140 28"><path d="M0 21 L35 21 L70 21 L86 8 L104 21 L120 21 L140 9" fill="none" stroke="#15aa75" stroke-width="3"/></svg>
+            </div>
+          </div>
+        </div>
+
+        <div class="card metric-board">
+          <div class="metric-head">
+            <strong>DCDC / 母线侧</strong>
+            <span class="card-sub">输出到系统母线</span>
+          </div>
+          <div class="grid metric-grid bus">
+            <div class="metric-tile">
+              <div class="metric-label"><span class="icon-line" style="color:#7b4dff">V</span>母线电压</div>
+              <div class="metric-value">19.4<span>V</span></div>
+              <svg class="spark" viewBox="0 0 140 28"><path d="M0 16 L35 17 L70 16 L105 16 L140 15" fill="none" stroke="#894eff" stroke-width="3"/></svg>
+            </div>
+            <div class="metric-tile">
+              <div class="metric-label"><span class="icon-line">A</span>母线电流</div>
+              <div class="metric-value">0.8<span>A</span></div>
+              <svg class="spark" viewBox="0 0 140 28"><path d="M0 18 L35 18 L70 18 L105 18 L140 18" fill="none" stroke="#6e4bff" stroke-width="3"/></svg>
+            </div>
+            <div class="metric-tile">
+              <div class="metric-label"><span class="icon-line" style="color:#ff8a00">P</span>母线功率</div>
+              <div class="metric-value">15.5<span>W</span></div>
+              <svg class="spark" viewBox="0 0 140 28"><path d="M0 16 L35 18 L70 17 L105 14 L140 16" fill="none" stroke="#ff7a1a" stroke-width="3"/></svg>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="lower">
+        <div class="charts">
+          <div class="card chart-card">
+            <div class="chart-head">
+              <div class="chart-title">
+                <strong>电压 / 电流实时曲线</strong>
+                <div>同卡上下分区，节省高度；底部时间条用于查看局部波动</div>
+              </div>
+              <div style="display:flex; gap:14px; align-items:center;">
+                <div class="legend">
+                  <span><i style="background:#2b74ff"></i>系统电压</span>
+                  <span><i style="background:#7b4dff"></i>电堆电压</span>
+                  <span><i style="background:#0bb8c7"></i>系统电流</span>
+                  <span><i style="background:#17b978"></i>电堆电流</span>
+                </div>
+                <div class="switches"><span class="on">实时</span><span>5分钟</span></div>
+              </div>
+            </div>
+            <div class="chart-area">
+              <svg viewBox="0 0 1000 190" preserveAspectRatio="none">
+                <defs>
+                  <linearGradient id="brushA" x1="0" x2="0" y1="0" y2="1">
+                    <stop offset="0" stop-color="#8dbbff" stop-opacity=".55"/>
+                    <stop offset="1" stop-color="#8dbbff" stop-opacity=".18"/>
+                  </linearGradient>
+                </defs>
+                <g stroke="#e7eef8" stroke-width="1">
+                  <path d="M40 15 H990 M40 40 H990 M40 65 H990 M40 90 H990 M40 115 H990 M40 140 H990"/>
+                  <path d="M120 15 V140 M280 15 V140 M440 15 V140 M600 15 V140 M760 15 V140 M920 15 V140"/>
+                </g>
+                <g fill="#7d8fa9" font-size="10" font-weight="700">
+                  <text x="5" y="18">60V</text><text x="11" y="66">30V</text><text x="18" y="142">0</text>
+                  <text x="4" y="96">10A</text><text x="18" y="121">5</text>
+                </g>
+                <path d="M40 36 C130 36 170 38 250 37 S390 36 450 37 S600 39 675 38 S840 36 990 36" fill="none" stroke="#2b74ff" stroke-width="2.6"/>
+                <path d="M40 45 C150 47 260 47 360 45 S530 44 650 44 S820 46 990 45" fill="none" stroke="#7b4dff" stroke-width="2.6"/>
+                <path d="M40 116 C150 118 240 118 340 117 S520 113 650 114 S810 116 990 116" fill="none" stroke="#0bb8c7" stroke-width="2.6"/>
+                <path d="M40 124 C180 126 280 125 380 124 S540 121 680 122 S850 124 990 123" fill="none" stroke="#17b978" stroke-width="2.6"/>
+                <g fill="#71839e" font-size="10">
+                  <text x="40" y="155">21:42:59</text><text x="285" y="155">21:43:24</text><text x="530" y="155">21:43:49</text><text x="775" y="155">21:44:14</text><text x="930" y="155">21:44:29</text>
+                </g>
+                <rect x="40" y="164" width="950" height="18" fill="#eaf3ff" stroke="#b9d4ff"/>
+                <rect x="170" y="164" width="520" height="18" fill="url(#brushA)" stroke="#6fa7ff"/>
+                <rect x="166" y="160" width="5" height="26" rx="2" fill="#2b74ff"/>
+                <rect x="690" y="160" width="5" height="26" rx="2" fill="#2b74ff"/>
+              </svg>
+            </div>
+          </div>
+
+          <div class="card chart-card">
+            <div class="chart-head">
+              <div class="chart-title">
+                <strong>综合趋势曲线</strong>
+                <div>真实分轴 / 归一化同屏可切换，默认展示关键指标</div>
+              </div>
+              <div style="display:flex; gap:14px; align-items:center;">
+                <div class="legend">
+                  <span><i style="background:#ff2f45"></i>输出电压</span>
+                  <span><i style="background:#ff8a00"></i>输入电流</span>
+                  <span><i style="background:#13b776"></i>压力</span>
+                  <span><i style="background:#7b4dff"></i>功率</span>
+                </div>
+                <div class="switches"><span>归一化</span><span class="on">真实分轴</span></div>
+              </div>
+            </div>
+            <div class="chart-area">
+              <svg viewBox="0 0 1000 168" preserveAspectRatio="none">
+                <g stroke="#e7eef8" stroke-width="1">
+                  <path d="M40 10 H990 M40 34 H990 M40 58 H990 M40 82 H990 M40 106 H990 M40 130 H990"/>
+                  <path d="M120 10 V130 M280 10 V130 M440 10 V130 M600 10 V130 M760 10 V130 M920 10 V130"/>
+                </g>
+                <g fill="#7d8fa9" font-size="10" font-weight="700">
+                  <text x="8" y="18">80V</text><text x="8" y="58">35A</text><text x="3" y="98">200kPa</text><text x="7" y="130">0</text>
+                </g>
+                <path d="M40 30 C160 24 250 38 330 34 S500 26 640 32 S820 39 990 29" fill="none" stroke="#ff2f45" stroke-width="2.8"/>
+                <path d="M40 76 C160 72 230 84 340 80 S500 65 630 78 S820 88 990 72" fill="none" stroke="#ff8a00" stroke-width="2.8"/>
+                <path d="M40 100 C140 120 240 114 330 88 S460 72 560 90 S700 114 790 86 S910 76 990 95" fill="none" stroke="#13b776" stroke-width="2.6"/>
+                <path d="M40 112 C150 88 260 70 380 78 S550 112 660 100 S820 74 990 110" fill="none" stroke="#7b4dff" stroke-width="2.6"/>
+                <path d="M780 12 V132" stroke="#ff4d4f" stroke-width="1.5"/>
+                <rect x="763" y="22" width="54" height="18" rx="5" fill="#fff1f0"/>
+                <text x="772" y="35" fill="#ff4d4f" font-size="11" font-weight="900">0x0204</text>
+                <g fill="#71839e" font-size="10">
+                  <text x="40" y="148">21:42</text><text x="285" y="148">21:43</text><text x="530" y="148">21:44</text><text x="775" y="148">21:45</text>
+                </g>
+              </svg>
+            </div>
+          </div>
+        </div>
+
+        <aside class="right-stack">
+          <div class="card chain">
+            <div class="metric-head">
+              <strong>启动状态摘要</strong>
+              <span class="card-sub">当前：SYSTEM_STANDBY</span>
+            </div>
+            <div class="chain-list">
+              <div class="chain-step"><div class="circle">○</div>自检完成<small>21:44:02</small></div>
+              <div class="chain-step"><div class="circle">○</div>进氢阀<small>OFF</small></div>
+              <div class="chain-step"><div class="circle ok">✓</div>吹扫完成<small>已满足</small></div>
+              <div class="chain-step"><div class="circle ok">✓</div>电压稳定<small>19.7V</small></div>
+              <div class="chain-step"><div class="circle ok">✓</div>DCDC启动<small>19.4V</small></div>
+              <div class="chain-step"><div class="circle">○</div>运行中<small>等待中</small></div>
+            </div>
+          </div>
+
+          <div class="card alarm">
+            <div class="metric-head">
+              <strong>告警列表</strong>
+              <span class="card-sub">3 项 · 倒序</span>
+            </div>
+            <div class="alarm-list">
+              <div class="alarm-row"><span class="badge red">故障</span><b>进氢欠压保护</b><span>21:44:02</span></div>
+              <div class="alarm-row"><span class="badge orange">告警</span><b>供氢压力偏低（19 kPa）</b><span>21:44:02</span></div>
+              <div class="alarm-row"><span class="badge blue">提示</span><b>电堆侧风扇 0%</b><span>21:44:01</span></div>
+            </div>
+          </div>
+
+          <div class="card maint">
+            <div class="metric-head">
+              <strong>维护升级 / 通信状态</strong>
+              <span class="card-sub">常用信息合并显示</span>
+            </div>
+            <div class="maint-grid">
+              <div class="mini"><div class="mini-icon">OTA</div><div><strong>固件升级</strong><span>当前 SW 25071101</span></div></div>
+              <div class="mini"><div class="mini-icon">RX</div><div><strong>通信质量</strong><span>超时 0 / CRC 0</span></div></div>
+              <div class="mini"><div class="mini-icon">ID</div><div><strong>设备 ID</strong><span>002F-0043</span></div></div>
+              <div class="mini"><div class="mini-icon">HW</div><div><strong>硬件版本</strong><span>HW V0.0</span></div></div>
+            </div>
+          </div>
+        </aside>
+      </section>
+    </main>
+
+    <footer class="bottombar">
+      <div class="quick">
+        <div class="mini-icon">∞</div>
+        <div><span class="quick-title">连接</span><span class="quick-sub">已连接</span></div>
+      </div>
+      <div class="quick start"><div class="mini-icon">▷</div><div><span class="quick-title">开机</span><span class="quick-sub">启动系统</span></div></div>
+      <div class="quick stop"><div class="mini-icon">■</div><div><span class="quick-title">关机</span><span class="quick-sub">停止系统</span></div></div>
+      <div class="quick reset"><div class="mini-icon">↻</div><div><span class="quick-title">复位</span><span class="quick-sub">系统复位</span></div></div>
+      <div class="quick emergency"><div class="mini-icon">!</div><div><span class="quick-title">急停</span><span class="quick-sub">紧急停止</span></div></div>
+      <div class="target">
+        <div><b>目标输出/输入设置</b><small>仅供参考，请前往设置页调整</small></div>
+        <div class="target-value">54 V</div>
+        <div class="target-value">5 A</div>
+        <div class="apply">应用</div>
+      </div>
+      <div class="footer-status">
+        <span>通信状态：已连接</span><span>协议：MODBUS RTU</span><span>设备ID：002F-0043</span><span>波特率：9600</span><span>软件版本：SW 25071101</span><span style="text-align:right;">数据刷新：0.3s</span>
+      </div>
+    </footer>
+  </div>
+</body>
+</html>

@@ -1,3 +1,13 @@
+/**
+ * @file sys_prot.c
+ * @brief 实现电堆保护、自检、报警清除和新旧保护链影子对比。
+ *
+ * 调用关系：System_StatusSW() 在运行和报警状态周期调用 Pile_Protect()；
+ * 自检阶段调用 Pile_TempSensor_Check()、InH2_PressSensor_Check()；
+ * 100ms 采样任务调用 ProtectionEval_UpdateTrace()，用于 UI/SWO/Keil Watch
+ * 对比旧保护动作和新保护评估结果。DCDC 运行保护由 DCDC_TEST_Driver 内部错误码负责，
+ * 本文件只读取该错误码参与影子对比，不直接控制 DCDC PWM。
+ */
 #include "sys_prot.h"
 
 #include "Sys_Config.h"
@@ -179,7 +189,7 @@ static uint8_t ProtectionEval_IncrementLowNibble(uint8_t counter)
     return nextCounter;
 }
 
-/* 按 Pile_Protect() / DCDC_Protect() 的旧逻辑做影子评估；只计算，不执行保护动作。 */
+/* 按 Pile_Protect() 和 DCDC 内部错误码做影子评估；只计算，不执行保护动作。 */
 static ProtectionEvalResult ProtectionEval_EvaluateInput(const ProtectionEvalInput *input)
 {
     static uint8_t pileVoltTH = 0U;
@@ -753,7 +763,7 @@ void Pile_Protect(void)
     if (PileVoltTH >= 0x82)
     {
         PileVoltTH = 0;
-        System_Start = 0;
+        System_Start = SYS_START_CMD_NONE;
         BAT_realtimeInfo.systemStatus = SYSTEM_SHUTTING_DOWN;
         System_ParaStructure.BugNumber = Pile_OV_Error;
         DiagnosticRecordEvent(kDiagnosticProtectPileOverVoltage, kDiagnosticSeverityError, System_ParaStructure.BugNumber);
@@ -973,21 +983,6 @@ void Pile_Protect(void)
 #endif
 }
 
-/* DCDC 外部温度/硬件过流保护已裁剪；DCDC 保护由 DCDC_TEST_Driver 内部错误码上报。 */
-void DCDC_Protect(void)
-{
-}
-
-/* 电池保护入口：当前为空实现，保留接口兼容。 */
-void Battery_Protect(void)
-{
-}
-
-/* 环境温度保护入口：当前为空实现，保留接口兼容。 */
-void EVN_Temp_Protect(void)
-{
-}
-
 /* 电堆温度传感器自检：检测温度采样是否处于合理范围。 */
 ErrorStatus Pile_TempSensor_Check(void)
 {
@@ -1064,14 +1059,4 @@ void Pile_Alarm(void)
         }
     }
 
-}
-
-/* DCDC 报警入口：DC 过温报警码已裁剪，保留空入口兼容调用。 */
-void DCDC_Alarm(void)
-{
-}
-
-/* 环境温度报警入口：环境温度报警/保护码已裁剪，保留空入口兼容调用。 */
-void EVN_Temp_Alarm(void)
-{
 }

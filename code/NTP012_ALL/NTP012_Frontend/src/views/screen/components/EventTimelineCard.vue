@@ -40,13 +40,13 @@ const props = defineProps<{ rows: TimelineItem[] }>();
 const activeIndex = ref(0);
 
 const moveToLatest = () => {
-  activeIndex.value = Math.max(props.rows.length - 1, 0);
+  activeIndex.value = 0;
 };
 
 watch(
   () => props.rows.length,
-  (length) => {
-    activeIndex.value = Math.min(activeIndex.value, Math.max(length - 1, 0));
+  () => {
+    activeIndex.value = 0;
   },
 );
 </script>

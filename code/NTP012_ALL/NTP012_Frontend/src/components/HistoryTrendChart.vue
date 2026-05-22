@@ -13,6 +13,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { LineChart } from "echarts/charts";
 import {
+  DataZoomComponent,
   GridComponent,
   LegendComponent,
   MarkLineComponent,
@@ -25,6 +26,7 @@ import type { HistoryTrendData } from "../api/types";
 
 use([
   CanvasRenderer,
+  DataZoomComponent,
   GridComponent,
   LegendComponent,
   LineChart,
@@ -41,12 +43,39 @@ const props = defineProps<{
 
 const chartEl = ref<HTMLDivElement | null>(null);
 let chart: ECharts | null = null;
+const zoomRange = ref({ start: 0, end: 100 });
+const zoomTouched = ref(false);
 
 const hasHistoryData = computed(() => props.data.series.some((item) => item.data.length > 0));
 
+const getDefaultZoomStart = (pointCount: number): number => {
+  if (pointCount > 1200) return 80;
+  if (pointCount > 600) return 70;
+  if (pointCount > 300) return 60;
+  return 0;
+};
+
+const handleDataZoom = (event: unknown) => {
+  const payload = event as {
+    start?: number;
+    end?: number;
+    batch?: Array<{ start?: number; end?: number }>;
+  };
+  const range = payload.batch?.[0] ?? payload;
+  if (typeof range.start !== "number" || typeof range.end !== "number") return;
+  zoomRange.value = {
+    start: Number(range.start.toFixed(2)),
+    end: Number(range.end.toFixed(2)),
+  };
+  zoomTouched.value = true;
+};
+
 const renderChart = () => {
   if (!chartEl.value) return;
-  if (!chart) chart = init(chartEl.value);
+  if (!chart) {
+    chart = init(chartEl.value);
+    chart.on("datazoom", handleDataZoom);
+  }
   const categories = props.data.categories;
   const series = props.data.series;
   const symbolVisible = categories.length <= 300;
@@ -91,6 +120,48 @@ const renderChart = () => {
       },
     },
     axisPointer: { link: [{ xAxisIndex: "all" }] },
+    dataZoom: hasHistoryData.value
+      ? [
+          {
+            type: "inside",
+            xAxisIndex: [0, 1, 2, 3],
+            start: zoomRange.value.start,
+            end: zoomRange.value.end,
+            zoomOnMouseWheel: true,
+            moveOnMouseMove: true,
+            moveOnMouseWheel: true,
+          },
+          {
+            type: "slider",
+            xAxisIndex: [0, 1, 2, 3],
+            start: zoomRange.value.start,
+            end: zoomRange.value.end,
+            height: 22,
+            bottom: 8,
+            brushSelect: false,
+            backgroundColor: "#edf3fa",
+            borderColor: "#d8e4f4",
+            fillerColor: "rgba(31, 109, 255, 0.18)",
+            handleSize: "85%",
+            handleStyle: {
+              color: "#1f6dff",
+              borderColor: "#1f6dff",
+            },
+            moveHandleStyle: {
+              color: "rgba(31, 109, 255, 0.12)",
+            },
+            dataBackground: {
+              lineStyle: { color: "#9fb6d8" },
+              areaStyle: { color: "rgba(159, 182, 216, 0.18)" },
+            },
+            selectedDataBackground: {
+              lineStyle: { color: "#1f6dff" },
+              areaStyle: { color: "rgba(31, 109, 255, 0.16)" },
+            },
+            textStyle: { color: "#60708a", fontSize: 10 },
+          },
+        ]
+      : [],
     legend: {
       top: 2,
       right: 6,
@@ -99,10 +170,10 @@ const renderChart = () => {
       textStyle: { color: "#526079", fontSize: 12 },
     },
     grid: [
-      { left: 118, right: 24, top: 40, height: 52 },
-      { left: 118, right: 24, top: 108, height: 42 },
-      { left: 118, right: 24, top: 168, height: 42 },
-      { left: 118, right: 24, top: 226, height: 42 },
+      { left: 118, right: 24, top: 40, height: 48 },
+      { left: 118, right: 24, top: 102, height: 40 },
+      { left: 118, right: 24, top: 156, height: 40 },
+      { left: 118, right: 24, top: 210, height: 40 },
     ],
     xAxis: [0, 1, 2, 3].map((gridIndex) => ({
       type: "category",
@@ -132,6 +203,7 @@ const renderChart = () => {
       smooth: true,
       showSymbol: symbolVisible,
       symbolSize: 4,
+      sampling: categories.length > 600 ? "lttb" : undefined,
       lineStyle: { width: 2.2 },
       markPoint: index === 0 && markerPointData.length ? { symbol: "circle", symbolSize: 10, itemStyle: { color: "#ef3d32" }, data: markerPointData } : undefined,
     })),
@@ -148,13 +220,34 @@ onMounted(() => {
 });
 
 watch(
+  () => [
+    props.data.categories.length,
+    props.data.categories[0],
+    props.data.categories[props.data.categories.length - 1],
+  ],
+  () => {
+    if (!zoomTouched.value) {
+      zoomRange.value = {
+        start: getDefaultZoomStart(props.data.categories.length),
+        end: 100,
+      };
+    }
+    renderChart();
+  },
+  { immediate: true },
+);
+
+watch(
   () => props.data,
-  renderChart,
+  () => {
+    renderChart();
+  },
   { deep: true },
 );
 
 onBeforeUnmount(() => {
   window.removeEventListener("resize", resizeChart);
+  chart?.off("datazoom", handleDataZoom);
   chart?.dispose();
 });
 </script>

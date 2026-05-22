@@ -22,7 +22,7 @@
   height: 238px;
 }
 .diagnostic-page .trend-head {
-  min-height: 54px;
+  min-height: 72px;
 }
 .diagnostic-right {
   gap: 12px;
@@ -110,44 +110,94 @@
 .primary-action {
   height: 40px;
 }
+.diagnostic-page {
+  gap: 10px;
+}
 .diagnostic-topline {
   position: relative;
-  padding-right: 552px;
+  padding-right: 550px;
 }
-.diagnostic-topline > .panel-card {
+.diagnostic-topline-stack {
   position: absolute;
   top: 0;
   right: 0;
   width: 540px;
+  height: 398px;
   min-width: 0;
-  height: 260px;
-  padding: 14px 16px;
-  overflow: visible;
-}
-.diagnostic-topline .mapping-list {
-  height: calc(100% - 34px);
   display: grid;
-  grid-template-rows: repeat(6, minmax(0, 1fr));
+  grid-template-rows: 128px 260px;
+  gap: 10px;
+}
+.diagnostic-topline-stack > .panel-card {
+  min-width: 0;
+  padding: 14px 16px;
+  overflow: hidden;
+}
+.diagnostic-topline-stack > .startup-trace-card .panel-head,
+.diagnostic-topline-stack > .error-mapping-card .panel-head {
+  margin-bottom: 8px;
+}
+.diagnostic-topline-stack > .startup-trace-card .trace-mini {
+  overflow: hidden;
+}
+.diagnostic-topline-stack > .error-mapping-card {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+}
+.diagnostic-topline .mapping-split {
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 14px;
+}
+.diagnostic-topline .mapping-split section {
+  min-width: 0;
+  display: grid;
+  grid-template-rows: 22px repeat(3, minmax(0, 1fr));
   gap: 0;
 }
-.diagnostic-topline .mapping-list span {
+.diagnostic-topline .mapping-split section + section {
+  padding-left: 14px;
+  border-left: 1px solid #dbe5f2;
+}
+.diagnostic-topline .mapping-split h3 {
+  margin: 0;
+  color: #33415f;
+  font-size: 14px;
+  font-weight: 900;
+}
+.diagnostic-topline .mapping-split span {
   min-height: 0;
+  display: grid;
+  grid-template-columns: 92px minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
   padding: 0;
   border-bottom: 1px solid var(--line-soft);
   font-size: 15.5px;
 }
-.diagnostic-topline .mapping-list span:last-child {
+.diagnostic-topline .mapping-split span:last-child {
   border-bottom: 0;
 }
-.diagnostic-topline .mapping-list b {
+.diagnostic-topline .mapping-split b {
   color: #5f6d84;
   font-weight: 800;
 }
-.diagnostic-topline .mapping-list strong {
+.diagnostic-topline .mapping-split strong {
+  min-width: 0;
+  justify-self: end;
+  text-align: right;
+  word-break: break-word;
   font-weight: 900;
 }
+.diagnostic-topline .mapping-note {
+  margin-top: 8px;
+  color: #758198;
+  font-size: 12px;
+  text-align: right;
+}
 .diagnostic-page .diagnostic-stats {
-  gap: 12px;
+  gap: 10px;
   align-items: start;
   grid-auto-rows: 82px;
 }
@@ -221,16 +271,23 @@
 }
 .diagnostic-layout {
   grid-template-columns: minmax(0, 1fr) 540px;
+  gap: 10px;
+  align-items: stretch;
 }
 .diagnostic-center {
   gap: 10px;
+  align-items: stretch;
 }
 .diagnostic-right {
   gap: 10px;
-  padding-top: 190px;
+  padding-top: 316px;
+  height: 100%;
+  grid-template-rows: repeat(3, minmax(128px, 1fr));
+  align-content: stretch;
 }
 .diagnostic-right .panel-card {
-  overflow: visible;
+  min-height: 0;
+  overflow: hidden;
 }
 .diagnostic-right > .panel-card:first-child .protect-grid span {
   min-height: 52px;
@@ -238,6 +295,8 @@
 }
 .diagnostic-page .trend-card {
   border-radius: 15px;
+  height: 100%;
+  box-sizing: border-box;
 }
 .diagnostic-page .voltage-wide .trend-chart,
 .diagnostic-page .current-wide .trend-chart {
@@ -247,9 +306,8 @@
   height: 360px;
 }
 .diagnostic-page .start-matrix-slot {
-  height: 455px;
-  min-height: 360px;
-  align-self: start;
+  min-height: 0;
+  align-self: stretch;
 }
 .diagnostic-page .start-matrix-slot > .panel-card {
   height: 100%;

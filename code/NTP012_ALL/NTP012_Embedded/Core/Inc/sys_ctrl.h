@@ -15,11 +15,22 @@
 #define DCDC_POWER_SUPPLY_START_VOLTAGE_V 18.0f       /* 电源单测模式下允许启动 DCDC 的输入电压阈值，单位 V */
 #define DCDC_POWER_SUPPLY_START_STABLE_TICKS 30U      /* 电源单测模式下输入电压需连续稳定的 100ms tick 数，30=约 3s */
 
+#define SYS_START_CMD_NONE 0U                         /* 旧 System_Start 命令：无待处理命令 */
+#define SYS_START_CMD_POWER_ON 1U                     /* 旧 System_Start 命令：请求开机 */
+#define SYS_START_CMD_STOP_REQUEST 2U                 /* 旧 System_Start 命令：请求停止运行 */
+#define SYS_START_CMD_SOFT_SHUTDOWN 3U                /* 旧 System_Start 命令：进入关机流程后请求 DCDC 软停机 */
+
 /* 当前硬件没有风扇测速反馈；置 0 时不启动 TIM4 输入捕获，也不向 UI 上报虚假转速。 */
 #define NTP012_FAN_TACH_FEEDBACK_ENABLE 0U
 
 /* 当前硬件没有氢瓶余量/瓶压闭环；置 0 时隔离旧氢瓶余量保护判断。 */
 #define NTP012_H2_CYLINDER_SOC_ENABLE 0U
+
+/* 当前硬件没有氢浓度/泄漏传感器；置 0 时固定清零氢浓度字段和旧泄漏保护开关。 */
+#define NTP012_H2_CONCENTRATION_SENSOR_ENABLE 0U
+
+/* 当前上位机只使用 Modbus RTU/RS485；置 0 时隔离旧 CAN、host、ecu、bms 通信入口。 */
+#define NTP012_LEGACY_CAN_COMM_ENABLE 0U
 
 #define BYTE0(dwTemp) (unsigned char)(dwTemp & 0xff)  /* 取 32 位数据第 0 字节 */
 #define BYTE1(dwTemp) (unsigned char)(dwTemp >> 8)    /* 取 32 位数据第 1 字节 */

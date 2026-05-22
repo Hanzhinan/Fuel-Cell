@@ -5,10 +5,10 @@ const MODBUS_EXCEPTION_FUNCTION_MASK = 0x80;
 export const MODBUS_V5_PAYLOAD_VERSION = 0x0005;
 export const UI_INJECTION_ENABLE_REGISTER = 0x0100;
 export const UI_INJECTION_WRITE_START_ADDRESS = 0x0101;
-export const UI_INJECTION_WRITE_END_ADDRESS = 0x0129;
+export const UI_INJECTION_WRITE_END_ADDRESS = 0x012b;
 
 const READ_START_ADDRESS = 0x0000;
-const READ_REGISTER_COUNT = 0x002a;
+const READ_REGISTER_COUNT = 0x002c;
 const SNAPSHOT_RESPONSE_BYTE_COUNT = READ_REGISTER_COUNT * 2;
 const SNAPSHOT_RESPONSE_FRAME_LENGTH = 3 + SNAPSHOT_RESPONSE_BYTE_COUNT + 2;
 
@@ -64,6 +64,10 @@ export interface ModbusRealtimeSnapshot {
   currentFaultCode: number;
   lastFaultCode: number;
   dcdcFaultCode: number;
+  activeFaultBitsLow: number;
+  activeFaultBitsHigh: number;
+  activeFaultBits: number;
+  activeFaultTexts: string[];
   protectSourceCode: number;
   protectSourceText: string;
   protectionTriggerCount: number;
@@ -176,6 +180,25 @@ const modbusExceptionMap: Record<number, string> = {
   0x04: "从站执行失败",
 };
 
+const activeFaultBitTextMap: Record<number, string> = {
+  0: "电堆过压",
+  1: "电堆欠压",
+  2: "电堆过流",
+  3: "电堆过温",
+  4: "电堆低温",
+  5: "电堆温度传感器故障",
+  6: "进氢过压",
+  7: "进氢欠压",
+  8: "进氢压力传感器故障",
+  9: "DCDC输出过压",
+  10: "DCDC过流",
+  11: "DCDC反流",
+  12: "DCDC过温",
+  13: "DCDC输入欠压",
+  14: "DCDC超时",
+  15: "DCDC未知故障",
+};
+
 const getUint16 = (bytes: Uint8Array, offset: number): number =>
   ((bytes[offset] ?? 0) << 8) | (bytes[offset + 1] ?? 0);
 
@@ -212,10 +235,28 @@ const hasBitFlag = (value: number, bit: number): boolean =>
   ((value >> bit) & 0x0001) === 0x0001;
 
 export const getUiInjectionWriteAddress = (readRegisterAddress: number): number => {
-  if (readRegisterAddress < 0x0001 || readRegisterAddress > 0x0029) {
+  if (readRegisterAddress < 0x0001 || readRegisterAddress > 0x002b) {
     throw new Error(`UI注入写地址超出范围: 0x${readRegisterAddress.toString(16).toUpperCase()}`);
   }
   return UI_INJECTION_ENABLE_REGISTER + readRegisterAddress;
+};
+
+const getActiveFaultTexts = (
+  activeFaultBitsLow: number,
+  activeFaultBitsHigh: number,
+): string[] => {
+  const texts: string[] = [];
+  for (let bit = 0; bit < 16; bit += 1) {
+    if (hasBitFlag(activeFaultBitsLow, bit)) {
+      texts.push(activeFaultBitTextMap[bit] ?? `fault_bit_${bit}`);
+    }
+  }
+  for (let bit = 0; bit < 16; bit += 1) {
+    if (hasBitFlag(activeFaultBitsHigh, bit)) {
+      texts.push(`reserved_fault_bit_${bit + 16}`);
+    }
+  }
+  return texts;
 };
 
 const toVersionText = (value: number): string => {
@@ -578,6 +619,10 @@ export const parseModbusSnapshotFrame = (
   const hardwareVersionCode = getRegisterUint16(frame, 39);
   const softwareVersionHigh = getRegisterUint16(frame, 40);
   const softwareVersionLow = getRegisterUint16(frame, 41);
+  const activeFaultBitsLow = getRegisterUint16(frame, 42);
+  const activeFaultBitsHigh = getRegisterUint16(frame, 43);
+  const activeFaultBits = ((activeFaultBitsHigh << 16) | activeFaultBitsLow) >>> 0;
+  const activeFaultTexts = getActiveFaultTexts(activeFaultBitsLow, activeFaultBitsHigh);
 
   const intakeValveCode = hasBitFlag(valveStatusBits, 0) ? 1 : 0;
   const exhaustValveCode = hasBitFlag(valveStatusBits, 1) ? 1 : 0;
@@ -619,6 +664,10 @@ export const parseModbusSnapshotFrame = (
     currentFaultCode,
     lastFaultCode,
     dcdcFaultCode,
+    activeFaultBitsLow,
+    activeFaultBitsHigh,
+    activeFaultBits,
+    activeFaultTexts,
     protectSourceCode,
     protectSourceText,
     protectionTriggerCount,

@@ -1,0 +1,1298 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>NTP012 多设备总览全新设计</title>
+  <style>
+    :root {
+      --bg: #f5f8fc;
+      --panel: #fff;
+      --line: #d9e5f4;
+      --line-soft: #edf3fa;
+      --text: #15233b;
+      --muted: #71829a;
+      --blue: #2674ff;
+      --blue-soft: #eaf3ff;
+      --green: #13b876;
+      --green-soft: #e9faf2;
+      --orange: #ff8a00;
+      --orange-soft: #fff6e8;
+      --red: #ff444c;
+      --red-soft: #fff0f0;
+      --purple: #7c4dff;
+      --cyan: #0aaec0;
+      --shadow: 0 16px 38px rgba(22, 50, 82, .07);
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      font-family: "Microsoft YaHei", "PingFang SC", Arial, sans-serif;
+      color: var(--text);
+      background: var(--bg);
+    }
+
+    .canvas {
+      width: 1920px;
+      height: 1080px;
+      overflow: hidden;
+      position: relative;
+      background:
+        linear-gradient(rgba(205, 224, 247, .30) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(205, 224, 247, .30) 1px, transparent 1px),
+        #f7faff;
+      background-size: 24px 24px;
+    }
+
+    .topbar {
+      position: absolute;
+      left: 0;
+      right: 0;
+      top: 0;
+      height: 50px;
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      padding: 0 18px;
+      background: rgba(255, 255, 255, .97);
+      border-bottom: 1px solid var(--line);
+    }
+
+    .logo {
+      width: 34px;
+      height: 34px;
+      clip-path: polygon(50% 0, 94% 25%, 94% 75%, 50% 100%, 6% 75%, 6% 25%);
+      border: 1px solid #9db4d1;
+      background: #fff;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-weight: 900;
+      font-size: 13px;
+    }
+
+    .brand {
+      width: 320px;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+
+    .brand strong {
+      font-size: 18px;
+      line-height: 20px;
+      letter-spacing: 0;
+    }
+
+    .brand small {
+      color: var(--muted);
+      font-size: 11px;
+      word-spacing: 8px;
+    }
+
+    .spacer { flex: 1; }
+
+    .pill {
+      height: 28px;
+      border: 1px solid var(--line);
+      border-radius: 999px;
+      padding: 0 13px;
+      background: #fff;
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      font-size: 12px;
+      color: #40516a;
+      white-space: nowrap;
+    }
+
+    .dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--green);
+    }
+
+    .side {
+      position: absolute;
+      left: 10px;
+      top: 60px;
+      bottom: 74px;
+      width: 70px;
+      padding: 10px;
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      background: rgba(255, 255, 255, .96);
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      box-shadow: var(--shadow);
+    }
+
+    .side button {
+      height: 44px;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      background: #fff;
+      color: #52647d;
+      font-size: 14px;
+      font-weight: 900;
+    }
+
+    .side button.active {
+      color: var(--blue);
+      border-color: var(--blue);
+      box-shadow: inset 3px 0 0 var(--blue);
+    }
+
+    .side .collapse {
+      margin-top: auto;
+      height: 28px;
+      border: 1px solid var(--line);
+      border-radius: 9px;
+      text-align: center;
+      line-height: 26px;
+      color: #7c8da5;
+    }
+
+    .app {
+      position: absolute;
+      left: 92px;
+      right: 12px;
+      top: 60px;
+      bottom: 74px;
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      overflow: hidden;
+      background: rgba(255, 255, 255, .93);
+      box-shadow: var(--shadow);
+    }
+
+    .tabs {
+      height: 42px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 7px 12px;
+      border-bottom: 1px solid var(--line);
+      background: rgba(255, 255, 255, .98);
+    }
+
+    .tab {
+      height: 26px;
+      min-width: 78px;
+      border: 1px solid var(--line);
+      border-radius: 7px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: #fff;
+      color: #2e3e58;
+      font-size: 12px;
+      font-weight: 800;
+    }
+
+    .tab.active {
+      color: var(--blue);
+      border-color: #79a9ff;
+      box-shadow: inset 0 -2px 0 var(--blue);
+    }
+
+    .page {
+      height: calc(100% - 42px);
+      padding: 12px;
+      display: grid;
+      grid-template-rows: 50px 180px 1fr 174px;
+      gap: 10px;
+      overflow: hidden;
+    }
+
+    .page-title {
+      display: grid;
+      grid-template-columns: 1fr auto;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .page-title h1 {
+      margin: 0;
+      font-size: 20px;
+      line-height: 24px;
+    }
+
+    .page-title p {
+      margin: 2px 0 0;
+      color: var(--muted);
+      font-size: 12px;
+    }
+
+    .actions {
+      display: flex;
+      gap: 8px;
+    }
+
+    .btn {
+      height: 30px;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      background: #fff;
+      color: #41526c;
+      padding: 0 12px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 12px;
+      font-weight: 800;
+    }
+
+    .btn.primary {
+      color: #fff;
+      border-color: var(--blue);
+      background: var(--blue);
+    }
+
+    .panel {
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      background: #fff;
+      overflow: hidden;
+      box-shadow: 0 10px 28px rgba(20, 54, 93, .045);
+    }
+
+    .top-grid {
+      display: grid;
+      grid-template-columns: 296px 1fr 420px;
+      gap: 10px;
+      min-height: 0;
+    }
+
+    .fleet-state {
+      padding: 14px;
+      display: grid;
+      grid-template-columns: 66px 1fr;
+      gap: 12px;
+      align-items: center;
+    }
+
+    .shield {
+      width: 58px;
+      height: 68px;
+      clip-path: polygon(50% 0, 88% 15%, 88% 52%, 50% 100%, 12% 52%, 12% 15%);
+      background: linear-gradient(180deg, #22d486, #13b876);
+      color: #fff;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 30px;
+      font-weight: 900;
+    }
+
+    .fleet-state small {
+      display: block;
+      color: var(--muted);
+      font-size: 11px;
+      font-weight: 800;
+    }
+
+    .fleet-state strong {
+      display: block;
+      margin: 2px 0;
+      color: var(--green);
+      font-size: 28px;
+      line-height: 30px;
+    }
+
+    .fleet-state b {
+      display: block;
+      font-size: 13px;
+      line-height: 18px;
+    }
+
+    .fleet-tags {
+      grid-column: 1 / -1;
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 7px;
+      margin-top: 4px;
+    }
+
+    .tag-box {
+      height: 42px;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      padding: 6px 8px;
+      background: #fbfdff;
+    }
+
+    .tag-box label {
+      display: block;
+      color: var(--muted);
+      font-size: 10px;
+      font-weight: 800;
+    }
+
+    .tag-box span {
+      display: block;
+      margin-top: 2px;
+      font-size: 16px;
+      line-height: 18px;
+      font-weight: 900;
+    }
+
+    .fleet-panel {
+      padding: 12px;
+    }
+
+    .section-head {
+      height: 28px;
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .section-head strong {
+      font-size: 14px;
+      line-height: 18px;
+    }
+
+    .section-head span {
+      display: block;
+      margin-top: 1px;
+      color: var(--muted);
+      font-size: 11px;
+    }
+
+    .device-grid {
+      height: calc(100% - 32px);
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 8px;
+      align-items: stretch;
+    }
+
+    .device-card {
+      border: 1px solid var(--line);
+      border-radius: 9px;
+      background: #fbfdff;
+      padding: 9px;
+      display: grid;
+      grid-template-rows: auto auto 1fr auto;
+      gap: 5px;
+      min-width: 0;
+    }
+
+    .device-card.selected {
+      border-color: var(--blue);
+      box-shadow: inset 0 0 0 2px rgba(38, 116, 255, .16);
+    }
+
+    .device-title {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 12px;
+      font-weight: 900;
+    }
+
+    .status {
+      height: 20px;
+      padding: 0 7px;
+      border-radius: 999px;
+      display: inline-flex;
+      align-items: center;
+      font-size: 10px;
+      font-weight: 900;
+    }
+
+    .status.ok { color: var(--green); background: var(--green-soft); }
+    .status.warn { color: var(--orange); background: var(--orange-soft); }
+    .status.off { color: #6d7d93; background: #eef3f8; }
+    .status.danger { color: var(--red); background: var(--red-soft); }
+
+    .device-main {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 4px 8px;
+      font-size: 11px;
+    }
+
+    .device-main label {
+      display: block;
+      color: var(--muted);
+      font-weight: 800;
+    }
+
+    .device-main b {
+      display: block;
+      font-size: 14px;
+      margin-top: 1px;
+    }
+
+    .spark {
+      width: 100%;
+      height: 26px;
+      align-self: end;
+    }
+
+    .control-panel {
+      padding: 12px;
+      display: grid;
+      grid-template-rows: 28px 1fr;
+      gap: 8px;
+    }
+
+    .control-list {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 8px;
+    }
+
+    .control-item {
+      border: 1px solid var(--line);
+      border-radius: 9px;
+      background: #fbfdff;
+      padding: 10px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      min-height: 64px;
+    }
+
+    .control-item label {
+      color: var(--muted);
+      font-size: 11px;
+      font-weight: 800;
+    }
+
+    .control-item b {
+      font-size: 18px;
+      line-height: 22px;
+    }
+
+    .mid-grid {
+      display: grid;
+      grid-template-columns: 330px 1fr 420px;
+      gap: 10px;
+      min-height: 0;
+      overflow: hidden;
+    }
+
+    .device-list {
+      padding: 12px;
+      display: grid;
+      grid-template-rows: 28px 1fr;
+      gap: 8px;
+      min-height: 0;
+    }
+
+    .list-body {
+      display: grid;
+      gap: 8px;
+      align-content: start;
+      overflow: hidden;
+    }
+
+    .list-row {
+      min-height: 56px;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      background: #fbfdff;
+      padding: 8px;
+      display: grid;
+      grid-template-columns: 1fr auto;
+      gap: 8px;
+      align-items: center;
+    }
+
+    .list-row.selected {
+      border-color: var(--blue);
+      background: #f5f9ff;
+    }
+
+    .list-row strong {
+      display: block;
+      font-size: 12px;
+    }
+
+    .list-row small {
+      display: block;
+      margin-top: 2px;
+      color: var(--muted);
+      font-size: 10px;
+    }
+
+    .selected-panel {
+      padding: 12px;
+      display: grid;
+      grid-template-rows: 28px 96px 1fr;
+      gap: 10px;
+      min-height: 0;
+    }
+
+    .selected-metrics {
+      display: grid;
+      grid-template-columns: repeat(6, 1fr);
+      gap: 8px;
+    }
+
+    .metric {
+      border: 1px solid var(--line);
+      border-radius: 9px;
+      background: #fbfdff;
+      padding: 8px;
+      display: grid;
+      grid-template-rows: auto auto 1fr;
+      gap: 3px;
+      min-width: 0;
+    }
+
+    .metric label {
+      color: #54667f;
+      font-size: 10px;
+      font-weight: 900;
+      white-space: nowrap;
+    }
+
+    .metric b {
+      font-size: 20px;
+      line-height: 22px;
+    }
+
+    .metric b span {
+      color: #60728a;
+      font-size: 10px;
+      margin-left: 2px;
+    }
+
+    .selected-main {
+      display: grid;
+      grid-template-columns: 1fr 280px;
+      gap: 10px;
+      min-height: 0;
+    }
+
+    .mini-trend {
+      border: 1px solid var(--line);
+      border-radius: 9px;
+      padding: 10px;
+      min-height: 0;
+      overflow: hidden;
+    }
+
+    .mini-trend h3,
+    .chain h3 {
+      margin: 0;
+      font-size: 13px;
+      line-height: 18px;
+    }
+
+    .mini-trend p,
+    .chain p {
+      margin: 1px 0 0;
+      color: var(--muted);
+      font-size: 10px;
+    }
+
+    .mini-trend svg {
+      width: 100%;
+      height: calc(100% - 34px);
+      display: block;
+      margin-top: 8px;
+    }
+
+    .chain {
+      border: 1px solid var(--line);
+      border-radius: 9px;
+      padding: 10px;
+      overflow: hidden;
+    }
+
+    .chain-steps {
+      margin-top: 14px;
+      display: grid;
+      gap: 8px;
+    }
+
+    .step {
+      height: 28px;
+      display: grid;
+      grid-template-columns: 20px 1fr auto;
+      gap: 7px;
+      align-items: center;
+      font-size: 11px;
+      font-weight: 800;
+      border-bottom: 1px solid var(--line-soft);
+    }
+
+    .round {
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border: 1px solid #ffd18d;
+      background: #fff8ea;
+      color: var(--orange);
+      font-size: 10px;
+    }
+
+    .round.ok {
+      color: var(--green);
+      border-color: #9de9c8;
+      background: var(--green-soft);
+    }
+
+    .right-stack {
+      display: grid;
+      grid-template-rows: 176px 1fr;
+      gap: 10px;
+      min-height: 0;
+    }
+
+    .dev-info {
+      padding: 12px;
+      display: grid;
+      grid-template-rows: 28px 1fr;
+      gap: 8px;
+    }
+
+    .dev-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      border: 1px solid var(--line);
+      border-radius: 9px;
+      overflow: hidden;
+    }
+
+    .dev-cell {
+      min-height: 30px;
+      padding: 7px 9px;
+      border-right: 1px solid var(--line-soft);
+      border-bottom: 1px solid var(--line-soft);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      font-size: 11px;
+    }
+
+    .dev-cell:nth-child(2n) { border-right: 0; }
+    .dev-cell:nth-last-child(-n+2) { border-bottom: 0; }
+    .dev-cell label { color: var(--muted); font-weight: 800; }
+    .dev-cell b { font-size: 12px; text-align: right; }
+    .dev-cell b.red { color: var(--red); }
+    .dev-cell b.orange { color: var(--orange); }
+
+    .alarm-panel {
+      padding: 12px;
+      display: grid;
+      grid-template-rows: 28px 1fr;
+      gap: 8px;
+      min-height: 0;
+    }
+
+    .alarm-columns {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      min-height: 0;
+    }
+
+    .alarm-col {
+      border: 1px solid var(--line);
+      border-radius: 9px;
+      overflow: hidden;
+      min-height: 0;
+    }
+
+    .alarm-head {
+      height: 30px;
+      padding: 0 9px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      border-bottom: 1px solid var(--line);
+      background: #fbfdff;
+      font-size: 12px;
+      font-weight: 900;
+    }
+
+    .alarm-list {
+      padding: 8px;
+      display: grid;
+      gap: 7px;
+    }
+
+    .alarm-card {
+      min-height: 54px;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      padding: 7px;
+      display: grid;
+      grid-template-columns: 38px 1fr;
+      gap: 7px;
+      background: #fff;
+    }
+
+    .badge {
+      width: 36px;
+      height: 22px;
+      border-radius: 999px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 10px;
+      font-weight: 900;
+    }
+
+    .badge.red { color: var(--red); background: var(--red-soft); }
+    .badge.orange { color: var(--orange); background: var(--orange-soft); }
+    .badge.blue { color: var(--blue); background: var(--blue-soft); }
+
+    .alarm-card strong {
+      display: block;
+      font-size: 12px;
+      line-height: 15px;
+    }
+
+    .alarm-card small {
+      display: block;
+      color: var(--muted);
+      font-size: 10px;
+      margin-top: 2px;
+    }
+
+    .bottom-grid {
+      display: grid;
+      grid-template-columns: 1.35fr 1fr 420px;
+      gap: 10px;
+      min-height: 0;
+    }
+
+    .multi-control {
+      padding: 12px;
+      display: grid;
+      grid-template-rows: 28px 1fr;
+      gap: 8px;
+    }
+
+    .command-board {
+      display: grid;
+      grid-template-columns: 1fr 1fr 1fr 190px;
+      gap: 8px;
+      min-height: 0;
+    }
+
+    .command-card {
+      border: 1px solid var(--line);
+      border-radius: 9px;
+      background: #fbfdff;
+      padding: 10px;
+    }
+
+    .command-card label {
+      display: block;
+      color: var(--muted);
+      font-size: 11px;
+      font-weight: 800;
+    }
+
+    .command-card b {
+      display: block;
+      margin-top: 4px;
+      font-size: 17px;
+    }
+
+    .command-card small {
+      display: block;
+      margin-top: 4px;
+      color: var(--muted);
+      font-size: 10px;
+    }
+
+    .command-button {
+      height: 100%;
+      border-radius: 9px;
+      background: var(--blue);
+      color: #fff;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 17px;
+      font-weight: 900;
+    }
+
+    .event-panel {
+      padding: 12px;
+      display: grid;
+      grid-template-rows: 28px 1fr;
+      gap: 8px;
+    }
+
+    .event-list {
+      display: grid;
+      gap: 7px;
+      align-content: start;
+    }
+
+    .event-row {
+      min-height: 28px;
+      display: grid;
+      grid-template-columns: 62px 1fr auto;
+      gap: 8px;
+      align-items: center;
+      border-bottom: 1px solid var(--line-soft);
+      font-size: 11px;
+      color: #34455e;
+    }
+
+    .capacity {
+      padding: 12px;
+      display: grid;
+      grid-template-rows: 28px 1fr;
+      gap: 8px;
+    }
+
+    .slot-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+    }
+
+    .slot {
+      border: 1px dashed #bfd1e7;
+      border-radius: 9px;
+      background: #fbfdff;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+      color: var(--muted);
+      font-size: 11px;
+      font-weight: 800;
+    }
+
+    .slot b {
+      font-size: 18px;
+      color: #91a2ba;
+    }
+
+    .bottom-bar {
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      height: 64px;
+      border-top: 1px solid var(--line);
+      background: rgba(255,255,255,.97);
+      padding: 8px 12px;
+      display: grid;
+      grid-template-columns: 1fr 132px 132px 132px 132px 318px;
+      gap: 8px;
+      align-items: center;
+    }
+
+    .quick {
+      height: 42px;
+      border: 1px solid var(--line);
+      border-radius: 9px;
+      background: #fff;
+      display: flex;
+      gap: 8px;
+      align-items: center;
+      padding: 0 10px;
+    }
+
+    .quick-icon {
+      width: 26px;
+      height: 26px;
+      border-radius: 7px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--blue);
+      background: var(--blue-soft);
+      font-weight: 900;
+    }
+
+    .quick strong {
+      display: block;
+      font-size: 12px;
+    }
+
+    .quick small {
+      display: block;
+      color: var(--muted);
+      font-size: 10px;
+      margin-top: 1px;
+    }
+
+    .quick.start .quick-icon { color: var(--green); background: var(--green-soft); }
+    .quick.stop .quick-icon,
+    .quick.emg .quick-icon { color: var(--red); background: var(--red-soft); }
+    .quick.emg { border-color: #ffd0d2; background: #fff8f8; }
+
+    .target {
+      height: 42px;
+      border-left: 1px solid var(--line);
+      padding-left: 12px;
+      display: grid;
+      grid-template-columns: 1fr 64px 64px 62px;
+      gap: 8px;
+      align-items: center;
+    }
+
+    .target b {
+      display: block;
+      font-size: 12px;
+    }
+
+    .target small {
+      display: block;
+      color: var(--muted);
+      font-size: 10px;
+    }
+
+    .value {
+      height: 34px;
+      border: 1px solid var(--line);
+      border-radius: 9px;
+      background: #f8fbff;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-weight: 900;
+      font-size: 14px;
+    }
+
+    .apply {
+      height: 34px;
+      border-radius: 9px;
+      background: var(--blue);
+      color: #fff;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 13px;
+      font-weight: 900;
+    }
+  </style>
+</head>
+<body>
+  <div class="canvas">
+    <header class="topbar">
+      <div class="logo">H₂</div>
+      <div class="brand">
+        <strong>风氢源科技 <span style="font-size:13px;margin-left:8px;">氢燃料电池控制系统</span></strong>
+        <small>安全 · 高效 · 智能 · 可靠</small>
+      </div>
+      <div class="spacer"></div>
+      <div class="pill"><span class="dot"></span>串口/485 已连接</div>
+      <div class="pill">最近帧 21:44:02</div>
+      <div class="pill">2026-05-20 21:44:12</div>
+      <div class="pill"><b style="color:#2674ff;">搜索</b> 参数 / 告警 / 功能</div>
+      <div class="pill">告警 3</div>
+      <div class="pill">管理员</div>
+    </header>
+
+    <aside class="side">
+      <button class="active">▦</button>
+      <button>⌁</button>
+      <button>▤</button>
+      <button>⚙</button>
+      <div class="collapse">‹</div>
+    </aside>
+
+    <main class="app">
+      <nav class="tabs">
+        <div class="tab">首页</div>
+        <div class="tab active">总览</div>
+        <div class="tab">诊断 ×</div>
+        <div class="tab">日志 ×</div>
+        <div class="tab">设置 ×</div>
+      </nav>
+
+      <section class="page">
+        <div class="page-title">
+          <div>
+            <h1>多设备运行总览</h1>
+            <p>面向未来多台控制器：先看设备阵列、全局告警、选中设备摘要；趋势曲线只做快速判断，不占主屏。</p>
+          </div>
+          <div class="actions">
+            <div class="btn">切换设备组</div>
+            <div class="btn">抓取全局快照</div>
+            <div class="btn primary">多设备总览</div>
+          </div>
+        </div>
+
+        <div class="top-grid">
+          <div class="panel fleet-state">
+            <div class="shield">✓</div>
+            <div>
+              <small>全局结论</small>
+              <strong>可运行</strong>
+              <b>在线 3 / 4 · 故障 1 · 告警 2</b>
+            </div>
+            <div class="fleet-tags">
+              <div class="tag-box"><label>总功率</label><span>17 W</span></div>
+              <div class="tag-box"><label>刷新</label><span>0.3s</span></div>
+              <div class="tag-box"><label>协议</label><span>v5</span></div>
+            </div>
+          </div>
+
+          <div class="panel fleet-panel">
+            <div class="section-head">
+              <div>
+                <strong>设备阵列</strong>
+                <span>总览主区域，后续可扩展更多控制器</span>
+              </div>
+              <span style="font-weight:800;color:#2674ff;">当前选中：NTP012-01</span>
+            </div>
+            <div class="device-grid">
+              <div class="device-card selected">
+                <div class="device-title"><span>NTP012-01</span><span class="status danger">故障</span></div>
+                <div class="device-main">
+                  <div><label>状态</label><b>待机</b></div>
+                  <div><label>输出</label><b>1.0V</b></div>
+                  <div><label>电流</label><b>1.0A</b></div>
+                  <div><label>告警</label><b>3</b></div>
+                </div>
+                <svg class="spark" viewBox="0 0 150 26"><path d="M0 15 L38 15 L52 12 L70 16 L120 15 L150 15" fill="none" stroke="#2674ff" stroke-width="3"/></svg>
+                <small style="color:#71829a;">最后帧 21:44:02</small>
+              </div>
+              <div class="device-card">
+                <div class="device-title"><span>NTP012-02</span><span class="status ok">运行</span></div>
+                <div class="device-main">
+                  <div><label>状态</label><b>运行</b></div>
+                  <div><label>输出</label><b>54.0V</b></div>
+                  <div><label>电流</label><b>4.8A</b></div>
+                  <div><label>告警</label><b>0</b></div>
+                </div>
+                <svg class="spark" viewBox="0 0 150 26"><path d="M0 12 C38 10 74 13 112 11 S140 12 150 11" fill="none" stroke="#13b876" stroke-width="3"/></svg>
+                <small style="color:#71829a;">最后帧 21:44:01</small>
+              </div>
+              <div class="device-card">
+                <div class="device-title"><span>NTP012-03</span><span class="status warn">告警</span></div>
+                <div class="device-main">
+                  <div><label>状态</label><b>保护</b></div>
+                  <div><label>输出</label><b>52.8V</b></div>
+                  <div><label>电流</label><b>3.1A</b></div>
+                  <div><label>告警</label><b>2</b></div>
+                </div>
+                <svg class="spark" viewBox="0 0 150 26"><path d="M0 14 C40 18 70 8 105 13 S135 18 150 16" fill="none" stroke="#ff8a00" stroke-width="3"/></svg>
+                <small style="color:#71829a;">最后帧 21:43:59</small>
+              </div>
+              <div class="device-card">
+                <div class="device-title"><span>NTP012-04</span><span class="status off">离线</span></div>
+                <div class="device-main">
+                  <div><label>状态</label><b>离线</b></div>
+                  <div><label>输出</label><b>--</b></div>
+                  <div><label>电流</label><b>--</b></div>
+                  <div><label>告警</label><b>--</b></div>
+                </div>
+                <svg class="spark" viewBox="0 0 150 26"><path d="M0 18 L150 18" fill="none" stroke="#9aa9bc" stroke-width="3" stroke-dasharray="5 5"/></svg>
+                <small style="color:#71829a;">等待连接</small>
+              </div>
+            </div>
+          </div>
+
+          <div class="panel control-panel">
+            <div class="section-head">
+              <div>
+                <strong>全局控制预留</strong>
+                <span>给后续多设备批量控制留位</span>
+              </div>
+            </div>
+            <div class="control-list">
+              <div class="control-item"><label>批量对象</label><b>选中 1 台</b></div>
+              <div class="control-item"><label>控制模式</label><b>单机优先</b></div>
+              <div class="control-item"><label>安全互锁</label><b style="color:#13b876;">通过</b></div>
+              <div class="control-item"><label>待确认命令</label><b>0</b></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="mid-grid">
+          <div class="panel device-list">
+            <div class="section-head">
+              <div>
+                <strong>设备导航</strong>
+                <span>按状态分组快速切换</span>
+              </div>
+            </div>
+            <div class="list-body">
+              <div class="list-row selected"><div><strong>NTP012-01 · 本地串口</strong><small>故障：电堆低温保护</small></div><span class="status danger">故障</span></div>
+              <div class="list-row"><div><strong>NTP012-02 · 生产台A</strong><small>运行稳定，输出 54.0V</small></div><span class="status ok">运行</span></div>
+              <div class="list-row"><div><strong>NTP012-03 · 老化架</strong><small>供氢压力偏低</small></div><span class="status warn">告警</span></div>
+              <div class="list-row"><div><strong>NTP012-04 · 预留端口</strong><small>未连接</small></div><span class="status off">离线</span></div>
+              <div class="list-row"><div><strong>新增设备位</strong><small>可扩展 Modbus 从站 / 网关设备</small></div><span class="status off">预留</span></div>
+            </div>
+          </div>
+
+          <div class="panel selected-panel">
+            <div class="section-head">
+              <div>
+                <strong>选中设备摘要：NTP012-01</strong>
+                <span>总览页只放关键运行信息，详细波形进入诊断页</span>
+              </div>
+              <span style="font-size:11px;color:#71829a;font-weight:800;">SYSTEM_STANDBY</span>
+            </div>
+            <div class="selected-metrics">
+              <div class="metric"><label>电堆电压</label><b>0.0<span>V</span></b><svg class="spark" viewBox="0 0 120 24"><path d="M0 16 L38 16 L54 13 L72 16 L120 16" fill="none" stroke="#13b876" stroke-width="3"/></svg></div>
+              <div class="metric"><label>电堆电流</label><b>0.0<span>A</span></b><svg class="spark" viewBox="0 0 120 24"><path d="M0 17 L120 17" fill="none" stroke="#2674ff" stroke-width="3"/></svg></div>
+              <div class="metric"><label>母线电压</label><b>1.0<span>V</span></b><svg class="spark" viewBox="0 0 120 24"><path d="M0 14 L72 14 L92 17 L120 15" fill="none" stroke="#7c4dff" stroke-width="3"/></svg></div>
+              <div class="metric"><label>母线电流</label><b>1.0<span>A</span></b><svg class="spark" viewBox="0 0 120 24"><path d="M0 17 L120 17" fill="none" stroke="#5d48ff" stroke-width="3"/></svg></div>
+              <div class="metric"><label>供氢压力</label><b>19<span>kPa</span></b><svg class="spark" viewBox="0 0 120 24"><path d="M0 10 L32 10 L46 22 L58 10 L120 10" fill="none" stroke="#0aa878" stroke-width="3"/></svg></div>
+              <div class="metric"><label>当前功率</label><b>1.0<span>W</span></b><svg class="spark" viewBox="0 0 120 24"><path d="M0 17 L76 17 L100 19 L120 17" fill="none" stroke="#ff8a00" stroke-width="3"/></svg></div>
+            </div>
+            <div class="selected-main">
+              <div class="mini-trend">
+                <h3>关键趋势缩略</h3>
+                <p>只用于总览判断，完整曲线放诊断页</p>
+                <svg viewBox="0 0 660 180" preserveAspectRatio="none">
+                  <g stroke="#e7eef8" stroke-width="1">
+                    <path d="M44 20 H650 M44 56 H650 M44 92 H650 M44 128 H650"/>
+                    <path d="M140 20 V138 M250 20 V138 M360 20 V138 M470 20 V138 M580 20 V138"/>
+                  </g>
+                  <g fill="#71829a" font-size="11" font-weight="800">
+                    <text x="8" y="25">80V</text><text x="8" y="92">35A</text><text x="25" y="132">0</text>
+                  </g>
+                  <path d="M44 70 C160 72 240 69 340 70 S500 75 650 70" fill="none" stroke="#2674ff" stroke-width="3"/>
+                  <path d="M44 82 C160 84 250 83 360 82 S520 87 650 84" fill="none" stroke="#7c4dff" stroke-width="3"/>
+                  <path d="M44 120 C180 121 300 118 420 113 S560 118 650 117" fill="none" stroke="#ff8a00" stroke-width="3"/>
+                  <path d="M44 138 H650" stroke="#cfddea"/>
+                  <rect x="44" y="150" width="606" height="16" fill="#edf5ff" stroke="#bcd6ff"/>
+                  <rect x="180" y="150" width="312" height="16" fill="#c9dcff" stroke="#79a9ff"/>
+                </svg>
+              </div>
+              <div class="chain">
+                <h3>启动链路</h3>
+                <p>当前设备的关键条件</p>
+                <div class="chain-steps">
+                  <div class="step"><span class="round">○</span><span>自检完成</span><small>21:44:02</small></div>
+                  <div class="step"><span class="round">○</span><span>进氢阀打开</span><small>OFF</small></div>
+                  <div class="step"><span class="round ok">✓</span><span>吹扫完成</span><small>已满足</small></div>
+                  <div class="step"><span class="round ok">✓</span><span>电压稳定</span><small>19.7V</small></div>
+                  <div class="step"><span class="round ok">✓</span><span>DCDC 启动</span><small>19.4V</small></div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="right-stack">
+            <div class="panel dev-info">
+              <div class="section-head">
+                <div>
+                  <strong>开发诊断信息</strong>
+                  <span>只显示摘要，不替代诊断页</span>
+                </div>
+              </div>
+              <div class="dev-grid">
+                <div class="dev-cell"><label>当前代表码</label><b class="red">0x0109</b></div>
+                <div class="dev-cell"><label>保护来源</label><b>旧保护链</b></div>
+                <div class="dev-cell"><label>当前代表故障</label><b class="red">电堆低温保护</b></div>
+                <div class="dev-cell"><label>触发次数</label><b>1</b></div>
+                <div class="dev-cell"><label>DCDC 原始码</label><b class="orange">0x01</b></div>
+                <div class="dev-cell"><label>bitmask</label><b>0x0082 / 0x0000</b></div>
+              </div>
+            </div>
+
+            <div class="panel alarm-panel">
+              <div class="section-head">
+                <div>
+                  <strong>全局故障 / 告警</strong>
+                  <span>面向多设备，按时间倒序聚合</span>
+                </div>
+                <span style="font-size:11px;color:#71829a;font-weight:800;">7 项</span>
+              </div>
+              <div class="alarm-columns">
+                <div class="alarm-col">
+                  <div class="alarm-head"><span>故障</span><span>4</span></div>
+                  <div class="alarm-list">
+                    <div class="alarm-card"><div class="badge red">故障</div><div><strong>NTP012-01 电堆低温保护</strong><small>21:44:12 · 0x0109</small></div></div>
+                    <div class="alarm-card"><div class="badge red">故障</div><div><strong>NTP012-01 进氢欠压保护</strong><small>21:44:08 · 0x0204</small></div></div>
+                    <div class="alarm-card"><div class="badge red">故障</div><div><strong>NTP012-01 DCDC 输出过压</strong><small>21:43:57 · 0x0301</small></div></div>
+                  </div>
+                </div>
+                <div class="alarm-col">
+                  <div class="alarm-head"><span>告警</span><span>3</span></div>
+                  <div class="alarm-list">
+                    <div class="alarm-card"><div class="badge orange">告警</div><div><strong>NTP012-03 供氢压力低</strong><small>21:44:12 · 19 kPa</small></div></div>
+                    <div class="alarm-card"><div class="badge orange">告警</div><div><strong>NTP012-01 电堆温度低</strong><small>21:44:12 · 4 ℃</small></div></div>
+                    <div class="alarm-card"><div class="badge blue">提示</div><div><strong>NTP012-04 通信离线</strong><small>等待下一帧</small></div></div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="bottom-grid">
+          <div class="panel multi-control">
+            <div class="section-head">
+              <div>
+                <strong>多设备批量控制区</strong>
+                <span>总览页为未来扩展预留，不把控制入口塞进曲线区域</span>
+              </div>
+            </div>
+            <div class="command-board">
+              <div class="command-card"><label>目标设备</label><b>NTP012-01</b><small>可扩展为多选设备组</small></div>
+              <div class="command-card"><label>目标输出电压</label><b>54 V</b><small>输出上限 54V</small></div>
+              <div class="command-card"><label>输入电流</label><b>5 A</b><small>不传功率</small></div>
+              <div class="command-button">进入控制确认</div>
+            </div>
+          </div>
+
+          <div class="panel event-panel">
+            <div class="section-head">
+              <div>
+                <strong>最近设备事件</strong>
+                <span>聚合所有设备，倒序</span>
+              </div>
+            </div>
+            <div class="event-list">
+              <div class="event-row"><span>21:44:12</span><b>NTP012-01 当前代表故障刷新</b><span class="status danger">故障</span></div>
+              <div class="event-row"><span>21:44:08</span><b>NTP012-01 进氢欠压保护</b><span class="status danger">故障</span></div>
+              <div class="event-row"><span>21:43:59</span><b>NTP012-03 供氢压力偏低</b><span class="status warn">告警</span></div>
+              <div class="event-row"><span>21:43:44</span><b>NTP012-02 状态稳定运行</b><span class="status ok">正常</span></div>
+            </div>
+          </div>
+
+          <div class="panel capacity">
+            <div class="section-head">
+              <div>
+                <strong>扩展设备位</strong>
+                <span>给后续多设备接入留空间</span>
+              </div>
+            </div>
+            <div class="slot-grid">
+              <div class="slot"><b>+</b><span>设备位 05</span></div>
+              <div class="slot"><b>+</b><span>设备位 06</span></div>
+              <div class="slot"><b>+</b><span>设备位 07</span></div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="bottom-bar">
+      <div class="quick"><div class="quick-icon">∞</div><div><strong>连接</strong><small>已连接</small></div></div>
+      <div class="quick start"><div class="quick-icon">▷</div><div><strong>开机</strong><small>选中设备</small></div></div>
+      <div class="quick stop"><div class="quick-icon">■</div><div><strong>关机</strong><small>选中设备</small></div></div>
+      <div class="quick"><div class="quick-icon">↻</div><div><strong>复位</strong><small>选中设备</small></div></div>
+      <div class="quick emg"><div class="quick-icon">!</div><div><strong>急停</strong><small>选中设备</small></div></div>
+      <div class="target">
+        <div><b>目标输出/输入</b><small>当前设备：NTP012-01</small></div>
+        <div class="value">54 V</div>
+        <div class="value">5 A</div>
+        <div class="apply">应用</div>
+      </div>
+    </footer>
+  </div>
+</body>
+</html>

@@ -56,6 +56,11 @@ static inline void DCDC_ForceShutdown(DCDC_Error_t err);
 #define DCDC_DCM_OV_SLOW_TRIM_MAX 0.0f                                                        /* DCM慢速修正最大值：当前先关闭慢速累加修正，避免和启动瞬态问题混在一起。 */
 #define DCDC_DCM_OV_SLOW_TRIM_UP_STEP 0.000002f                                               /* DCM慢速修正上升步进：10kHz下约每秒增加0.02 duty，避免突然降duty触发过流。 */
 #define DCDC_DCM_OV_SLOW_TRIM_DOWN_STEP 0.00002f                                              /* DCM慢速修正释放步进：负载加重或电压回落时更快释放，避免输出掉压。 */
+#define DCDC_PFM_OV_ENTER_V 3.0f                                                              /* PFM进入阈值：极轻载下输出高于目标3V才开始跳脉冲，避免正常纹波或ADC抖动误触发。 */
+#define DCDC_PFM_OV_EXIT_V 1.0f                                                               /* PFM退出阈值：输出回落到目标+1V以内恢复连续PWM，给进入/退出留滞回避免频繁抖动。 */
+#define DCDC_PFM_I_REF_MAX_A 0.3f                                                             /* PFM电流参考门限：只有电压环和电流斜坡几乎不再要电流时，才认为连续PWM最小能量过大。 */
+#define DCDC_PFM_TRIM_NEAR_MAX_DUTY 0.01f                                                     /* PFM启用前提：DCM快速trim距离上限小于0.01 duty时，说明继续扣duty已经接近极限。 */
+#define DCDC_PFM_SKIP_TICKS 2U                                                                /* PFM跳脉冲周期数：先跳过2个10kHz控制周期再打一拍，保守降低极轻载平均输入能量。 */
 #define DCDC_DUTY_SLEW_STARTUP 0.00005f                                                       /* 启动阶段duty限速步进：10kHz下约每秒增加0.5 duty，用于抑制带载启动电流冲击。 */
 #define DCDC_DUTY_SLEW_RUN_UP 0.0002f                                                         /* 运行阶段duty上升限速步进：负载加重时慢慢加能量，降低输入过流风险。 */
 #define DCDC_DUTY_SLEW_RUN_DOWN 0.001f                                                        /* 运行阶段duty下降限速步进：负载突然变轻时更快减能量，降低输出过压风险。 */
@@ -337,6 +342,9 @@ static float gDcmVoltageTrimDbg = 0.0f;  /* DCM输出过压扣减duty调试值�
 static float gDcmOverVoltageDbg = 0.0f;  /* DCM输出高于目标的电压差调试值，单位V，用于判断过压修正是否触发。 */
 static float gDcmCorrectionDbg = 0.0f;   /* DCM电流参考补偿duty调试值，用于和过压扣减量一起判断最终duty来源。 */
 static float gDcmSlowVoltageTrim = 0.0f; /* DCM慢速降duty修正量：只在轻载持续过压时累加，用于避免一次性大幅扣duty导致过流。 */
+static bool gDcdcPfmActive = false;      /* PFM跳脉冲状态：极轻载且连续PWM最小能量仍过大时置位，用于临时降低平均输入能量。 */
+static uint8_t gDcdcPfmSkipTicks = 0U;   /* PFM跳脉冲计数：记录当前已经连续跳过多少个PWM周期，达到上限后允许打一拍PWM。 */
+static float gDcdcPfmOverVoltageDbg = 0.0f; /* PFM触发判断用的输出过压量，单位V，供低频SWO日志确认PFM是否按预期介入。 */
 static float v_ref_soft = 0.0f;          // 软启动实时目标电压
 float ff = 0.0f, fb = 0.0f;              // 前馈
 uint16_t debug_step = 0;
@@ -376,6 +384,9 @@ void DCDC_Control_ISR(void)
         skip_cnt = 0U;
         leb_last_i_input = i_input;
         leb_i_input_ready = false;
+        gDcdcPfmActive = false;        /* 待机时禁止保留PFM跳脉冲状态，避免下次启动继承轻载过压抑制动作。 */
+        gDcdcPfmSkipTicks = 0U;        /* 待机时清零PFM计数，保证重新启动后从连续PWM软启动流程开始。 */
+        gDcdcPfmOverVoltageDbg = 0.0f; /* 待机时清零PFM调试量，避免SWO日志误读上一次运行残留。 */
     }
     else if (leb_i_input_ready == false)
     {
@@ -884,9 +895,48 @@ current_loop_section:
         }
         else
         {
-            // 设置PWM占空比
-            duty_cycle1x = duty_cycle;
-            __HAL_TIM_SET_COMPARE(&htim3, TIM_CHANNEL_3, duty_cycle * 279.0f);
+            float pfmOverVoltage = v_bus - current_v_target; /* PFM判断用输出过压量：只关心输出已经高于当前目标多少。 */
+            bool pfmAllowed = ((system_state == SYS_RUN_CV) &&
+                               (g_sys_data.is_dcm == true) &&
+                               (i_ref_ramped <= DCDC_PFM_I_REF_MAX_A) &&
+                               (gDcmVoltageTrimDbg >= (DCDC_DCM_OV_TRIM_MAX - DCDC_PFM_TRIM_NEAR_MAX_DUTY))); /* 只有恒压、DCM、几乎不要电流且trim接近上限时，才允许跳脉冲兜底。 */
+            gDcdcPfmOverVoltageDbg = pfmOverVoltage; /* 记录PFM判断电压，方便现场确认PFM是否只在极轻载过压时介入。 */
+
+            if ((pfmAllowed == true) && (pfmOverVoltage >= DCDC_PFM_OV_ENTER_V))
+            {
+                gDcdcPfmActive = true; /* 连续PWM最小能量仍导致输出偏高，进入PFM以降低平均输入能量。 */
+            }
+            else if ((pfmAllowed == false) || (pfmOverVoltage <= DCDC_PFM_OV_EXIT_V))
+            {
+                gDcdcPfmActive = false; /* 负载加重、电流参考恢复或电压回落后，立即退出PFM恢复正常闭环PWM。 */
+                gDcdcPfmSkipTicks = 0U; /* 退出PFM时清零计数，避免下次进入时从旧的跳脉冲位置继续。 */
+            }
+            else
+            {
+                /* 位于进入/退出滞回区间时保持原PFM状态，避免输出在阈值附近来回抖动。 */
+            }
+
+            if (gDcdcPfmActive == true)
+            {
+                if (gDcdcPfmSkipTicks < DCDC_PFM_SKIP_TICKS)
+                {
+                    gDcdcPfmSkipTicks++;
+                    duty_cycle1x = 0.0f; /* 跳过本周期PWM，日志中显示0 duty，便于确认PFM实际发生。 */
+                    __HAL_TIM_SET_COMPARE(&htim3, TIM_CHANNEL_3, 0U);
+                }
+                else
+                {
+                    gDcdcPfmSkipTicks = 0U; /* 跳过指定周期后打一拍PWM，避免极轻载下输出完全断能导致明显掉压。 */
+                    duty_cycle1x = duty_cycle;
+                    __HAL_TIM_SET_COMPARE(&htim3, TIM_CHANNEL_3, duty_cycle * 279.0f);
+                }
+            }
+            else
+            {
+                // 设置PWM占空比
+                duty_cycle1x = duty_cycle;
+                __HAL_TIM_SET_COMPARE(&htim3, TIM_CHANNEL_3, duty_cycle * 279.0f);
+            }
             /* LEB现在由输入电流突高检测触发，不在每次PWM更新后强制消隐，避免控制用电流长期冻结 */
         }
     }
@@ -915,6 +965,9 @@ void DCDC_System_Init(void)
     leb_last_i_input = 0.0f;
     leb_i_input_ready = false;
     gDcmSlowVoltageTrim = 0.0f;  /* 初始化时清除DCM慢速扣减，保证每次上电从已知占空比状态开始。 */
+    gDcdcPfmActive = false;      /* 初始化时退出PFM，避免上电后误跳脉冲影响软启动爬升。 */
+    gDcdcPfmSkipTicks = 0U;      /* 初始化时清零PFM跳脉冲计数，保证首次进入PFM时节拍可预测。 */
+    gDcdcPfmOverVoltageDbg = 0.0f; /* 初始化时清零PFM过压观察量，避免日志显示旧数据。 */
     gDutyPrevious = DUTY_MIN;    /* 初始化时复位duty限速记忆值，保证首次启动从最小占空比开始。 */
     DCDC_UpdateRunTargets(true); /* 初始化阶段立即接收外部有效目标；如果外部还未写入，则保留DCDC默认目标。 */
     duty_cycle = 0.0f;
@@ -957,6 +1010,9 @@ void DCDC_Start(void)
         leb_last_i_input = DCDC_Current_IN;
         leb_i_input_ready = true;
         gDcmSlowVoltageTrim = 0.0f; /* 每次启动前清除上一次轻载修正，避免旧值影响软启动爬升。 */
+        gDcdcPfmActive = false;     /* 启动阶段禁止继承PFM状态，PFM只允许运行态极轻载过压时介入。 */
+        gDcdcPfmSkipTicks = 0U;     /* 启动前清零PFM计数，避免一上电就跳过PWM导致启动失败。 */
+        gDcdcPfmOverVoltageDbg = 0.0f; /* 启动前清零PFM调试量，便于区分本次运行是否真正触发PFM。 */
         gDutyPrevious = DUTY_MIN;   /* 每次启动前复位duty限速起点，避免从上次运行占空比突跳。 */
 
         system_state = SYS_STARTUP;
@@ -1003,6 +1059,9 @@ void DCDC_Stop(void)
     leb_last_i_input = 0.0f;
     leb_i_input_ready = false;
     gDcmSlowVoltageTrim = 0.0f; /* 停止后清除DCM慢速扣减，避免重新启动时继承轻载运行残留。 */
+    gDcdcPfmActive = false;     /* 停止后退出PFM，保护关断或软停完成后不再保留跳脉冲状态。 */
+    gDcdcPfmSkipTicks = 0U;     /* 停止后清零PFM计数，保证下一次启动从确定状态开始。 */
+    gDcdcPfmOverVoltageDbg = 0.0f; /* 停止后清零PFM观察量，避免SWO日志显示停机前的过压差。 */
     gDutyPrevious = DUTY_MIN;   /* 停止后复位duty限速记忆值，确保下次启动重新平滑爬升。 */
     duty_cycle = 0.0f;
 }
@@ -1084,6 +1143,13 @@ void DCDC_DebugLogTask_100ms(void)
                     (int32_t)(gDcmSlowVoltageTrim * 10000.0f),
                     (int32_t)((gDcmVoltageTrimDbg + gDcmSlowVoltageTrim) * 10000.0f),
                     (int32_t)g_sys_data.is_dcm);
+
+    /* PFM跳脉冲状态：active表示当前是否进入跳脉冲，skip为已跳过周期数，overV按0.1V输出用于判断触发阈值。 */
+    SWO_LogEventI32("DCDC",
+                    "pfm",
+                    (int32_t)gDcdcPfmActive,
+                    (int32_t)gDcdcPfmSkipTicks,
+                    (int32_t)(gDcdcPfmOverVoltageDbg * 10.0f));
 
     /* 状态和故障码：用于和系统状态机、保护链日志对齐。 */
     SWO_LogEventI32("DCDC",

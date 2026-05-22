@@ -1,0 +1,56 @@
+@media (max-width: 1500px) {
+  .top-actions .status-pill:nth-child(3),
+  .search-box {
+    display: none;
+  }
+  .overview-page,
+  .diagnostic-layout,
+  .log-layout {
+    grid-template-columns: 1fr;
+  }
+  .logs-main-grid {
+    grid-template-columns: 1fr;
+  }
+  .settings-layout {
+    grid-template-columns: 1fr 1fr;
+  }
+  .quick-footer {
+    grid-template-columns: 1fr;
+  }
+}
+@media (max-width: 1300px) {
+  .overview-top-grid,
+  .metric-section-grid,
+  .overview-bottom-grid {
+    grid-template-columns: 1fr;
+  }
+  .overview-bottom-grid {
+    height: auto;
+  }
+  .overview-alert-card {
+    height: 260px;
+  }
+  .verdict-card,
+  .power-flow-card,
+  .overview-diagnostic-card,
+  .metric-section--stack,
+  .metric-section--dcdc {
+    grid-column: auto;
+  }
+  .metric-grid--stack,
+  .metric-grid--dcdc {
+    grid-template-columns: repeat(3, minmax(132px, 1fr));
+  }
+}
+@media (max-width: 1180px) {
+  .ntp-shell {
+    overflow: auto;
+    grid-template-rows: auto auto auto auto;
+  }
+  .topbar,
+  .workbench,
+  .quick-footer,
+  .status-footer {
+    width: 1180px;
+  }
+}

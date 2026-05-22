@@ -12,6 +12,18 @@ code/NTP012_ALL/NTP012_Frontend/*.7z
 **/MDK-ARM/DebugConfig/
 **/MDK-ARM/*.lst
 
+# Local IDE/browser automation caches
+**/.chrome-cdp/
+**/.idea/
+**/.vscode/
+
+# Local tool runtime cache
+matlab/tools/
+
+# MATLAB/Simulink generated caches
+**/slprj/
+*.slxc
+
 # Embedded build products
 *.o
 *.d

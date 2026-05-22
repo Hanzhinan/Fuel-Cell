@@ -47,7 +47,7 @@
           </div>
         </article>
       </div>
-      <div class="chart-grid two-cols"><TrendChart v-bind="voltageChart" /><TrendChart v-bind="currentChart" /></div>
+      <div class="chart-grid two-cols"><TrendChart v-bind="voltageChart" show-data-zoom /><TrendChart v-bind="currentChart" show-data-zoom /></div>
       <div class="overview-bottom-grid">
         <AlertListCard class="overview-alert-card" :alerts="alerts" />
         <div class="overview-bottom-stack">

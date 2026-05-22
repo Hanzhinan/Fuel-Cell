@@ -4,8 +4,8 @@
  *
  * 典型调用关系：Init_BAT_Info() 在系统初始化阶段清空状态并初始化氢气/诊断模块；
  * System_StatusSW() 在主循环周期调用，负责状态切换、保护入口调用、DCDC 启停协调
- * 和 Modbus UI 快照字段刷新。DCDC_Error_Monitor_Task() 是保留的 DCDC 错误监控入口，
- * 当前不作为主保护链的唯一依据。
+ * 和 Modbus UI 快照字段刷新。DCDC 错误码由 DCDC_TEST_Driver.c 产生，
+ * 本文件只负责同步到 UI 故障字段和保护来源。
  */
 #include "sys_ctrl.h"
 
@@ -64,6 +64,36 @@
 #define SYS_PROT_LOAD_CURRENT_WARN_A 8.0f
 #define SYS_PROT_LOAD_CURRENT_SHUTDOWN_A 9.0f
 
+/* 状态机直接控制风扇 PWM 的固定频率，保持旧 25kHz 时序不变。 */
+#define SYS_ACTUATOR_FAN_PWM_FREQ_HZ 25000U
+
+/* PWM_SETState() 旧接口使用 char 使能参数，1 表示启动输出。 */
+#define SYS_ACTUATOR_PWM_ENABLE ((char)1)
+
+/* 风扇占空比按百分比输入，超过 100 时限幅，避免异常值直接写入 PWM。 */
+#define SYS_ACTUATOR_FAN_DUTY_MAX_PCT 100U
+
+/* 正常电堆模式下允许请求 DCDC 启动的输入电压阈值，保持旧 18V 条件不变。 */
+#define SYS_NORMAL_DCDC_START_VOLTAGE_V 18.0f
+
+/* 关机流程中 DCDC 软停机已请求标志，沿用旧 bit7 标志位语义。 */
+#define SYS_SHUTDOWN_DCDC_SOFT_STOP_DONE_FLAG 0x80U
+
+/* 关机吹扫结束的电堆冷却温度，保持旧 40C 条件不变。 */
+#define SYS_SHUTDOWN_COOLING_TEMP_C ((int16_t)40)
+
+/* 关机吹扫超时计数，100 个 100ms tick 约等于 10s。 */
+#define SYS_SHUTDOWN_BLOW_TIMEOUT_TICKS 100U
+
+/* 自检完成后的等待时间，保持旧 2000ms 延时不变。 */
+#define SYS_SELF_TEST_WAIT_MS 2000U
+
+/* 正常关机后回到待机前的等待时间，保持旧 3000ms 延时不变。 */
+#define SYS_SHUTDOWN_TO_STANDBY_WAIT_MS 3000U
+
+/* 保护停机后等待写入 Flash 的时间，保持旧 2000ms 延时不变。 */
+#define SYS_PROTECT_FLASH_UPDATE_WAIT_MS 2000U
+
 BAT_realtimeInfo_TypeDef BAT_realtimeInfo; /* 系统实时信息缓存，供通信和 UI 读取 */
 BAT_baseInfo_TypeDef BAT_baseInfo; /* 设备基础信息缓存，供通信和 UI 读取 */
 IO_TypeDef GEN_CMD; /* 通用控制命令缓存 */
@@ -95,7 +125,11 @@ int16_t PileTempTHMax[2] = {SYS_PROT_STACK_TEMP_WARN_C, SYS_PROT_STACK_TEMP_SHUT
 int16_t PileTempTHMin = SYS_PROT_STACK_TEMP_LOW_C;                                                       /* 电堆低温阈值，单位 C */
 int16_t EvnTempTHMax[2] = {SYS_PROT_ENV_TEMP_WARN_C, SYS_PROT_ENV_TEMP_SHUTDOWN_C};                      /* 环境高温阈值，单位 C */
 int16_t EvnTempTHMin = SYS_PROT_ENV_TEMP_LOW_C;                                                         /* 环境低温阈值，单位 C */
-uint8_t H2ContentTHMax[2] = {SYS_PROT_H2_CONCENTRATION_WARN, SYS_PROT_H2_CONCENTRATION_SHUTDOWN};        /* 氢浓度阈值 */
+#if (NTP012_H2_CONCENTRATION_SENSOR_ENABLE != 0U)
+uint8_t H2ContentTHMax[2] = {SYS_PROT_H2_CONCENTRATION_WARN, SYS_PROT_H2_CONCENTRATION_SHUTDOWN};        /* 氢浓度阈值，仅真实接入氢浓度/泄漏传感器时启用 */
+#else
+uint8_t H2ContentTHMax[2] = {0U, 0U};                                                                   /* 当前硬件未接氢浓度/泄漏传感器，阈值固定为 0，避免旧参数误导 UI/诊断 */
+#endif
 float PileCurrTHMax[2] = {SYS_PROT_STACK_CURRENT_WARN_A, SYS_PROT_STACK_CURRENT_SHUTDOWN_A};             /* 电堆电流上限，单位 A */
 float PileVoltTHMax[2] = {SYS_PROT_STACK_VOLTAGE_HIGH_WARN_V, SYS_PROT_STACK_VOLTAGE_HIGH_SHUTDOWN_V};   /* 电堆电压上限，单位 V */
 float PileVoltTHMin[2] = {SYS_PROT_STACK_VOLTAGE_LOW_WARN_V, SYS_PROT_STACK_VOLTAGE_LOW_SHUTDOWN_V};     /* 电堆电压下限，单位 V */
@@ -106,7 +140,7 @@ float LoadVoltTHMax[2] = {SYS_PROT_LOAD_VOLTAGE_HIGH_WARN_V, SYS_PROT_LOAD_VOLTA
 float LoadVoltTHMin[2] = {SYS_PROT_LOAD_VOLTAGE_LOW_WARN_V, SYS_PROT_LOAD_VOLTAGE_LOW_SHUTDOWN_V};       /* 负载电压下限，单位 V */
 float LoadCurrTHMax[2] = {SYS_PROT_LOAD_CURRENT_WARN_A, SYS_PROT_LOAD_CURRENT_SHUTDOWN_A};               /* 负载电流上限，单位 A */
 uint8_t EvnTempProtSW, H2ConceProtSW, InH2PressProtSW, H2BotPrseeProtSW;                                /* 保护开关参数 */
-uint8_t System_Start = 0;                                                                               /* 系统启停控制状态 */
+uint8_t System_Start = SYS_START_CMD_NONE;                                                              /* 系统启停控制状态 */
 uint16_t motor_vol = 0, motor_cur = 0;                                                                  /* 上位机目标输出电压和输入电流，0.1 单位 */
 UiSensorSelfCheckBits ui_sensor_self_check = {0U}; /* UI 字段：传感器自检 bitmask */
 uint8_t ui_blow_complete = 0U; /* UI 字段：吹扫完成标志 */
@@ -118,6 +152,136 @@ uint16_t ui_reset_reason = UI_RESET_REASON_NONE; /* UI 字段：复位/关机来
 static HydrogenControlState gHydrogenControlState;       /* 氢气和吹扫控制状态缓存，用于阀状态和定时控制 */
 static TemperatureControlState gTemperatureControlState; /* 温控状态缓存，用于风扇 PID 历史量 */
 static uint16_t gUiStartBlockReasonLatched = UI_START_BLOCK_NONE; /* 启动失败原因锁存，避免状态跳转后原因丢失 */
+
+/**
+ * @brief 设置进氢阀命令输出。
+ * @param enable 非 0 表示打开进氢阀，0 表示关闭进氢阀。
+ * @return 无。
+ * @note 阀没有反馈，本函数只写 GPIO 命令状态，不判断真实阀位。
+ */
+static void SystemSetH2InletValve(uint8_t enable)
+{
+    if (enable != 0U)
+    {
+        /* 启动或正常供氢阶段给进氢阀上电。 */
+        HSD_H2in_ctrl_ENABLE;
+    }
+    else
+    {
+        /* 停机、测试和电源单测阶段关闭进氢阀，防止误供氢。 */
+        HSD_H2in_ctrl_DISABLE;
+    }
+}
+
+/**
+ * @brief 设置排气阀命令输出。
+ * @param enable 非 0 表示打开排气阀，0 表示关闭排气阀。
+ * @return 无。
+ * @note 阀没有反馈，本函数只写 GPIO 命令状态，不判断真实阀位。
+ */
+static void SystemSetH2OutletValve(uint8_t enable)
+{
+    if (enable != 0U)
+    {
+        /* 吹扫或排气阶段给排气阀上电。 */
+        HSD_H2out_ctrl_ENABLE;
+    }
+    else
+    {
+        /* 非吹扫阶段关闭排气阀，避免持续排气。 */
+        HSD_H2out_ctrl_DISABLE;
+    }
+}
+
+/**
+ * @brief 关闭加热膜输出。
+ * @param 无。
+ * @return 无。
+ * @note 当前状态机只在测试状态做关闭动作，暂不新增加热控制策略。
+ */
+static void SystemDisableHeatingFilm(void)
+{
+    /* 测试状态退出时强制关闭加热膜，避免旧测试输出保持。 */
+    HSD_heat_ctrl_DISABLE;
+}
+
+/**
+ * @brief 设置风扇 PWM 占空比。
+ * @param dutyPct 风扇占空比百分比，超过 100 时自动限幅。
+ * @return 无。
+ * @note 只集中封装旧 PWM_SETState() 调用，不改变风扇控制策略和 25kHz 输出频率。
+ */
+static void SystemSetFanDutyPct(uint16_t dutyPct)
+{
+    uint16_t safeDutyPct = dutyPct;
+
+    if (safeDutyPct > SYS_ACTUATOR_FAN_DUTY_MAX_PCT)
+    {
+        /* 防御异常调用值，避免超过 PWM 百分比上限。 */
+        safeDutyPct = SYS_ACTUATOR_FAN_DUTY_MAX_PCT;
+    }
+
+    PWM_SETState(PWM_FAN_ctrl1, SYS_ACTUATOR_FAN_PWM_FREQ_HZ, safeDutyPct, SYS_ACTUATOR_PWM_ENABLE);
+}
+
+/**
+ * @brief 请求 DCDC 启动。
+ * @param 无。
+ * @return 无。
+ * @note 只封装状态机对 DCDC 的启动请求，不改变 DCDC_TEST_Driver.c 内部状态机和保护逻辑。
+ */
+static void SystemRequestDcdcStart(void)
+{
+    /* 外部状态机只发出启动请求，升压闭环和内部故障判断仍由 DCDC 驱动负责。 */
+    DCDC_Start();
+}
+
+/**
+ * @brief 请求 DCDC 立即停止。
+ * @param 无。
+ * @return 无。
+ * @note 用于电源单测停机、关机完成和保护停机后的强制停止，不改变原有调用时机。
+ */
+static void SystemRequestDcdcStop(void)
+{
+    /* 保持旧停机语义：状态机进入对应状态时直接调用 DCDC_Stop()。 */
+    DCDC_Stop();
+}
+
+/**
+ * @brief 请求 DCDC 软停机。
+ * @param 无。
+ * @return 无。
+ * @note 用于正常电堆模式下的受控停机流程，不改变旧软停机重复调用策略。
+ */
+static void SystemRequestDcdcSoftStop(void)
+{
+    /* 正常停机路径仍走 DCDC_SoftStop()，避免改变降流/关断时序。 */
+    DCDC_SoftStop();
+}
+
+/* 清理当前硬件未接入的旧保护参数，防止 Flash/CAN 残留值重新进入运行语义。 */
+static void SystemSanitizeDisabledHardwareFields(void)
+{
+#if (NTP012_H2_CYLINDER_SOC_ENABLE == 0U)
+    /* 当前硬件没有氢瓶余量/瓶压闭环，因此屏蔽旧氢瓶保护开关和阈值残留。 */
+    H2BotPrseeProtSW = 0U;
+    HyCylinderCapacity = 0U;
+    H2PressureTHMin[0] = 0.0f;
+    H2PressureTHMin[1] = 0.0f;
+    H2Pressure = 0.0f;
+    BAT_realtimeInfo.Hy_SOC = 0U;
+#endif
+
+#if (NTP012_H2_CONCENTRATION_SENSOR_ENABLE == 0U)
+    /* 当前硬件没有氢浓度/泄漏传感器，因此每轮状态机都强制清零旧保护开关和上报值。 */
+    H2ConceProtSW = 0U;
+    H2ContentTHMax[0] = 0U;
+    H2ContentTHMax[1] = 0U;
+    System_ParaStructure.HydrogenContent = 0U;
+    BAT_realtimeInfo.H2Concentration = 0U;
+#endif
+}
 
 /* 判断温度采样值是否处于传感器有效范围。 */
 static uint8_t UiIsTemperatureValid(int16_t temperature)
@@ -140,17 +304,6 @@ static uint8_t UiIsInH2PressureReady(void)
     }
 
     return ((inH2Pressure < InH2PressureTHMax[0]) && (inH2Pressure > InH2PressureTHMin[0])) ? 1U : 0U;
-}
-
-/* 浮点安全除法，分母接近 0 时返回 0，避免异常结果。 */
-static float UiSafeDivideFloat(float numerator, float denominator)
-{
-    if ((denominator < 0.0001f) && (denominator > -0.0001f))
-    {
-        return 0.0f;
-    }
-
-    return numerator / denominator;
 }
 
 /* 将旧外部保护/报警码映射为重新排序后的统一 UI 上报码。 */
@@ -735,6 +888,81 @@ float PressureSamp(uint8_t channel)
     return temp;
 }
 
+/**
+ * @brief 刷新 UI/通信层实时快照，并执行低频诊断日志和保护影子对比。
+ * @param lastSensorLogTick SWO 传感器日志上次输出 tick 指针，允许为空；为空时只跳过传感器日志节流。
+ * @return 无。
+ * @note 本函数由 System_StatusSW() 的 100ms 分支调用，只更新缓存和低频诊断，不执行状态切换。
+ */
+static void SystemRefreshUiRealtimeSnapshot(uint32_t *lastSensorLogTick)
+{
+#if (NTP012_H2_CYLINDER_SOC_ENABLE != 0U)
+    uint16_t temp = BAT_realtimeInfo.Hy_TotalWh + BAT_realtimeInfo.Hy_CurrentWh;
+
+    if (temp > HyCylinderCapacity)
+    {
+        BAT_realtimeInfo.Hy_SOC = 0;
+    }
+    else if (HyCylinderCapacity == 0U)
+    {
+        BAT_realtimeInfo.Hy_SOC = 0;
+    }
+    else
+    {
+        BAT_realtimeInfo.Hy_SOC = (HyCylinderCapacity - temp) * 100 / HyCylinderCapacity;
+    }
+#else
+    /* 当前硬件没有氢瓶余量/瓶压闭环，固定清零，避免旧 SOC 计算误触发氢瓶更换故障。 */
+    BAT_realtimeInfo.Hy_SOC = 0U;
+#endif
+
+    /* 100ms 快照只读采样缓存和控制状态，不在这里执行状态切换。 */
+    Pile_Temperature = (int16_t)Get_SC_Temp(SC_FCtemp);
+    inH2Pressure = PressureSamp(SC_Press_H2);
+    DC_Temperature = 0;
+    System_ParaStructure.ENVtemperature = 0;
+    H2Pressure = 0.0f;
+
+#if (NTP012_FAN_TACH_FEEDBACK_ENABLE != 0U)
+    /* 只有真实接入测速反馈时才读取 TIM4 输入捕获，避免悬空测速输入形成虚假转速。 */
+    FanSpeed = Get_FAN_FG(FAN_FGcount1);
+#else
+    /* 当前项目只控制风扇 PWM，没有测速反馈闭环，UI 上报 0 表示无测速数据。 */
+    FanSpeed = 0.0f;
+#endif
+
+    /* 将 DCDC/电堆侧物理量转成旧通信结构使用的 0.1 单位字段。 */
+    BAT_realtimeInfo.OutVoltage = (uint16_t)(DCDC_Voltage_IN * 10);
+    BAT_realtimeInfo.OutCurrent = (int16_t)(DCDC_Current_IN * 10);
+    BAT_realtimeInfo.Temperature = Pile_Temperature;
+    BAT_realtimeInfo.DcOutVoltage = (uint16_t)(DCDC_Voltage_OUT * 10);
+    BAT_realtimeInfo.DcOutCurrent = (uint16_t)(DCDC_Current_OUT * 10);
+
+    if (lastSensorLogTick != NULL)
+    {
+        if ((HAL_GetTick() - *lastSensorLogTick) >= 1000U)
+        {
+            *lastSensorLogTick = HAL_GetTick();
+            SWO_LOG_SENSOR_EVENT("temp",
+                                 (int32_t)Pile_Temperature,
+                                 (int32_t)System_ParaStructure.ENVtemperature,
+                                 (int32_t)DC_Temperature);
+            SWO_LOG_SENSOR_EVENT("press10",
+                                 (int32_t)(inH2Pressure * 10.0f),
+                                 (int32_t)(H2Pressure * 10.0f),
+                                 (int32_t)FanSpeed);
+            SWO_LOG_SENSOR_EVENT("dc10",
+                                 (int32_t)(DCDC_Voltage_IN * 10.0f),
+                                 (int32_t)(DCDC_Voltage_OUT * 10.0f),
+                                 (int32_t)(DCDC_Current_IN * 10.0f));
+        }
+    }
+
+    /* DCDC 低频日志和保护影子对比保持 100ms 节拍，避免进入高频控制中断。 */
+    DCDC_DebugLogTask_100ms();
+    ProtectionEval_UpdateTrace();
+}
+
 /* 非阻塞延时函数，多次调用后达到指定时间才返回 SUCCESS。 */
 ErrorStatus delay_ms(uint32_t ms)
 {
@@ -814,8 +1042,7 @@ void gpio_reset(void)
 
 uint8_t PileStableFlag = 0; /* 电堆稳定标志，旧逻辑保留 */
 uint32_t PileStartupTime = 0; /* 电堆启动计时，旧逻辑保留 */
-static uint8_t dcdc_start = 0; /* DCDC 待启动标志 */
-static uint8_t dcdc_start_haha = 0; /* 旧调试变量，当前未参与控制 */
+static uint8_t dcdc_start = 0U; /* DCDC 待启动标志 */
 /* 系统主状态机：处理启动、自检、运行、关机、报警和保护。 */
 void System_StatusSW(void)
 {
@@ -828,6 +1055,8 @@ void System_StatusSW(void)
 #if (DCDC_POWER_SUPPLY_TEST_ENABLE != 1U)
     ErrorStatus self_Status; /* 自检函数返回状态 */
 #endif
+
+    SystemSanitizeDisabledHardwareFields();
 
     /* 每个状态机周期先同步诊断快照。 */
     DiagnosticSyncStatus();
@@ -846,10 +1075,10 @@ void System_StatusSW(void)
 
         if ((localStartIssued == 0U) &&
             (BAT_realtimeInfo.systemStatus == SYSTEM_STANDBY) &&
-            (System_Start == 0U) &&
+            (System_Start == SYS_START_CMD_NONE) &&
             (HAL_GetTick() >= DCDC_POWER_SUPPLY_LOCAL_START_DELAY_MS))
         {
-            System_Start = 1U;
+            System_Start = SYS_START_CMD_POWER_ON;
             localStartIssued = 1U;
             SWO_LOG_SYS_EVENT("local_start",
                               (uint32_t)BAT_realtimeInfo.systemStatus,
@@ -879,7 +1108,7 @@ void System_StatusSW(void)
     {
     case SYSTEM_STANDBY:
         /* 待机状态：等待开机命令，或执行待机低功耗。 */
-        if (System_Start == 1)
+        if (System_Start == SYS_START_CMD_POWER_ON)
         {
             SWO_LOG_SYS_EVENT("start_accept",
                               (uint32_t)BAT_realtimeInfo.systemStatus,
@@ -889,11 +1118,11 @@ void System_StatusSW(void)
             gUiStartBlockReasonLatched = UI_START_BLOCK_NONE;
             ui_start_block_reason = UI_START_BLOCK_NONE;
             ui_reset_reason = UI_RESET_REASON_NONE;
-            System_Start = 0;
+            System_Start = SYS_START_CMD_NONE;
         }
-        else if (System_Start == 2)
+        else if (System_Start == SYS_START_CMD_STOP_REQUEST)
         {
-            System_Start = 0;
+            System_Start = SYS_START_CMD_NONE;
         }
         break;
 
@@ -934,7 +1163,7 @@ void System_StatusSW(void)
             }
         }
 
-        if (delay_ms(2000) == SUCCESS)
+        if (delay_ms(SYS_SELF_TEST_WAIT_MS) == SUCCESS)
         {
             BAT_realtimeInfo.systemStatus = SYSTEM_STANDBY;
         }
@@ -950,9 +1179,9 @@ error:
         /* 启动状态：初始化温控，正常模式执行进氢吹扫，电源单测模式跳过氢气流程。 */
         TemperatureControlInit(&gTemperatureControlState);
 #if (DCDC_POWER_SUPPLY_TEST_ENABLE == 1U)
-        HSD_H2in_ctrl_DISABLE;
-        HSD_H2out_ctrl_DISABLE;
-        PWM_SETState(PWM_FAN_ctrl1, 25000, 30, 1);
+        SystemSetH2InletValve(0U);
+        SystemSetH2OutletValve(0U);
+        SystemSetFanDutyPct(30U);
         dcdc_start = 1U;
         DcStartVolCnt = 0U;
         SWO_LOG_SYS_EVENT("test_run",
@@ -961,8 +1190,8 @@ error:
                           (uint32_t)DCDC_POWER_SUPPLY_START_STABLE_TICKS);
         BAT_realtimeInfo.systemStatus = SYSTEM_RUNNING;
 #else
-        HSD_H2in_ctrl_ENABLE;
-        PWM_SETState(PWM_FAN_ctrl1, 25000, 30, 1);
+        SystemSetH2InletValve(1U);
+        SystemSetFanDutyPct(30U);
 
         if (Time_JumpEdge(&BlowTimeFlag, &time_100ms) != 0)
         {
@@ -995,7 +1224,7 @@ error:
                                            (uint32_t)(DCDC_Voltage_IN * 10.0f),
                                            (uint32_t)DcStartVolCnt,
                                            (uint32_t)DCDC_POWER_SUPPLY_START_STABLE_TICKS);
-                        DCDC_Start();
+                        SystemRequestDcdcStart();
                         dcdc_start = 0U;
                         DcStartVolCnt = 0U;
                     }
@@ -1013,30 +1242,29 @@ error:
             (void)TemperatureControlStep(&gTemperatureControlState, temp_current);
         }
 
-        if ((System_Start == 2U) || (DCDC_Fault_num != 0U))
+        if ((System_Start == SYS_START_CMD_STOP_REQUEST) || (DCDC_Fault_num != 0U))
 #else
-        if (DCDC_Voltage_IN >= 18.0f)
+        if (DCDC_Voltage_IN >= SYS_NORMAL_DCDC_START_VOLTAGE_V)
         {
-            dcdc_start = 1;
+            dcdc_start = 1U;
         }
-        if (dcdc_start == 1)
+        if (dcdc_start == 1U)
         {
-            DCDC_Start();
-            dcdc_start = 0;
+            SystemRequestDcdcStart();
+            dcdc_start = 0U;
         }
 
         if (Time_JumpEdge(&BlowTimeFlag, &time_100ms) != 0)
         {
             HydrogenControlProcess(&gHydrogenControlState);
             Pile_Protect();
-            DCDC_Protect();
         }
         if (Time_JumpEdge(&TempTimeFlag, &time_1sec) != 0)
         {
             float temp_current = (float)Get_SC_Temp(SC_FCtemp);
             (void)TemperatureControlStep(&gTemperatureControlState, temp_current);
         }
-        if ((System_Start == 2U) || (DCDC_Fault_num != 0U))
+        if ((System_Start == SYS_START_CMD_STOP_REQUEST) || (DCDC_Fault_num != 0U))
 #endif
         {
             if (DCDC_Fault_num != 0U)
@@ -1052,7 +1280,7 @@ error:
                 BAT_realtimeInfo.systemStatus = SYSTEM_SHUTTING_DOWN;
             }
 
-            System_Start = 0;
+            System_Start = SYS_START_CMD_NONE;
         }
         break;
 
@@ -1063,49 +1291,50 @@ error:
                            (uint32_t)BAT_realtimeInfo.systemStatus,
                            (uint32_t)DCDC_Fault_num,
                            (uint32_t)ui_reset_reason);
-        DCDC_Stop();
-        HSD_H2in_ctrl_DISABLE;
-        HSD_H2out_ctrl_DISABLE;
-        PWM_SETState(PWM_FAN_ctrl1, 25000, 0, 1);
+        SystemRequestDcdcStop();
+        SystemSetH2InletValve(0U);
+        SystemSetH2OutletValve(0U);
+        SystemSetFanDutyPct(0U);
         sys_stopping_flag = 0U;
         shutdownCNT = 0U;
         dcdcShutdownDone = 0U;
         DcStartVolCnt = 0U;
-        System_Start = 0U;
+        System_Start = SYS_START_CMD_NONE;
         BAT_realtimeInfo.systemStatus = SYSTEM_SHUTDOWN;
         break;
 #else
-        if (System_Start == 3U)
+        if (System_Start == SYS_START_CMD_SOFT_SHUTDOWN)
         {
-            DCDC_SoftStop();
-            System_Start = 0;
+            SystemRequestDcdcSoftStop();
+            System_Start = SYS_START_CMD_NONE;
         }
 
         if (Time_JumpEdge(&DCTimeFlag, &time_50ms) != 0)
         {
-            if ((dcdcShutdownDone & 0x80U) == 0U)
+            if ((dcdcShutdownDone & SYS_SHUTDOWN_DCDC_SOFT_STOP_DONE_FLAG) == 0U)
             {
-                DCDC_SoftStop();
-                dcdcShutdownDone |= 0x80U;
+                SystemRequestDcdcSoftStop();
+                dcdcShutdownDone |= SYS_SHUTDOWN_DCDC_SOFT_STOP_DONE_FLAG;
                 BAT_realtimeInfo.Hy_TotalWh += BAT_realtimeInfo.Hy_CurrentWh;
                 BAT_realtimeInfo.Hy_CurrentWh = 0;
                 DcStartVolCnt = 0U;
             }
         }
 
-        if ((dcdcShutdownDone & 0x80U) != 0U)
+        if ((dcdcShutdownDone & SYS_SHUTDOWN_DCDC_SOFT_STOP_DONE_FLAG) != 0U)
         {
-            HSD_H2in_ctrl_DISABLE;
-            PWM_SETState(PWM_FAN_ctrl1, 25000, 60, 1);
+            SystemSetH2InletValve(0U);
+            SystemSetFanDutyPct(60U);
             if (Time_JumpEdge(&BlowTimeFlag, &time_100ms) != 0)
             {
                 HydrogenControlShutBlow(&gHydrogenControlState);
                 shutdownCNT++;
             }
-            if ((Pile_Temperature <= 40) || (shutdownCNT >= 100U))
+            if ((Pile_Temperature <= SYS_SHUTDOWN_COOLING_TEMP_C) ||
+                (shutdownCNT >= SYS_SHUTDOWN_BLOW_TIMEOUT_TICKS))
             {
-                PWM_SETState(PWM_FAN_ctrl1, 25000, 0, 1);
-                HSD_H2out_ctrl_DISABLE;
+                SystemSetFanDutyPct(0U);
+                SystemSetH2OutletValve(0U);
                 sys_stopping_flag = 0;
                 if (sys_error == 0U)
                 {
@@ -1124,18 +1353,18 @@ error:
 #endif
 
     case SYSTEM_SHUTDOWN:
-        if (delay_ms(3000) == SUCCESS)
+        if (delay_ms(SYS_SHUTDOWN_TO_STANDBY_WAIT_MS) == SUCCESS)
         {
-            DCDC_Stop();
+            SystemRequestDcdcStop();
             BAT_realtimeInfo.systemStatus = SYSTEM_STANDBY;
             flash_helper_update();
         }
         break;
 
     case SYSTEM_PROTECT_SHUTDOWN:
-        if (delay_ms(2000) == SUCCESS)
+        if (delay_ms(SYS_PROTECT_FLASH_UPDATE_WAIT_MS) == SUCCESS)
         {
-            DCDC_Stop();
+            SystemRequestDcdcStop();
             flash_helper_update();
         }
         break;
@@ -1160,7 +1389,6 @@ error:
                 BAT_realtimeInfo.systemStatus = SYSTEM_RUNNING;
             }
             Pile_Alarm();
-            DCDC_Alarm();
         }
         if (Time_JumpEdge(&BlowTimeFlag, &time_100ms) != 0)
         {
@@ -1171,7 +1399,6 @@ error:
             float temp_current = (float)Get_SC_Temp(SC_FCtemp);
             (void)TemperatureControlStep(&gTemperatureControlState, temp_current);
             Pile_Protect();
-            DCDC_Protect();
         }
         if (DCDC_Fault_num != 0U)
         {
@@ -1187,10 +1414,10 @@ error:
         break;
 
     case SYSTEM_TEST:
-        HSD_H2in_ctrl_DISABLE;
-        HSD_H2out_ctrl_DISABLE;
-        HSD_heat_ctrl_DISABLE;
-        PWM_SETState(PWM_FAN_ctrl1, 25000, 0, 1);
+        SystemSetH2InletValve(0U);
+        SystemSetH2OutletValve(0U);
+        SystemDisableHeatingFilm();
+        SystemSetFanDutyPct(0U);
         BAT_realtimeInfo.systemStatus = SYSTEM_STANDBY;
         break;
 
@@ -1201,59 +1428,7 @@ error:
     /* 100ms 采样任务：刷新 UI/通信层所需实时量。 */
     if (Time_JumpEdge(&SampleTimeFlag, &time_100ms) != 0)
     {
-#if (NTP012_H2_CYLINDER_SOC_ENABLE != 0U)
-        uint16_t temp = BAT_realtimeInfo.Hy_TotalWh + BAT_realtimeInfo.Hy_CurrentWh;
-        if (temp > HyCylinderCapacity)
-        {
-            BAT_realtimeInfo.Hy_SOC = 0;
-        }
-        else if (HyCylinderCapacity == 0U)
-        {
-            BAT_realtimeInfo.Hy_SOC = 0;
-        }
-        else
-        {
-            BAT_realtimeInfo.Hy_SOC = (HyCylinderCapacity - temp) * 100 / HyCylinderCapacity;
-        }
-#else
-        /* 当前硬件没有氢瓶余量/瓶压闭环，固定清零，避免旧 SOC 计算误触发氢瓶更换故障。 */
-        BAT_realtimeInfo.Hy_SOC = 0U;
-#endif
-        Pile_Temperature = (int16_t)Get_SC_Temp(SC_FCtemp);
-        inH2Pressure = PressureSamp(SC_Press_H2);
-        DC_Temperature = 0;
-        System_ParaStructure.ENVtemperature = 0;
-        H2Pressure = 0.0f;
-#if (NTP012_FAN_TACH_FEEDBACK_ENABLE != 0U)
-        /* 只有真实接入测速反馈时才读取 TIM4 输入捕获，避免悬空测速输入形成虚假转速。 */
-        FanSpeed = Get_FAN_FG(FAN_FGcount1);
-#else
-        /* 当前项目只控制风扇 PWM，没有测速反馈闭环，UI 上报 0 表示无测速数据。 */
-        FanSpeed = 0.0f;
-#endif
-        BAT_realtimeInfo.OutVoltage = (uint16_t)(DCDC_Voltage_IN * 10);
-        BAT_realtimeInfo.OutCurrent = (int16_t)(DCDC_Current_IN * 10);
-        BAT_realtimeInfo.Temperature = Pile_Temperature;
-        BAT_realtimeInfo.DcOutVoltage = (uint16_t)(DCDC_Voltage_OUT * 10);
-        BAT_realtimeInfo.DcOutCurrent = (uint16_t)(DCDC_Current_OUT * 10);
-        if ((HAL_GetTick() - lastSensorLogTick) >= 1000U)
-        {
-            lastSensorLogTick = HAL_GetTick();
-            SWO_LOG_SENSOR_EVENT("temp",
-                                 (int32_t)Pile_Temperature,
-                                 (int32_t)System_ParaStructure.ENVtemperature,
-                                 (int32_t)DC_Temperature);
-            SWO_LOG_SENSOR_EVENT("press10",
-                                 (int32_t)(inH2Pressure * 10.0f),
-                                 (int32_t)(H2Pressure * 10.0f),
-                                 (int32_t)FanSpeed);
-            SWO_LOG_SENSOR_EVENT("dc10",
-                                 (int32_t)(DCDC_Voltage_IN * 10.0f),
-                                 (int32_t)(DCDC_Voltage_OUT * 10.0f),
-                                 (int32_t)(DCDC_Current_IN * 10.0f));
-        }
-        DCDC_DebugLogTask_100ms();
-        ProtectionEval_UpdateTrace();
+        SystemRefreshUiRealtimeSnapshot(&lastSensorLogTick);
     }
 
     UiRefreshStartInterface(DcStartVolCnt);
@@ -1270,90 +1445,8 @@ void Init_BAT_Info(void)
     DiagnosticInit();
 }
 
-extern void SystemClock_STOPConfig(void);
-extern TIM_HandleTypeDef htim6;
-/* 进入休眠模式的旧接口，目前实际低功耗代码多为保留注释。 */
+/* 进入休眠模式的旧接口，目前不执行低功耗切换，避免旧 CAN/GPIO 关断动作影响当前 RS485 调试。 */
 void EnterSleep(void)
 {
-    //	CAN_DISABLE;
-    //	POWER12V_DISABLE;
-    //	DCL_DISABLE;
-    //	__HAL_RCC_TIM1_CLK_DISABLE();
-    //	__HAL_RCC_TIM3_CLK_DISABLE();
-    //	__HAL_RCC_TIM4_CLK_DISABLE();
-    //	__HAL_RCC_TIM5_CLK_DISABLE();
-    //	__HAL_RCC_TIM6_CLK_DISABLE();
-    //	__HAL_RCC_ADC1_CLK_DISABLE();
-    //	__HAL_RCC_ADC2_CLK_DISABLE();
-    //	__HAL_RCC_CAN1_CLK_DISABLE();
-    //	__HAL_RCC_CAN2_CLK_DISABLE();
-    //	__HAL_RCC_GPIOB_CLK_DISABLE();
-    //	__HAL_RCC_GPIOC_CLK_DISABLE();
-    //	__HAL_RCC_GPIOD_CLK_DISABLE();
-    //	__HAL_RCC_GPIOE_CLK_DISABLE();
-    //	__HAL_RCC_GPIOH_CLK_DISABLE();
-    //	__HAL_RCC_DMA2_CLK_DISABLE();
-    //	HAL_NVIC_DisableIRQ(TIM1_BRK_TIM9_IRQn);
-    //	HAL_NVIC_DisableIRQ(TIM4_IRQn);
-    //	HAL_NVIC_DisableIRQ(TIM6_DAC_IRQn);
-    //	HAL_NVIC_DisableIRQ(CAN1_RX0_IRQn);
-    //	HAL_NVIC_DisableIRQ(CAN1_RX1_IRQn);
-    //	HAL_NVIC_DisableIRQ(CAN2_RX0_IRQn);
-    //	HAL_NVIC_DisableIRQ(CAN2_RX1_IRQn);
-    //	HAL_NVIC_DisableIRQ(CAN2_RX1_IRQn);
-    //	HAL_NVIC_DisableIRQ(CAN2_RX1_IRQn);
-    //	HAL_NVIC_DisableIRQ(DMA2_Stream0_IRQn);
-    //	HAL_NVIC_DisableIRQ(DMA2_Stream2_IRQn);
-    //
-
-    //	SystemClock_STOPConfig();
-    //	MX_USART1_UART_Init();
-    //	HAL_NVIC_SetPriority(USART1_IRQn, 0, 0);
-    //    HAL_NVIC_EnableIRQ(USART1_IRQn);
-    //	HAL_SuspendTick();
-    //	HAL_PWR_EnterSLEEPMode(PWR_MAINREGULATOR_ON,PWR_SLEEPENTRY_WFI);
-    //	HAL_ResumeTick();
-    //	NVIC_SystemReset();
-}
-
-/**
- * @brief DCDC 错误监控任务
- * @note  在 while(1) 周期调用，只在错误码变化时处理。
- */
-/* 监控 DCDC 内部错误码变化，并在故障时禁止使能命令。 */
-void DCDC_Error_Monitor_Task(System_Interface_t *interface)
-{
-    static DCDC_Error_t reported_error = DCDC_OK;
-    // 错误码未变化时直接返回，减少 CPU 开销
-    if (interface->error_code == reported_error)
-    {
-        return;
-    }
-
-    reported_error = interface->error_code;
-    // 错误码变化后再进入 switch
-    if (reported_error != DCDC_OK)
-    {
-        // 出现故障时先禁止 DCDC 使能命令
-        interface->enable_cmd = false;
-
-        switch (reported_error)
-        {
-        case DCDC_ERR_OVER_I:
-            break;
-
-        case DCDC_ERR_OVER_V:
-            break;
-
-        case DCDC_ERR_INPUT_UNDER_V:
-            break;
-
-        default:
-            break;
-        }
-    }
-    else
-    {
-        // 首次运行先关闭脉冲输出????????
-    }
+    /* 当前版本没有启用 STOP/STANDBY 低功耗流程，保留空入口兼容旧状态机调用。 */
 }

@@ -1,0 +1,190 @@
+.diagnostic-stats,
+.log-stats,
+.settings-stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
+}
+.summary-card strong {
+  display: block;
+  margin: 8px 0 6px;
+  font-size: 20px;
+}
+.summary-card p {
+  color: var(--muted);
+  font-size: 12px;
+}
+.diagnostic-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 380px;
+  gap: 14px;
+}
+.diagnostic-center {
+  display: grid;
+  gap: 14px;
+}
+.diag-row {
+  display: grid;
+  gap: 14px;
+}
+.diag-row.top {
+  grid-template-columns: minmax(0, 1fr) 360px;
+}
+.diag-row.bottom {
+  grid-template-columns: minmax(0, 1fr) 360px;
+}
+.mapping-list,
+.event-timeline {
+  display: grid;
+  gap: 10px;
+}
+.mapping-list span {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 0;
+  color: #5b6680;
+}
+.mapping-list b {
+  font-weight: 700;
+}
+.mapping-list strong {
+  color: #17233f;
+}
+.danger-text {
+  color: var(--red) !important;
+}
+.warning-text {
+  color: var(--orange) !important;
+}
+.muted-value {
+  color: #8a95ab !important;
+}
+.fault-history-card {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+}
+.fault-history-columns {
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 10px;
+}
+.fault-history-columns section {
+  min-width: 0;
+  min-height: 0;
+  display: grid;
+  grid-template-rows: 20px minmax(0, 1fr);
+}
+.fault-history-columns section + section {
+  padding-left: 10px;
+  border-left: 1px solid #dbe5f2;
+}
+.fault-history-columns h3 {
+  margin: 0;
+  color: #33415f;
+  font-size: 13px;
+  font-weight: 900;
+}
+.fault-history-list {
+  min-height: 0;
+  overflow-y: auto;
+  display: grid;
+  align-content: start;
+  gap: 8px;
+  padding-right: 4px;
+}
+.fault-history-list span {
+  display: grid;
+  grid-template-columns: 42px minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+  min-height: 38px;
+  padding: 6px 8px;
+  border: 1px solid var(--line-soft);
+  border-radius: 10px;
+  background: #fbfdff;
+}
+.fault-history-list b {
+  justify-self: start;
+  padding: 3px 7px;
+  border-radius: 999px;
+  background: #fee2e2;
+  color: var(--red);
+  font-size: 12px;
+}
+.fault-history-list .warning b {
+  background: #fff7e6;
+  color: var(--orange);
+}
+.fault-history-list strong {
+  min-width: 0;
+  color: #23314f;
+  font-size: 13px;
+  word-break: break-word;
+}
+.fault-history-list small {
+  grid-column: 2;
+  color: #758198;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.fault-history-list em {
+  margin-left: 4px;
+  font-style: normal;
+  color: #53627c;
+  font-weight: 800;
+}
+.trace-mini {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(64px, 1fr));
+  overflow: auto;
+}
+.trace-mini .step {
+  padding: 4px 0;
+}
+.trace-mini .step span {
+  width: 30px;
+  height: 30px;
+}
+.data-table {
+  width: 100%;
+  border-collapse: collapse;
+  border: 1px solid var(--line-soft);
+  border-radius: 12px;
+  overflow: hidden;
+  font-size: 13px;
+}
+.data-table th,
+.data-table td {
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--line-soft);
+  text-align: left;
+}
+.data-table th {
+  color: #667189;
+  background: #f8fbff;
+  font-weight: 800;
+}
+.data-table td {
+  color: #34405a;
+}
+.compact-table th,
+.compact-table td {
+  padding: 8px 10px;
+}
+.result-pill {
+  display: inline-block;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-weight: 800;
+  font-size: 12px;
+}
+.result-pill.pass {
+  color: #13945e;
+  background: #eafaf1;
+}
+.result-pill.wait {
+  color: #c47a00;
+  background: #fff7e6;
+}

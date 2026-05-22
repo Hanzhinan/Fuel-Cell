@@ -37,10 +37,15 @@
             :voltage-chart="voltageChart"
             :current-chart="currentChart"
             :temperature-chart="temperatureChart"
+            :integrated-trend="integratedTrend"
+            :fault-code="activeFaultCode"
             :start-matrix="startMatrix"
             :error-mapping-rows="errorMappingRows"
+            :warning-mapping-rows="warningMappingRows"
+            :event-level-text="eventLevelText"
             :has-active-dcdc-fault="hasActiveDcdcFault"
             :protect-rows="protectRows"
+            :fault-history-items="faultHistoryItems"
             :communication-channel-text="communicationChannelText"
             :comm-rows="commRows"
             :startup-steps="diagnosticStartupSteps"
@@ -92,9 +97,13 @@
             v-model:log-stable="logStable"
             v-model:freeze-window="freezeWindow"
             v-model:cache-hours="cacheHours"
+            v-model:debug-intake-valve-open="debugIntakeValveOpen"
+            v-model:debug-exhaust-valve-open="debugExhaustValveOpen"
+            v-model:debug-fan-duty="debugFanDuty"
             :setting-stats="settingStats"
             :communication-apply-busy="communicationApplyBusy"
             :target-apply-busy="targetApplyBusy"
+            :debug-control-busy="debugControlBusy"
             :device-runtime-id-text="deviceRuntimeIdText"
             :hardware-version-display-text="hardwareVersionDisplayText"
             :software-version-display-text="softwareVersionDisplayText"
@@ -105,6 +114,8 @@
             @restore-settings-defaults="handleRestoreSettingsDefaults"
             @apply-target-settings="handleApplyTargetSettings"
             @reset-target-defaults="handleResetTargetDefaults"
+            @debug-valve-command="handleDebugValveCommand"
+            @debug-fan-duty-command="handleDebugFanDutyCommand"
           />
         </section>
       </main>
@@ -116,8 +127,8 @@
       :serial-connection-state="serialConnectionState"
       :control-command-busy="controlCommandBusy"
       :target-apply-busy="targetApplyBusy"
-      :target-voltage="targetVoltage"
-      :target-current="targetCurrent"
+      v-model:target-voltage="targetVoltage"
+      v-model:target-current="targetCurrent"
       @serial-connect="handleSerialConnect"
       @system-control-command="handleSystemControlCommand"
       @apply-target-settings="handleApplyTargetSettings"
@@ -166,6 +177,7 @@ import {
 import type {
   AlertItem,
   HistoryTrendData,
+  IntegratedTrendData,
   LogFilterKey,
   PageKey,
   PageTab,
@@ -195,12 +207,22 @@ const SettingsPage = defineAsyncComponent(
   () => import("./components/SettingsPage.vue"),
 );
 
+type FaultHistoryItem = {
+  key: string;
+  level: "fault" | "warning";
+  levelText: string;
+  text: string;
+  time: string;
+  timestampMs: number;
+  count: number;
+};
+
 const activePage = ref<PageKey>("overview");
 const activeLogFilter = ref<LogFilterKey>("all");
 const timelineSearchQuery = ref("");
 const targetVoltage = ref(54.0);
-const targetCurrent = ref(20.0);
-const pollInterval = ref(0.5);
+const targetCurrent = ref(5.0);
+const pollInterval = ref(0.3);
 const baudRate = ref("9600");
 const protocol = ref("modbus");
 const serialLink = ref("485");
@@ -222,6 +244,18 @@ const logStart = ref(1);
 const logStable = ref(5);
 const freezeWindow = ref("10-30");
 const cacheHours = ref(24);
+const debugIntakeValveOpen = ref(false);
+const debugExhaustValveOpen = ref(false);
+const debugFanDuty = ref(0);
+const configActionRows = ref<TableRow[]>([]);
+const targetOutputWriteStartAddress = 0x0001;
+const targetOutputVoltageHeadroom = 10;
+const targetOutputVoltageMax = 54;
+const inputCurrentMax = 14;
+const modbusTargetScale = 10;
+const debugIntakeValveRegisterAddress = 0x0003;
+const debugExhaustValveRegisterAddress = 0x0004;
+const debugFanDutyRegisterAddress = 0x0005;
 const serialConnectionState = ref<SerialConnectionState>(
   isBrowserSerialSupported() ? "idle" : "unsupported",
 );
@@ -245,6 +279,9 @@ const hasRealtimeChartData = ref(false);
 const controlCommandBusy = ref<string | null>(null);
 const targetApplyBusy = ref(false);
 const communicationApplyBusy = ref(false);
+type DebugValveTarget = "intake" | "exhaust";
+type DebugControlBusy = DebugValveTarget | "fanDuty" | null;
+const debugControlBusy = ref<DebugControlBusy>(null);
 const startupTimerArmed = ref(false);
 const startupTimerStartedAt = ref<number | null>(null);
 const startupTimerLastDurationMs = ref<number | null>(null);
@@ -329,6 +366,12 @@ const temperatureChart = reactive({
 const metricSparkPointLimit = 10;
 const pressureSparkHistory = ref<number[]>([]);
 const fanSparkHistory = ref<number[]>([]);
+const auxiliaryTrendChart = reactive({
+  categories: [] as string[],
+  timestamps: [] as number[],
+  hydrogenPressure: [] as number[],
+  fanDuty: [] as number[],
+});
 const formatFaultCodeHex = (code: number): string => `0x${code.toString(16).toUpperCase().padStart(4, "0")}`;
 const getFaultText = (code: number): string => {
   if (code === 0) return "\u65e0\u6545\u969c";
@@ -338,6 +381,13 @@ const getFaultText = (code: number): string => {
 const formatFaultCodeLabel = (code: number): string => {
   if (code === 0) return "\u65e0\u6545\u969c (0x0000)";
   return formatSystemErrorCode(code);
+};
+
+const warningCodeUnavailableText = "底层未提供独立告警码";
+const getWarningCodeLabel = (code: number): string => {
+  if (code === 0) return "--";
+  const faultText = getFaultText(code);
+  return faultText.includes("告警") ? formatFaultCodeLabel(code) : "--";
 };
 
 const getProtectionSourceText = (faultText: string): string => {
@@ -383,6 +433,23 @@ const formatReplayTimeLabel = (receivedAt: number): string => {
   return `${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}.${pad(Math.floor(date.getMilliseconds() / 10), 2)}`;
 };
 
+const pushConfigActionRow = (
+  target: string,
+  command: string,
+  result: string,
+): void => {
+  configActionRows.value = [
+    {
+      时间: formatTimeLabel(Date.now()),
+      类型: "外设测试",
+      对象: target,
+      命令: command,
+      结果: result,
+    },
+    ...configActionRows.value,
+  ].slice(0, 30);
+};
+
 const createRuntimeLogRecord = (
   snapshot: ModbusRealtimeSnapshot,
 ): RuntimeLogRecord => ({
@@ -401,6 +468,10 @@ const createRuntimeLogRecord = (
   currentFaultCode: snapshot.currentFaultCode,
   lastFaultCode: snapshot.lastFaultCode,
   dcdcFaultCode: snapshot.dcdcFaultCode,
+  activeFaultBitsLow: snapshot.activeFaultBitsLow,
+  activeFaultBitsHigh: snapshot.activeFaultBitsHigh,
+  activeFaultBits: snapshot.activeFaultBits,
+  activeFaultSummary: snapshot.activeFaultTexts.join(" / "),
   protectSource: snapshot.protectSourceText,
   protectionTriggerCount: snapshot.protectionTriggerCount,
   stateMachineState: snapshot.stateMachineState,
@@ -537,6 +608,23 @@ const getActiveFaultCode = (snapshot: ModbusRealtimeSnapshot | null): number => 
 const hasBitFlag = (value: number | null | undefined, bitIndex: number): boolean =>
   value != null && ((value >> bitIndex) & 0x0001) === 0x0001;
 
+type CurrentDisplaySource = {
+  systemVoltage: number;
+  systemCurrent: number;
+  stackVoltage: number;
+  stackCurrent: number;
+};
+
+const currentDisplayVoltageThreshold = 1.0;
+const getDisplayCurrent = (voltage: number, current: number): number =>
+  Number.isFinite(voltage) && voltage < currentDisplayVoltageThreshold ? 0 : current;
+
+const getDisplaySystemCurrent = (source: CurrentDisplaySource): number =>
+  getDisplayCurrent(source.systemVoltage, source.systemCurrent);
+
+const getDisplayStackCurrent = (source: CurrentDisplaySource): number =>
+  getDisplayCurrent(source.stackVoltage, source.stackCurrent);
+
 const resetChartSeries = (
   chart: { categories: string[]; timestamps: number[]; series: Array<{ data: number[] }> },
 ): void => {
@@ -566,6 +654,33 @@ const pushChartPoint = (
     chart.series.forEach((series) => {
       series.data.shift();
     });
+  }
+};
+
+const resetAuxiliaryTrendChart = (): void => {
+  auxiliaryTrendChart.categories.splice(0, auxiliaryTrendChart.categories.length);
+  auxiliaryTrendChart.timestamps.splice(0, auxiliaryTrendChart.timestamps.length);
+  auxiliaryTrendChart.hydrogenPressure.splice(0, auxiliaryTrendChart.hydrogenPressure.length);
+  auxiliaryTrendChart.fanDuty.splice(0, auxiliaryTrendChart.fanDuty.length);
+};
+
+const pushAuxiliaryTrendPoint = (
+  timeLabel: string,
+  timestampMs: number,
+  hydrogenPressure: number,
+  fanDutyValue: number,
+): void => {
+  auxiliaryTrendChart.categories.push(timeLabel);
+  auxiliaryTrendChart.timestamps.push(timestampMs);
+  auxiliaryTrendChart.hydrogenPressure.push(hydrogenPressure);
+  auxiliaryTrendChart.fanDuty.push(fanDutyValue);
+
+  const cutoffTimestamp = timestampMs - chartHistoryWindowMs;
+  while (auxiliaryTrendChart.timestamps.length && auxiliaryTrendChart.timestamps[0]! < cutoffTimestamp) {
+    auxiliaryTrendChart.timestamps.shift();
+    auxiliaryTrendChart.categories.shift();
+    auxiliaryTrendChart.hydrogenPressure.shift();
+    auxiliaryTrendChart.fanDuty.shift();
   }
 };
 
@@ -882,44 +997,49 @@ const timeline = computed(() => {
 });
 
 const filteredTimeline = computed(() =>
-  timeline.value.filter((item) => {
-    const keyword = timelineSearchQuery.value.trim().toLowerCase();
-    const matchesKeyword =
-      !keyword ||
-      item.time.toLowerCase().includes(keyword) ||
-      item.type.toLowerCase().includes(keyword) ||
-      item.text.toLowerCase().includes(keyword);
-    if (!matchesKeyword) {
-      return false;
-    }
-    switch (activeLogFilter.value) {
-      case "event":
-        return item.type === "\u72b6\u6001" || item.type === "\u52a8\u4f5c" || item.type === "\u63d0\u793a";
-      case "warning":
-        return item.type === "\u4fdd\u62a4" || item.tone === "warn";
-      case "fault":
-        return item.type === "\u6545\u969c" || item.tone === "bad";
-      case "operation":
-        return item.type === "\u64cd\u4f5c";
-      default:
-        return true;
-    }
-  }),
+  timeline.value
+    .filter((item) => {
+      const keyword = timelineSearchQuery.value.trim().toLowerCase();
+      const matchesKeyword =
+        !keyword ||
+        item.time.toLowerCase().includes(keyword) ||
+        item.type.toLowerCase().includes(keyword) ||
+        item.text.toLowerCase().includes(keyword);
+      if (!matchesKeyword) {
+        return false;
+      }
+      switch (activeLogFilter.value) {
+        case "event":
+          return item.type === "\u72b6\u6001" || item.type === "\u52a8\u4f5c" || item.type === "\u63d0\u793a";
+        case "warning":
+          return item.type === "\u4fdd\u62a4" || item.tone === "warn";
+        case "fault":
+          return item.type === "\u6545\u969c" || item.tone === "bad";
+        case "operation":
+          return item.type === "\u64cd\u4f5c";
+        default:
+          return true;
+      }
+    })
+    .reverse(),
 );
 
 const snapshotRows = computed<TableRow[]>(() => {
   const records = replayLogRecords.value;
-  return records.slice(-200).map((record) => ({
-    "\u65f6\u95f4": formatReplayTimeLabel(record.timestampMs),
-    "\u7cfb\u7edf\u72b6\u6001": record.systemStatus || "--",
-    "\u7535\u5806\u7535\u538b(V)": record.stackVoltage.toFixed(1),
-    "\u7535\u5806\u7535\u6d41(A)": record.stackCurrent.toFixed(1),
-    "DCDC\u8f93\u51fa(V)": record.systemVoltage.toFixed(1),
-    "\u6e29\u5ea6(\u00b0C)": record.stackTemperature.toFixed(1),
-    "\u538b\u529b(kPa)": record.hydrogenPressure.toFixed(1),
-    "\u9519\u8bef\u7801": record.currentFaultCode ? formatFaultCodeLabel(record.currentFaultCode) : "--",
-    "\u4e8b\u4ef6": record.protectSource || "--",
-  }));
+  return records.slice(-200).map((record) => {
+    const stackCurrent = getDisplayStackCurrent(record);
+    return {
+      "\u65f6\u95f4": formatReplayTimeLabel(record.timestampMs),
+      "\u7cfb\u7edf\u72b6\u6001": record.systemStatus || "--",
+      "\u7535\u5806\u7535\u538b(V)": record.stackVoltage.toFixed(1),
+      "\u7535\u5806\u7535\u6d41(A)": stackCurrent.toFixed(1),
+      "DCDC\u8f93\u51fa(V)": record.systemVoltage.toFixed(1),
+      "\u6e29\u5ea6(\u00b0C)": record.stackTemperature.toFixed(1),
+      "\u538b\u529b(kPa)": record.hydrogenPressure.toFixed(1),
+      "\u9519\u8bef\u7801": record.currentFaultCode ? formatFaultCodeLabel(record.currentFaultCode) : "--",
+      "\u4e8b\u4ef6": record.protectSource || "--",
+    };
+  });
 });
 
 const historyTrend = computed<HistoryTrendData>(() => {
@@ -971,13 +1091,13 @@ const historyTrend = computed<HistoryTrendData>(() => {
         name: "\u7cfb\u7edf\u7535\u6d41",
         unit: "A",
         grid: 1,
-        data: records.map((record) => record.systemCurrent),
+        data: records.map((record) => getDisplaySystemCurrent(record)),
       },
       {
         name: "\u7535\u5806\u7535\u6d41",
         unit: "A",
         grid: 1,
-        data: records.map((record) => record.stackCurrent),
+        data: records.map((record) => getDisplayStackCurrent(record)),
       },
       {
         name: "\u7535\u5806\u6e29\u5ea6",
@@ -1016,7 +1136,7 @@ const settingStats = computed(() => [
   },
 ]);
 
-const configRows = computed<TableRow[]>(() => []);
+const configRows = computed<TableRow[]>(() => configActionRows.value);
 
 const activeFaultCode = computed(() => getActiveFaultCode(realtimeSnapshot.value));
 const currentFaultText = computed(() => getFaultText(activeFaultCode.value));
@@ -1153,6 +1273,105 @@ const buildPowerSpark = (voltageValues: number[], currentValues: number[]): numb
     Number((voltage * (currentValues[index] ?? 0)).toFixed(1)),
   );
 
+const integratedTrend = computed<IntegratedTrendData>(() => {
+  const systemVoltageData = voltageChart.series[0]?.data ?? [];
+  const stackVoltageData = voltageChart.series[1]?.data ?? [];
+  const systemCurrentData = currentChart.series[0]?.data ?? [];
+  const stackCurrentData = currentChart.series[1]?.data ?? [];
+  const temperatureData = temperatureChart.series[0]?.data ?? [];
+
+  return {
+    categories: [...voltageChart.categories],
+    timestamps: [...voltageChart.timestamps],
+    series: [
+      {
+        key: "systemVoltage",
+        name: "系统电压",
+        unit: "V",
+        color: "#E11D48",
+        max: 80,
+        group: "voltage",
+        emphasis: true,
+        data: [...systemVoltageData],
+      },
+      {
+        key: "stackVoltage",
+        name: "电堆电压",
+        unit: "V",
+        color: "#2563EB",
+        max: 80,
+        group: "voltage",
+        data: [...stackVoltageData],
+      },
+      {
+        key: "systemCurrent",
+        name: "系统电流",
+        unit: "A",
+        color: "#059669",
+        max: 35,
+        group: "current",
+        data: [...systemCurrentData],
+      },
+      {
+        key: "stackCurrent",
+        name: "电堆电流",
+        unit: "A",
+        color: "#F97316",
+        max: 35,
+        group: "current",
+        emphasis: true,
+        data: [...stackCurrentData],
+      },
+      {
+        key: "hydrogenPressure",
+        name: "进氢压力",
+        unit: "kPa",
+        color: "#06B6D4",
+        max: 200,
+        group: "pressure",
+        data: [...auxiliaryTrendChart.hydrogenPressure],
+      },
+      {
+        key: "fanDuty",
+        name: "风扇占空比",
+        unit: "%",
+        color: "#7C3AED",
+        max: 100,
+        group: "fan",
+        data: [...auxiliaryTrendChart.fanDuty],
+      },
+      {
+        key: "systemPower",
+        name: "系统功率",
+        unit: "W",
+        color: "#0F172A",
+        max: 420,
+        group: "power",
+        data: buildPowerSpark(systemVoltageData, systemCurrentData),
+      },
+      {
+        key: "stackPower",
+        name: "电堆功率",
+        unit: "W",
+        color: "#84CC16",
+        max: 420,
+        group: "power",
+        dashed: true,
+        data: buildPowerSpark(stackVoltageData, stackCurrentData),
+      },
+      {
+        key: "stackTemperature",
+        name: "电堆温度",
+        unit: "℃",
+        color: "#C026D3",
+        max: 100,
+        group: "temperature",
+        data: [...temperatureData],
+      },
+    ],
+  };
+});
+
 const overviewKeyMetrics = computed(() => {
   const snapshot = realtimeSnapshot.value;
   const voltagePrimarySpark = voltageChart.series[0]?.data ?? [];
@@ -1164,8 +1383,10 @@ const overviewKeyMetrics = computed(() => {
   const fanSpark = fanSparkHistory.value;
   const stackPowerSpark = buildPowerSpark(voltageSecondarySpark, currentSecondarySpark);
   const dcdcPowerSpark = buildPowerSpark(voltagePrimarySpark, currentPrimarySpark);
-  const stackPower = snapshot ? snapshot.stackVoltage * snapshot.stackCurrent : 0;
-  const dcdcPower = snapshot ? snapshot.systemVoltage * snapshot.systemCurrent : 0;
+  const stackCurrent = snapshot ? getDisplayStackCurrent(snapshot) : 0;
+  const dcdcCurrent = snapshot ? getDisplaySystemCurrent(snapshot) : 0;
+  const stackPower = snapshot ? snapshot.stackVoltage * stackCurrent : 0;
+  const dcdcPower = snapshot ? snapshot.systemVoltage * dcdcCurrent : 0;
 
   return [
     {
@@ -1175,7 +1396,7 @@ const overviewKeyMetrics = computed(() => {
     },
     {
       ...stackCurrentMetric,
-      value: snapshot ? snapshot.stackCurrent.toFixed(1) : "--",
+      value: snapshot ? stackCurrent.toFixed(1) : "--",
       spark: getSparkValues(currentSecondarySpark),
     },
     {
@@ -1205,7 +1426,7 @@ const overviewKeyMetrics = computed(() => {
     },
     {
       ...dcdcCurrentMetric,
-      value: snapshot ? snapshot.systemCurrent.toFixed(1) : "--",
+      value: snapshot ? dcdcCurrent.toFixed(1) : "--",
       spark: getSparkValues(currentPrimarySpark),
     },
     {
@@ -1218,8 +1439,12 @@ const overviewKeyMetrics = computed(() => {
 
 const overviewPowerFlow = computed<PowerFlowNode[]>(() => {
   const snapshot = realtimeSnapshot.value;
-  const stackPower = snapshot ? snapshot.stackVoltage * snapshot.stackCurrent : null;
-  const busPower = snapshot ? snapshot.systemVoltage * snapshot.systemCurrent : null;
+  const stackPower = snapshot
+    ? snapshot.stackVoltage * getDisplayStackCurrent(snapshot)
+    : null;
+  const busPower = snapshot
+    ? snapshot.systemVoltage * getDisplaySystemCurrent(snapshot)
+    : null;
   return [
     {
       title: "\u7535\u5806\u4fa7",
@@ -1501,19 +1726,43 @@ const startMatrix = computed<Array<{
 });
 
 const errorMappingRows = computed(() => [
-  ["\u5f53\u524d\u9519\u8bef\u7801", currentErrorLabel.value],
-  ["\u5f53\u524d\u6545\u969c", currentFaultText.value],
-  ["\u6700\u8fd1\u9519\u8bef\u7801", lastErrorLabel.value],
+  ["当前代表错误码", currentErrorLabel.value],
+  ["最近历史错误码", lastErrorLabel.value],
   [
-    "\u6700\u8fd1\u6545\u969c",
-    getFaultText(realtimeSnapshot.value?.lastFaultCode ?? lastNonZeroFaultCode.value),
-  ],
-  [
-    "DCDC\u6545\u969c\u7801",
+    "DCDC原始故障码",
     realtimeSnapshot.value ? currentDcdcFaultLabel.value : "--",
   ],
-  ["\u4e8b\u4ef6\u7b49\u7ea7", eventLevelText.value],
 ]);
+
+const warningMappingRows = computed(() => [
+  ["独立告警码", warningCodeUnavailableText],
+  ["当前代表告警", getWarningCodeLabel(activeFaultCode.value)],
+  [
+    "最近代表告警",
+    getWarningCodeLabel(realtimeSnapshot.value?.lastFaultCode ?? lastNonZeroFaultCode.value),
+  ],
+]);
+
+const faultHistoryItems = computed<FaultHistoryItem[]>(() => {
+  const snapshot = realtimeSnapshot.value;
+  if (!snapshot) return [];
+
+  const timestampMs = snapshot.receivedAt;
+  return snapshot.activeFaultTexts
+    .filter((faultText) => faultText.trim().length > 0)
+    .map((faultText, index) => {
+      const level = faultText.includes("告警") ? "warning" : "fault";
+      return {
+        key: `active-${index}-${faultText}`,
+        level,
+        levelText: level === "warning" ? "告警" : "故障",
+        text: faultText,
+        timestampMs,
+        time: formatTimeLabel(timestampMs),
+        count: 1,
+      };
+    });
+});
 
 const protectRows = computed(() => {
   const activeProtectionSource =
@@ -1643,7 +1892,7 @@ const sparkPolyline = (values: number[]) => {
 };
 
 const resetCommunicationSettings = (): void => {
-  pollInterval.value = 0.5;
+  pollInterval.value = 0.3;
   baudRate.value = "9600";
   protocol.value = "modbus";
   serialLink.value = "485";
@@ -1653,8 +1902,8 @@ const resetCommunicationSettings = (): void => {
 };
 
 const resetTargetDefaults = (): void => {
-  targetVoltage.value = 54.0;
-  targetCurrent.value = 20.0;
+  targetVoltage.value = targetOutputVoltageMax;
+  targetCurrent.value = inputCurrentMax;
   fanDuty.value = 30;
   dcdcMode.value = "cv";
 };
@@ -1684,8 +1933,8 @@ const resetCloudDefaults = (): void => {
 const getActiveDeviceAddress = (): number =>
   Number.parseInt(deviceId.value, 10) || 1;
 
-const getRequestedPowerFromTargets = (): number =>
-  Math.round(targetVoltage.value * targetCurrent.value);
+const toModbus10xValue = (value: number): number =>
+  Math.round(value * modbusTargetScale);
 
 const systemControlRegisterMap = {
   poweron: 0x00aa,
@@ -1834,20 +2083,66 @@ const handleSystemControlCommand = async (
 };
 
 const handleApplyTargetSettings = async (): Promise<void> => {
-  const requestPower = getRequestedPowerFromTargets();
+  const targetOutputVoltage = Number(targetVoltage.value);
+  const inputCurrent = Number(targetCurrent.value);
 
-  if (!Number.isFinite(requestPower)) {
-    ElMessage.error("目标参数无效，无法计算请求功率。");
+  if (
+    !Number.isFinite(targetOutputVoltage) ||
+    !Number.isFinite(inputCurrent)
+  ) {
+    ElMessage.error("目标输出电压/输入电流无效，无法写入。");
     return;
   }
 
-  if (requestPower < 0 || requestPower > 3000) {
-    ElMessage.error("请求功率超出底层允许范围 0~3000W。");
+  if (targetOutputVoltage < 0 || inputCurrent < 0) {
+    ElMessage.error("目标输出电压/输入电流不能为负数。");
+    return;
+  }
+
+  if (targetOutputVoltage > targetOutputVoltageMax) {
+    ElMessage.error(`目标输出电压不能超过 ${targetOutputVoltageMax.toFixed(1)}V。`);
+    return;
+  }
+
+  if (inputCurrent > inputCurrentMax) {
+    ElMessage.error(`输入电流不能超过 ${inputCurrentMax.toFixed(1)}A。`);
     return;
   }
 
   if (serialConnectionState.value !== "connected") {
-    ElMessage.error("串口未连接，无法发送目标设置。");
+    ElMessage.error("串口未连接，无法发送目标输出设置。");
+    return;
+  }
+
+  const inputVoltage = realtimeSnapshot.value?.stackVoltage;
+  if (typeof inputVoltage !== "number" || !Number.isFinite(inputVoltage)) {
+    ElMessage.error("尚未收到实时输入电压，无法校验目标输出电压。");
+    return;
+  }
+
+  const minimumOutputVoltage = inputVoltage + targetOutputVoltageHeadroom;
+  if (targetOutputVoltage < minimumOutputVoltage) {
+    ElMessage.error(
+      `目标输出电压至少需要比输入电压高 ${targetOutputVoltageHeadroom}V：当前输入 ${inputVoltage.toFixed(1)}V，目标需 ≥ ${minimumOutputVoltage.toFixed(1)}V。`,
+    );
+    return;
+  }
+
+  const targetOutputVoltage10x = toModbus10xValue(targetOutputVoltage);
+  const inputCurrent10x = toModbus10xValue(inputCurrent);
+
+  if (!Number.isFinite(targetOutputVoltage10x) || !Number.isFinite(inputCurrent10x)) {
+    ElMessage.error("目标输出电压/输入电流无效，无法写入。");
+    return;
+  }
+
+  if (
+    targetOutputVoltage10x < 0 ||
+    targetOutputVoltage10x > targetOutputVoltageMax * modbusTargetScale ||
+    inputCurrent10x < 0 ||
+    inputCurrent10x > inputCurrentMax * modbusTargetScale
+  ) {
+    ElMessage.error("目标输出电压/输入电流超出底层允许范围。");
     return;
   }
 
@@ -1856,11 +2151,11 @@ const handleApplyTargetSettings = async (): Promise<void> => {
   try {
     await sendBrowserSerialWriteRegisters({
       deviceAddress: getActiveDeviceAddress(),
-      startAddress: 0x0001,
-      values: [requestPower],
+      startAddress: targetOutputWriteStartAddress,
+      values: [targetOutputVoltage10x, inputCurrent10x],
     });
     ElMessage.success(
-      `请求功率写入已确认：${requestPower}W（由 ${targetVoltage.value.toFixed(1)}V × ${targetCurrent.value.toFixed(1)}A 换算）。`,
+      `目标输出电压/输入电流写入已确认：${targetOutputVoltage.toFixed(1)}V / ${inputCurrent.toFixed(1)}A。`,
     );
   } catch (error) {
     const message =
@@ -1869,6 +2164,83 @@ const handleApplyTargetSettings = async (): Promise<void> => {
   } finally {
     targetApplyBusy.value = false;
   }
+};
+
+const writeDebugControlRegister = async (
+  busyKey: DebugControlBusy,
+  startAddress: number,
+  value: number,
+  targetName: string,
+  commandText: string,
+): Promise<boolean> => {
+  if (serialConnectionState.value !== "connected") {
+    ElMessage.error("串口未连接，无法发送外设调试命令。");
+    return false;
+  }
+
+  if (debugControlBusy.value !== null) {
+    ElMessage.warning("上一条外设调试命令仍在写入，请稍后再试。");
+    return false;
+  }
+
+  debugControlBusy.value = busyKey;
+  try {
+    await sendBrowserSerialWriteRegisters({
+      deviceAddress: getActiveDeviceAddress(),
+      startAddress,
+      values: [value],
+    });
+    const feedback = `ACK 0x${startAddress.toString(16).toUpperCase().padStart(4, "0")}`;
+    pushConfigActionRow(targetName, commandText, feedback);
+    ElMessage.success(`${targetName}${commandText}命令写入已确认。`);
+    return true;
+  } catch (error) {
+    const message =
+      error instanceof Error ? error.message : `${targetName}${commandText}命令发送失败。`;
+    pushConfigActionRow(targetName, commandText, message);
+    ElMessage.error(message);
+    return false;
+  } finally {
+    debugControlBusy.value = null;
+  }
+};
+
+const handleDebugValveCommand = async (
+  target: DebugValveTarget,
+  open: boolean,
+): Promise<void> => {
+  const isIntake = target === "intake";
+  const ok = await writeDebugControlRegister(
+    target,
+    isIntake ? debugIntakeValveRegisterAddress : debugExhaustValveRegisterAddress,
+    open ? 1 : 0,
+    isIntake ? "进氢阀" : "排气阀",
+    open ? "打开" : "关闭",
+  );
+  if (!ok) return;
+  if (isIntake) {
+    debugIntakeValveOpen.value = open;
+  } else {
+    debugExhaustValveOpen.value = open;
+  }
+};
+
+const handleDebugFanDutyCommand = async (duty: number): Promise<void> => {
+  const normalizedDuty = Math.min(100, Math.max(0, Math.round(Number(duty))));
+  if (!Number.isFinite(normalizedDuty)) {
+    ElMessage.error("风扇占空比无效，无法写入。");
+    return;
+  }
+
+  const ok = await writeDebugControlRegister(
+    "fanDuty",
+    debugFanDutyRegisterAddress,
+    normalizedDuty,
+    "风扇占空比",
+    `设置为 ${normalizedDuty}%`,
+  );
+  if (!ok) return;
+  debugFanDuty.value = normalizedDuty;
 };
 
 const connectWithCurrentSettings = async (): Promise<void> => {
@@ -2048,6 +2420,7 @@ onMounted(() => {
       resetChartSeries(voltageChart);
       resetChartSeries(currentChart);
       resetChartSeries(temperatureChart);
+      resetAuxiliaryTrendChart();
       pressureSparkHistory.value.splice(0, pressureSparkHistory.value.length);
       fanSparkHistory.value.splice(0, fanSparkHistory.value.length);
       hasRealtimeChartData.value = true;
@@ -2059,10 +2432,16 @@ onMounted(() => {
       snapshot.stackVoltage,
     ]);
     pushChartPoint(currentChart, timeLabel, snapshot.receivedAt, [
-      snapshot.systemCurrent,
-      snapshot.stackCurrent,
+      getDisplaySystemCurrent(snapshot),
+      getDisplayStackCurrent(snapshot),
     ]);
     pushChartPoint(temperatureChart, timeLabel, snapshot.receivedAt, [snapshot.stackTemperature]);
+    pushAuxiliaryTrendPoint(
+      timeLabel,
+      snapshot.receivedAt,
+      snapshot.hydrogenPressure,
+      snapshot.fanDuty,
+    );
     pushMetricSparkPoint(pressureSparkHistory.value, snapshot.hydrogenPressure);
     pushMetricSparkPoint(fanSparkHistory.value, snapshot.fanDuty);
     updateChartAxisRange(voltageChart, {

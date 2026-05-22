@@ -1,5 +1,5 @@
 <template>
-  <article class="panel-card">
+  <article class="panel-card comm-status-card">
     <div class="panel-head"><h2>通信状态</h2></div>
     <div>
       <p class="muted-line">{{ channel }}</p>

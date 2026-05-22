@@ -12,7 +12,7 @@
       </div>
       <div class="trend-actions" aria-label="chart time range">
         <button
-          v-for="item in rangeOptions"
+          v-for="item in enabledRangeOptions"
           :key="item.key"
           type="button"
           :class="{ 'is-active': activeRange === item.key }"
@@ -30,6 +30,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { LineChart } from "echarts/charts";
 import {
+  DataZoomComponent,
   GridComponent,
   LegendComponent,
   MarkLineComponent,
@@ -38,7 +39,7 @@ import {
 import { init, use, type ECharts, type EChartsCoreOption } from "echarts/core";
 import { CanvasRenderer } from "echarts/renderers";
 
-use([CanvasRenderer, GridComponent, LegendComponent, LineChart, MarkLineComponent, TooltipComponent]);
+use([CanvasRenderer, DataZoomComponent, GridComponent, LegendComponent, LineChart, MarkLineComponent, TooltipComponent]);
 
 interface TrendSeries {
   name: string;
@@ -52,6 +53,8 @@ interface ThresholdLine {
   color: string;
 }
 
+type TrendRangeKey = "live" | "1m" | "5m" | "10m";
+
 const props = defineProps<{
   title: string;
   subtitle: string;
@@ -63,17 +66,26 @@ const props = defineProps<{
   yMax?: number;
   yInterval?: number;
   thresholds?: ThresholdLine[];
+  rangeKeys?: TrendRangeKey[];
+  showDataZoom?: boolean;
 }>();
 
 const chartEl = ref<HTMLDivElement | null>(null);
-const activeRange = ref<"live" | "1m" | "5m" | "10m">("live");
+const activeRange = ref<TrendRangeKey>("live");
 let chart: ECharts | null = null;
-const rangeOptions = [
+let renderFrame: number | null = null;
+const zoomRange = ref({ start: 0, end: 100 });
+const allRangeOptions: Array<{ key: TrendRangeKey; label: string; windowMs: number }> = [
   { key: "live", label: "实时", windowMs: 30_000 },
   { key: "1m", label: "1分钟", windowMs: 60_000 },
   { key: "5m", label: "5分钟", windowMs: 5 * 60_000 },
   { key: "10m", label: "10分钟", windowMs: 10 * 60_000 },
-] as const;
+];
+
+const enabledRangeOptions = computed(() => {
+  if (!props.rangeKeys?.length) return allRangeOptions;
+  return allRangeOptions.filter((item) => props.rangeKeys?.includes(item.key));
+});
 
 const formatAxisTimeLabel = (value: number): string => {
   const date = new Date(value);
@@ -90,7 +102,7 @@ const buildFallbackCategories = (): string[] => {
 };
 
 const currentRangeWindowMs = computed(() => {
-  const current = rangeOptions.find((item) => item.key === activeRange.value);
+  const current = enabledRangeOptions.value.find((item) => item.key === activeRange.value);
   return current?.windowMs ?? 30_000;
 });
 
@@ -124,9 +136,26 @@ const displayedSeries = computed(() => {
   }));
 });
 
+const handleDataZoom = (event: unknown) => {
+  const payload = event as {
+    start?: number;
+    end?: number;
+    batch?: Array<{ start?: number; end?: number }>;
+  };
+  const range = payload.batch?.[0] ?? payload;
+  if (typeof range.start !== "number" || typeof range.end !== "number") return;
+  zoomRange.value = {
+    start: Number(range.start.toFixed(2)),
+    end: Number(range.end.toFixed(2)),
+  };
+};
+
 const renderChart = () => {
   if (!chartEl.value) return;
-  if (!chart) chart = init(chartEl.value);
+  if (!chart) {
+    chart = init(chartEl.value);
+    chart.on("datazoom", handleDataZoom);
+  }
   const axisCategories = displayedCategories.value;
   const visibleLabelCount = 6;
   const xAxisInterval =
@@ -142,6 +171,7 @@ const renderChart = () => {
   }));
 
   const option: EChartsCoreOption = {
+    animation: false,
     color: displayedSeries.value.map((item) => item.color),
     tooltip: {
       trigger: "axis",
@@ -150,6 +180,49 @@ const renderChart = () => {
       textStyle: { color: "#24324b" },
       valueFormatter: (value: number) => `${value} ${props.unit}`,
     },
+    dataZoom:
+      props.showDataZoom && axisCategories.length > 1
+        ? [
+            {
+              type: "inside",
+              xAxisIndex: 0,
+              start: zoomRange.value.start,
+              end: zoomRange.value.end,
+              zoomOnMouseWheel: true,
+              moveOnMouseMove: true,
+              moveOnMouseWheel: true,
+            },
+            {
+              type: "slider",
+              xAxisIndex: 0,
+              start: zoomRange.value.start,
+              end: zoomRange.value.end,
+              height: 22,
+              bottom: 8,
+              brushSelect: false,
+              backgroundColor: "#edf3fa",
+              borderColor: "#d8e4f4",
+              fillerColor: "rgba(31, 109, 255, 0.18)",
+              handleSize: "85%",
+              handleStyle: {
+                color: "#1f6dff",
+                borderColor: "#1f6dff",
+              },
+              moveHandleStyle: {
+                color: "rgba(31, 109, 255, 0.12)",
+              },
+              dataBackground: {
+                lineStyle: { color: "#9fb6d8" },
+                areaStyle: { color: "rgba(159, 182, 216, 0.18)" },
+              },
+              selectedDataBackground: {
+                lineStyle: { color: "#1f6dff" },
+                areaStyle: { color: "rgba(31, 109, 255, 0.16)" },
+              },
+              textStyle: { color: "#60708a", fontSize: 10 },
+            },
+          ]
+        : [],
     legend: {
       top: 0,
       right: 0,
@@ -161,7 +234,7 @@ const renderChart = () => {
       left: 34,
       right: 14,
       top: 42,
-      bottom: 30,
+      bottom: props.showDataZoom ? 58 : 30,
     },
     xAxis: {
       type: "category",
@@ -201,10 +274,17 @@ const renderChart = () => {
       markLine: index === 0 && thresholdData?.length ? { symbol: "none", data: thresholdData } : undefined,
     })),
   };
-  chart.setOption(option);
+  chart.setOption(option, false, true);
 };
 
 const resizeChart = () => chart?.resize();
+const scheduleRender = () => {
+  if (renderFrame != null) return;
+  renderFrame = window.requestAnimationFrame(() => {
+    renderFrame = null;
+    renderChart();
+  });
+};
 
 onMounted(() => {
   renderChart();
@@ -219,14 +299,29 @@ watch(
     props.yMin,
     props.yMax,
     props.yInterval,
+    props.rangeKeys,
+    props.showDataZoom,
     activeRange.value,
   ],
-  renderChart,
+  scheduleRender,
   { deep: true },
+);
+
+watch(
+  enabledRangeOptions,
+  (options) => {
+    if (options.some((item) => item.key === activeRange.value)) return;
+    activeRange.value = options[0]?.key ?? "live";
+  },
+  { immediate: true },
 );
 
 onBeforeUnmount(() => {
   window.removeEventListener("resize", resizeChart);
+  if (renderFrame != null) {
+    window.cancelAnimationFrame(renderFrame);
+  }
+  chart?.off("datazoom", handleDataZoom);
   chart?.dispose();
 });
 </script>

@@ -3,15 +3,17 @@
  * @brief 承接 CAN、定时器和旧配置同步入口。
  *
  * 本文件不再承接 UART/485 通信回调，UART 回调已经移动到 serial_uart_callbacks.c。
- * 当前保留 CAN FIFO1 接收回调、TIM3/TIM5/TIM6 周期回调分发，以及
+ * CAN FIFO1 接收回调当前受 NTP012_LEGACY_CAN_COMM_ENABLE 控制；默认只保留
+ * TIM3/TIM5/TIM6 周期回调分发，以及
  * LIB_get_threshold() 旧阈值同步入口。这样串口通信入口集中在 Print/Transport
  * 分组内，dcConfig.c 后续只作为非串口的旧系统回调承接文件。
  */
 
 #include "dcConfig.h"
+#include "sys_ctrl.h"
 #include "user.h"
-#include "ecu_handle.h"
 
+#if (NTP012_LEGACY_CAN_COMM_ENABLE != 0U)
 /* CAN 标准数据帧最大数据区长度：当前旧 CAN 回调按 8 字节缓存接收数据。 */
 #define DC_CONFIG_CAN_RX_DATA_LEN 8U
 
@@ -37,6 +39,7 @@ void HAL_CAN_RxFifo1MsgPendingCallback(CAN_HandleTypeDef *hcan)
         HAL_CAN_RxFifo1Callback(RxMessage, RxData);
     }
 }
+#endif /* NTP012_LEGACY_CAN_COMM_ENABLE != 0U */
 
 /* DCDC 高频控制中断入口：由 DCDC_TEST_Driver.c 提供实现。 */
 extern void DCDC_Control_ISR(void);

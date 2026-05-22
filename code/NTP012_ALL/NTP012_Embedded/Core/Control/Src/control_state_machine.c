@@ -213,8 +213,8 @@ static void StateMachineCaptureInput(StateMachineInput *input)
     }
 
     /* 这里不改旧全局量，只把当前命令和采样值搬进结构体，便于后续 Matlab 跟跑对照。 */
-    input->startCmd = (System_Start == 1U) ? 1U : 0U;
-    input->stopCmd = (System_Start == 2U) ? 1U : 0U;
+    input->startCmd = (System_Start == SYS_START_CMD_POWER_ON) ? 1U : 0U;
+    input->stopCmd = (System_Start == SYS_START_CMD_STOP_REQUEST) ? 1U : 0U;
     /* 当前旧协议没有独立复位命令，先固定为 0，避免伪造不存在的控制语义。 */
     input->resetCmd = 0U;
     input->dcdcFaultCode = DCDC_Fault_num;

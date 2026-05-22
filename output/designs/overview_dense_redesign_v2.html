@@ -1,0 +1,1016 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>NTP012 总览高密度重设计</title>
+  <style>
+    :root {
+      --bg: #f4f8fd;
+      --panel: #ffffff;
+      --line: #d8e5f4;
+      --line-soft: #ebf2fa;
+      --text: #17243b;
+      --muted: #74849b;
+      --blue: #2874ff;
+      --blue-soft: #eaf3ff;
+      --cyan: #07aebf;
+      --green: #16b978;
+      --orange: #ff8a00;
+      --red: #ff3e45;
+      --purple: #7a4dff;
+      --ink: #0d1c32;
+      --shadow: 0 14px 38px rgba(23, 53, 86, .07);
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      font-family: "Microsoft YaHei", "PingFang SC", Arial, sans-serif;
+      color: var(--text);
+      background: var(--bg);
+    }
+
+    .canvas {
+      width: 1920px;
+      height: 1080px;
+      overflow: hidden;
+      position: relative;
+      background:
+        linear-gradient(rgba(202, 221, 244, .32) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(202, 221, 244, .32) 1px, transparent 1px),
+        #f7faff;
+      background-size: 24px 24px;
+    }
+
+    .topbar {
+      position: absolute;
+      left: 0;
+      top: 0;
+      right: 0;
+      height: 50px;
+      padding: 0 18px;
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      background: rgba(255,255,255,.97);
+      border-bottom: 1px solid var(--line);
+    }
+
+    .logo {
+      width: 34px;
+      height: 34px;
+      border: 1px solid #9db4d1;
+      clip-path: polygon(50% 0, 94% 25%, 94% 75%, 50% 100%, 6% 75%, 6% 25%);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 13px;
+      font-weight: 900;
+      background: #fff;
+    }
+
+    .brand {
+      width: 320px;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+
+    .brand strong {
+      font-size: 18px;
+      letter-spacing: 0;
+    }
+
+    .brand small {
+      color: var(--muted);
+      font-size: 11px;
+      word-spacing: 8px;
+    }
+
+    .topbar .spacer { flex: 1; }
+
+    .pill {
+      height: 28px;
+      border: 1px solid var(--line);
+      border-radius: 999px;
+      background: #fff;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      padding: 0 13px;
+      gap: 7px;
+      font-size: 12px;
+      color: #40516a;
+      white-space: nowrap;
+    }
+
+    .dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--green);
+    }
+
+    .side {
+      position: absolute;
+      left: 10px;
+      top: 60px;
+      bottom: 74px;
+      width: 70px;
+      padding: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      background: rgba(255,255,255,.96);
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      box-shadow: var(--shadow);
+    }
+
+    .side button {
+      height: 44px;
+      border: 1px solid var(--line);
+      background: #fff;
+      border-radius: 10px;
+      color: #53657f;
+      font-weight: 900;
+      font-size: 14px;
+    }
+
+    .side button.active {
+      border-color: var(--blue);
+      color: var(--blue);
+      box-shadow: inset 3px 0 0 var(--blue);
+    }
+
+    .side .collapse {
+      margin-top: auto;
+      height: 28px;
+      border: 1px solid var(--line);
+      border-radius: 9px;
+      text-align: center;
+      line-height: 26px;
+      color: #7b8ca5;
+    }
+
+    .app {
+      position: absolute;
+      left: 92px;
+      top: 60px;
+      right: 12px;
+      bottom: 74px;
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      background: rgba(255,255,255,.92);
+      overflow: hidden;
+      box-shadow: var(--shadow);
+    }
+
+    .tabs {
+      height: 42px;
+      padding: 7px 12px;
+      display: flex;
+      gap: 8px;
+      border-bottom: 1px solid var(--line);
+      background: rgba(255,255,255,.98);
+    }
+
+    .tab {
+      height: 26px;
+      min-width: 78px;
+      border: 1px solid var(--line);
+      border-radius: 7px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: #2d3d58;
+      font-size: 12px;
+      font-weight: 800;
+      background: #fff;
+    }
+
+    .tab.active {
+      color: var(--blue);
+      border-color: #79a9ff;
+      box-shadow: inset 0 -2px 0 var(--blue);
+    }
+
+    .page {
+      height: calc(100% - 42px);
+      padding: 12px;
+      display: grid;
+      grid-template-rows: 48px 86px 1fr;
+      gap: 10px;
+      overflow: hidden;
+    }
+
+    .title-row {
+      display: grid;
+      grid-template-columns: 1fr auto;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .title-row h1 {
+      margin: 0;
+      font-size: 20px;
+      line-height: 24px;
+    }
+
+    .title-row p {
+      margin: 2px 0 0;
+      color: var(--muted);
+      font-size: 12px;
+    }
+
+    .actions {
+      display: flex;
+      gap: 8px;
+    }
+
+    .btn {
+      height: 30px;
+      padding: 0 12px;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      background: #fff;
+      color: #40516a;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 12px;
+      font-weight: 800;
+    }
+
+    .btn.primary {
+      background: var(--blue);
+      color: #fff;
+      border-color: var(--blue);
+    }
+
+    .summary-strip {
+      display: grid;
+      grid-template-columns: 230px repeat(8, minmax(0, 1fr));
+      gap: 8px;
+    }
+
+    .summary-main,
+    .mini-stat {
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      background: #fff;
+      overflow: hidden;
+    }
+
+    .summary-main {
+      display: grid;
+      grid-template-columns: 58px 1fr;
+      align-items: center;
+      padding: 10px 12px;
+      gap: 10px;
+    }
+
+    .shield {
+      width: 48px;
+      height: 56px;
+      background: linear-gradient(180deg, #22d486, #14b978);
+      clip-path: polygon(50% 0, 88% 15%, 88% 52%, 50% 100%, 12% 52%, 12% 15%);
+      color: #fff;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 25px;
+      font-weight: 900;
+    }
+
+    .summary-main small {
+      color: var(--muted);
+      display: block;
+      font-size: 11px;
+      font-weight: 800;
+    }
+
+    .summary-main strong {
+      color: #12b875;
+      display: block;
+      font-size: 24px;
+      line-height: 27px;
+    }
+
+    .summary-main span {
+      display: block;
+      color: var(--text);
+      font-size: 12px;
+      margin-top: 1px;
+      font-weight: 800;
+    }
+
+    .mini-stat {
+      padding: 9px 10px;
+      display: grid;
+      grid-template-rows: auto auto 1fr;
+      gap: 3px;
+      min-width: 0;
+    }
+
+    .mini-stat label {
+      color: #56677f;
+      font-size: 11px;
+      font-weight: 800;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .mini-stat b {
+      font-size: 20px;
+      line-height: 22px;
+      color: var(--ink);
+    }
+
+    .mini-stat b span {
+      color: #556881;
+      font-size: 10px;
+      margin-left: 2px;
+    }
+
+    .spark {
+      width: 100%;
+      height: 22px;
+      align-self: end;
+    }
+
+    .dashboard {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 510px;
+      gap: 10px;
+      overflow: hidden;
+    }
+
+    .left-focus {
+      display: grid;
+      grid-template-rows: 1fr 220px;
+      gap: 10px;
+      overflow: hidden;
+    }
+
+    .panel {
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      background: #fff;
+      overflow: hidden;
+      box-shadow: 0 10px 28px rgba(20, 54, 93, .045);
+    }
+
+    .panel-head {
+      height: 42px;
+      padding: 9px 12px 0;
+      display: flex;
+      justify-content: space-between;
+      gap: 12px;
+      align-items: flex-start;
+      border-bottom: 1px solid var(--line-soft);
+    }
+
+    .panel-head strong {
+      font-size: 15px;
+      line-height: 18px;
+    }
+
+    .panel-head span {
+      color: var(--muted);
+      display: block;
+      font-size: 11px;
+      margin-top: 1px;
+    }
+
+    .legend {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      font-size: 11px;
+      color: #52647e;
+      font-weight: 800;
+      white-space: nowrap;
+    }
+
+    .legend i {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      display: inline-block;
+      margin-right: 4px;
+      vertical-align: middle;
+    }
+
+    .seg {
+      display: flex;
+      gap: 3px;
+      padding: 2px;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      background: #fbfdff;
+    }
+
+    .seg em {
+      height: 22px;
+      min-width: 44px;
+      padding: 0 8px;
+      border-radius: 6px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-style: normal;
+      color: #697a93;
+      font-size: 11px;
+      font-weight: 900;
+    }
+
+    .seg em.active {
+      color: var(--blue);
+      background: #eaf3ff;
+    }
+
+    .main-chart {
+      height: calc(100% - 42px);
+      padding: 10px 12px 12px;
+    }
+
+    .main-chart svg {
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+
+    .bottom-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+      overflow: hidden;
+    }
+
+    .compact-chart {
+      padding: 10px 12px;
+      position: relative;
+    }
+
+    .compact-chart h3 {
+      margin: 0;
+      font-size: 14px;
+    }
+
+    .compact-chart p {
+      margin: 2px 0 0;
+      color: var(--muted);
+      font-size: 11px;
+    }
+
+    .compact-chart svg {
+      position: absolute;
+      left: 12px;
+      right: 12px;
+      top: 48px;
+      bottom: 12px;
+      width: calc(100% - 24px);
+      height: calc(100% - 60px);
+    }
+
+    .right-focus {
+      display: grid;
+      grid-template-rows: 214px 1fr 180px;
+      gap: 10px;
+      overflow: hidden;
+    }
+
+    .diagnostic {
+      padding: 0;
+    }
+
+    .diag-grid {
+      height: calc(100% - 42px);
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      border-top: 1px solid var(--line-soft);
+    }
+
+    .diag-col {
+      padding: 10px 12px;
+      display: grid;
+      grid-auto-rows: min-content;
+      gap: 8px;
+    }
+
+    .diag-col:first-child {
+      border-right: 1px solid var(--line);
+    }
+
+    .diag-item {
+      min-height: 30px;
+      display: grid;
+      grid-template-columns: 78px 1fr;
+      gap: 8px;
+      align-items: baseline;
+      font-size: 12px;
+      border-bottom: 1px solid var(--line-soft);
+      padding-bottom: 6px;
+    }
+
+    .diag-item label {
+      color: var(--muted);
+      font-weight: 800;
+    }
+
+    .diag-item b {
+      text-align: right;
+      color: var(--ink);
+      font-size: 13px;
+    }
+
+    .diag-item b.danger { color: var(--red); }
+    .diag-item b.warn { color: var(--orange); }
+
+    .alarms {
+      min-height: 0;
+    }
+
+    .alarm-body {
+      height: calc(100% - 42px);
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      min-height: 0;
+      border-top: 1px solid var(--line-soft);
+    }
+
+    .alarm-col {
+      padding: 10px 12px;
+      min-height: 0;
+      overflow: hidden;
+    }
+
+    .alarm-col:first-child {
+      border-right: 1px solid var(--line);
+    }
+
+    .alarm-title {
+      height: 22px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 12px;
+      font-weight: 900;
+      color: #34445f;
+      margin-bottom: 6px;
+    }
+
+    .alarm-list {
+      display: grid;
+      gap: 7px;
+    }
+
+    .alarm-card {
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      background: #fbfdff;
+      padding: 8px;
+      display: grid;
+      grid-template-columns: 42px 1fr;
+      gap: 7px;
+      min-height: 58px;
+    }
+
+    .badge {
+      width: 38px;
+      height: 22px;
+      border-radius: 999px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 10px;
+      font-weight: 900;
+    }
+
+    .badge.red { color: var(--red); background: #fff1f0; }
+    .badge.orange { color: var(--orange); background: #fff7e8; }
+    .badge.blue { color: var(--blue); background: var(--blue-soft); }
+
+    .alarm-card strong {
+      display: block;
+      font-size: 12px;
+      line-height: 16px;
+    }
+
+    .alarm-card small {
+      display: block;
+      color: var(--muted);
+      font-size: 10px;
+      margin-top: 2px;
+    }
+
+    .chain {
+      padding: 0;
+    }
+
+    .chain-body {
+      height: calc(100% - 42px);
+      padding: 12px;
+      display: grid;
+      grid-template-columns: repeat(6, 1fr);
+      gap: 8px;
+      align-items: start;
+      border-top: 1px solid var(--line-soft);
+    }
+
+    .step {
+      position: relative;
+      text-align: center;
+      color: #40516b;
+      font-size: 11px;
+      font-weight: 900;
+    }
+
+    .step:not(:last-child)::after {
+      content: "→";
+      position: absolute;
+      right: -9px;
+      top: 14px;
+      color: #91a2b9;
+    }
+
+    .circle {
+      width: 30px;
+      height: 30px;
+      margin: 0 auto 5px;
+      border-radius: 50%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: #fff8e9;
+      border: 1px solid #ffd28b;
+      color: #ff9f16;
+    }
+
+    .circle.ok {
+      background: #effcf6;
+      border-color: #9deac9;
+      color: #12b976;
+    }
+
+    .step small {
+      display: block;
+      color: var(--muted);
+      font-size: 10px;
+      margin-top: 2px;
+    }
+
+    .bottom {
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      height: 64px;
+      background: rgba(255,255,255,.97);
+      border-top: 1px solid var(--line);
+      padding: 8px 12px;
+      display: grid;
+      grid-template-columns: 1fr 134px 134px 134px 134px 318px;
+      gap: 8px;
+      align-items: center;
+    }
+
+    .quick {
+      height: 42px;
+      border: 1px solid var(--line);
+      border-radius: 9px;
+      background: #fff;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 0 10px;
+    }
+
+    .quick-icon {
+      width: 26px;
+      height: 26px;
+      border-radius: 7px;
+      background: #eef5ff;
+      color: var(--blue);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-weight: 900;
+      flex: 0 0 auto;
+    }
+
+    .quick strong {
+      display: block;
+      font-size: 12px;
+    }
+
+    .quick small {
+      display: block;
+      color: var(--muted);
+      font-size: 10px;
+      margin-top: 1px;
+    }
+
+    .quick.start .quick-icon { color: #13b976; background: #eafaf3; }
+    .quick.stop .quick-icon,
+    .quick.emg .quick-icon { color: var(--red); background: #fff1f0; }
+    .quick.emg { background: #fff8f7; border-color: #ffd5d1; }
+
+    .target {
+      height: 42px;
+      border-left: 1px solid var(--line);
+      padding-left: 12px;
+      display: grid;
+      grid-template-columns: 1fr 64px 64px 62px;
+      gap: 8px;
+      align-items: center;
+    }
+
+    .target b {
+      display: block;
+      font-size: 12px;
+    }
+
+    .target small {
+      color: var(--muted);
+      font-size: 10px;
+    }
+
+    .value {
+      height: 34px;
+      border: 1px solid var(--line);
+      border-radius: 9px;
+      background: #f8fbff;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-weight: 900;
+      font-size: 14px;
+    }
+
+    .apply {
+      height: 34px;
+      border-radius: 9px;
+      background: var(--blue);
+      color: #fff;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 13px;
+      font-weight: 900;
+    }
+  </style>
+</head>
+<body>
+  <div class="canvas">
+    <header class="topbar">
+      <div class="logo">H₂</div>
+      <div class="brand">
+        <strong>风氢源科技 <span style="font-size:13px;font-weight:800;margin-left:8px;">氢燃料电池控制系统</span></strong>
+        <small>安全 · 高效 · 智能 · 可靠</small>
+      </div>
+      <div class="spacer"></div>
+      <div class="pill"><span class="dot"></span>串口/485 已连接</div>
+      <div class="pill">最近帧 21:44:02</div>
+      <div class="pill">2026-05-20 21:44:12</div>
+      <div class="pill"><b style="color:#2874ff;">搜索</b> 参数 / 告警 / 功能</div>
+      <div class="pill">告警 3</div>
+      <div class="pill">管理员</div>
+    </header>
+
+    <aside class="side">
+      <button class="active">▦</button>
+      <button>⌁</button>
+      <button>▤</button>
+      <button>⚙</button>
+      <div class="collapse">‹</div>
+    </aside>
+
+    <main class="app">
+      <nav class="tabs">
+        <div class="tab">首页</div>
+        <div class="tab active">总览</div>
+        <div class="tab">诊断 ×</div>
+        <div class="tab">日志 ×</div>
+        <div class="tab">设置 ×</div>
+      </nav>
+
+      <section class="page">
+        <div class="title-row">
+          <div>
+            <h1>系统总览</h1>
+            <p>高密度调试版：弱化大信息框，优先展示电压/电流曲线、告警列表和开发诊断信息</p>
+          </div>
+          <div class="actions">
+            <div class="btn">抓取快照</div>
+            <div class="btn">导出诊断包</div>
+            <div class="btn primary">高密度总览</div>
+          </div>
+        </div>
+
+        <div class="summary-strip">
+          <div class="summary-main">
+            <div class="shield">✓</div>
+            <div>
+              <small>运行结论</small>
+              <strong>保护中</strong>
+              <span>SYSTEM_STANDBY · 00:00:13</span>
+            </div>
+          </div>
+          <div class="mini-stat"><label>电堆电压</label><b>0.0<span>V</span></b><svg class="spark" viewBox="0 0 120 22"><path d="M0 16 L35 16 L55 13 L70 16 L120 16" fill="none" stroke="#16b978" stroke-width="3"/></svg></div>
+          <div class="mini-stat"><label>电堆电流</label><b>0.0<span>A</span></b><svg class="spark" viewBox="0 0 120 22"><path d="M0 17 L120 17" fill="none" stroke="#2874ff" stroke-width="3"/></svg></div>
+          <div class="mini-stat"><label>母线电压</label><b>1.0<span>V</span></b><svg class="spark" viewBox="0 0 120 22"><path d="M0 15 L70 15 L90 18 L110 16 L120 17" fill="none" stroke="#7a4dff" stroke-width="3"/></svg></div>
+          <div class="mini-stat"><label>母线电流</label><b>1.0<span>A</span></b><svg class="spark" viewBox="0 0 120 22"><path d="M0 17 L120 17" fill="none" stroke="#6c4cff" stroke-width="3"/></svg></div>
+          <div class="mini-stat"><label>电堆温度</label><b>4.0<span>℃</span></b><svg class="spark" viewBox="0 0 120 22"><path d="M0 17 L55 17 L120 17" fill="none" stroke="#19bd83" stroke-width="3"/></svg></div>
+          <div class="mini-stat"><label>供氢压力</label><b>19.0<span>kPa</span></b><svg class="spark" viewBox="0 0 120 22"><path d="M0 11 L30 11 L45 21 L58 11 L120 11" fill="none" stroke="#12a878" stroke-width="3"/></svg></div>
+          <div class="mini-stat"><label>电堆功率</label><b>0.0<span>W</span></b><svg class="spark" viewBox="0 0 120 22"><path d="M0 17 L120 17" fill="none" stroke="#ff7a1a" stroke-width="3"/></svg></div>
+          <div class="mini-stat"><label>DCDC状态</label><b>待机</b><svg class="spark" viewBox="0 0 120 22"><path d="M0 17 L120 17" fill="none" stroke="#9aa9bc" stroke-width="3"/></svg></div>
+        </div>
+
+        <div class="dashboard">
+          <div class="left-focus">
+            <div class="panel">
+              <div class="panel-head">
+                <div>
+                  <strong>电压 / 电流主曲线</strong>
+                  <span>主屏优先区域：同一时间轴，上半区电压，下半区电流，底部时间条看细节波动</span>
+                </div>
+                <div style="display:flex;align-items:center;gap:12px;">
+                  <div class="legend">
+                    <span><i style="background:#2874ff"></i>系统电压</span>
+                    <span><i style="background:#7a4dff"></i>电堆电压</span>
+                    <span><i style="background:#ff8a00"></i>系统电流</span>
+                    <span><i style="background:#09adbf"></i>电堆电流</span>
+                  </div>
+                  <div class="seg"><em class="active">实时</em><em>5分钟</em></div>
+                </div>
+              </div>
+              <div class="main-chart">
+                <svg viewBox="0 0 1280 520" preserveAspectRatio="none">
+                  <defs>
+                    <linearGradient id="brush" x1="0" x2="0" y1="0" y2="1">
+                      <stop offset="0" stop-color="#8dbbff" stop-opacity=".58"/>
+                      <stop offset="1" stop-color="#8dbbff" stop-opacity=".18"/>
+                    </linearGradient>
+                    <filter id="tipShadow" x="-20%" y="-20%" width="140%" height="140%">
+                      <feDropShadow dx="0" dy="8" stdDeviation="5" flood-color="#14365d" flood-opacity=".15"/>
+                    </filter>
+                  </defs>
+                  <rect x="0" y="0" width="1280" height="520" fill="#fff"/>
+                  <g stroke="#e6eef8" stroke-width="1">
+                    <path d="M60 36 H1260 M60 78 H1260 M60 120 H1260 M60 162 H1260 M60 204 H1260"/>
+                    <path d="M60 266 H1260 M60 308 H1260 M60 350 H1260 M60 392 H1260"/>
+                    <path d="M160 36 V420 M300 36 V420 M440 36 V420 M580 36 V420 M720 36 V420 M860 36 V420 M1000 36 V420 M1140 36 V420"/>
+                    <path d="M60 230 H1260" stroke="#cfddea"/>
+                  </g>
+                  <g fill="#71839e" font-size="13" font-weight="800">
+                    <text x="14" y="42">80V</text><text x="14" y="126">40V</text><text x="24" y="210">0</text>
+                    <text x="14" y="274">35A</text><text x="14" y="358">15A</text><text x="24" y="402">0</text>
+                    <text x="64" y="444">21:42:59</text><text x="300" y="444">21:43:24</text><text x="540" y="444">21:43:49</text><text x="780" y="444">21:44:14</text><text x="1120" y="444">21:44:29</text>
+                  </g>
+                  <path d="M60 128 C160 130 240 129 340 127 S520 126 640 128 S820 133 960 130 S1120 126 1260 128" fill="none" stroke="#2874ff" stroke-width="3.4"/>
+                  <path d="M60 146 C180 148 260 147 380 145 S560 144 700 146 S880 151 1020 148 S1160 145 1260 146" fill="none" stroke="#7a4dff" stroke-width="3.2"/>
+                  <path d="M60 346 C160 348 260 349 370 348 S560 342 720 338 S900 342 1060 344 S1200 346 1260 345" fill="none" stroke="#ff8a00" stroke-width="3.2"/>
+                  <path d="M60 366 C200 369 310 370 430 368 S620 360 790 359 S980 363 1120 364 S1220 365 1260 365" fill="none" stroke="#09adbf" stroke-width="3.2"/>
+                  <path d="M1000 36 V420" stroke="#ff4d4f" stroke-width="1.6"/>
+                  <rect x="972" y="48" width="68" height="22" rx="6" fill="#fff1f0"/>
+                  <text x="984" y="64" fill="#ff3e45" font-size="13" font-weight="900">0x0109</text>
+                  <g filter="url(#tipShadow)">
+                    <rect x="862" y="86" width="142" height="80" rx="8" fill="#fff" stroke="#d8e5f4"/>
+                    <text x="878" y="110" fill="#15243c" font-size="13" font-weight="900">21:44:12</text>
+                    <circle cx="880" cy="132" r="4" fill="#2874ff"/><text x="892" y="137" fill="#34445f" font-size="12">系统电压 1.0 V</text>
+                    <circle cx="880" cy="153" r="4" fill="#ff8a00"/><text x="892" y="158" fill="#34445f" font-size="12">系统电流 1.0 A</text>
+                  </g>
+                  <rect x="60" y="468" width="1200" height="23" fill="#edf5ff" stroke="#bcd6ff"/>
+                  <rect x="278" y="468" width="640" height="23" fill="url(#brush)" stroke="#6fa7ff"/>
+                  <rect x="274" y="462" width="6" height="35" rx="3" fill="#2874ff"/>
+                  <rect x="918" y="462" width="6" height="35" rx="3" fill="#2874ff"/>
+                </svg>
+              </div>
+            </div>
+
+            <div class="bottom-grid">
+              <div class="panel compact-chart">
+                <h3>功率 / 压力趋势</h3>
+                <p>辅助曲线收纳到底部，不占主视觉高度</p>
+                <svg viewBox="0 0 610 150" preserveAspectRatio="none">
+                  <g stroke="#e7eef8"><path d="M38 15 H600 M38 45 H600 M38 75 H600 M38 105 H600"/><path d="M130 15 V115 M260 15 V115 M390 15 V115 M520 15 V115"/></g>
+                  <g fill="#71839e" font-size="11" font-weight="800"><text x="4" y="20">420W</text><text x="5" y="75">200kPa</text><text x="22" y="112">0</text></g>
+                  <path d="M38 95 C120 112 220 92 300 60 S430 80 520 55 S575 70 600 64" fill="none" stroke="#7a4dff" stroke-width="3"/>
+                  <path d="M38 72 C130 74 210 86 300 80 S420 58 510 74 S570 70 600 68" fill="none" stroke="#14b978" stroke-width="3"/>
+                  <path d="M38 126 H600" stroke="#cfddea"/>
+                  <g fill="#71839e" font-size="10"><text x="38" y="143">21:42</text><text x="275" y="143">21:44</text><text x="540" y="143">21:46</text></g>
+                </svg>
+              </div>
+
+              <div class="panel compact-chart">
+                <h3>温度 / 风扇趋势</h3>
+                <p>保留运行安全相关信息，低频查看</p>
+                <svg viewBox="0 0 610 150" preserveAspectRatio="none">
+                  <g stroke="#e7eef8"><path d="M38 15 H600 M38 45 H600 M38 75 H600 M38 105 H600"/><path d="M130 15 V115 M260 15 V115 M390 15 V115 M520 15 V115"/></g>
+                  <g fill="#71839e" font-size="11" font-weight="800"><text x="7" y="20">100℃</text><text x="15" y="75">50%</text><text x="22" y="112">0</text></g>
+                  <path d="M38 86 C140 83 240 86 340 82 S500 80 600 82" fill="none" stroke="#19bd83" stroke-width="3"/>
+                  <path d="M38 108 H600" stroke="#5093ff" stroke-width="3"/>
+                  <path d="M38 126 H600" stroke="#cfddea"/>
+                  <g fill="#71839e" font-size="10"><text x="38" y="143">21:42</text><text x="275" y="143">21:44</text><text x="540" y="143">21:46</text></g>
+                </svg>
+              </div>
+            </div>
+          </div>
+
+          <aside class="right-focus">
+            <div class="panel diagnostic">
+              <div class="panel-head">
+                <div>
+                  <strong>开发诊断信息</strong>
+                  <span>直接展示底层代表码、保护来源、触发次数、DCDC 原始码</span>
+                </div>
+                <div class="seg"><em class="active">实时</em></div>
+              </div>
+              <div class="diag-grid">
+                <div class="diag-col">
+                  <div class="diag-item"><label>当前代表码</label><b class="danger">0x0109</b></div>
+                  <div class="diag-item"><label>当前代表故障</label><b class="danger">电堆低温保护</b></div>
+                  <div class="diag-item"><label>最近代表码</label><b>0x0204</b></div>
+                  <div class="diag-item"><label>最近代表故障</label><b>进氢欠压保护</b></div>
+                </div>
+                <div class="diag-col">
+                  <div class="diag-item"><label>保护来源</label><b>旧保护链</b></div>
+                  <div class="diag-item"><label>触发次数</label><b>1</b></div>
+                  <div class="diag-item"><label>DCDC原始码</label><b class="warn">0x01</b></div>
+                  <div class="diag-item"><label>bitmask</label><b>0x0082 / 0x0000</b></div>
+                </div>
+              </div>
+            </div>
+
+            <div class="panel alarms">
+              <div class="panel-head">
+                <div>
+                  <strong>故障 / 告警列表</strong>
+                  <span>倒序显示，左故障右告警，当前存在故障恢复后清空</span>
+                </div>
+                <div class="seg"><em class="active">当前</em><em>历史</em></div>
+              </div>
+              <div class="alarm-body">
+                <div class="alarm-col">
+                  <div class="alarm-title"><span>故障</span><span>4 项</span></div>
+                  <div class="alarm-list">
+                    <div class="alarm-card"><div class="badge red">故障</div><div><strong>电堆低温保护 (0x0109)</strong><small>21:44:12.09 × 1</small></div></div>
+                    <div class="alarm-card"><div class="badge red">故障</div><div><strong>进氢欠压保护 (0x0204)</strong><small>21:44:08.79 × 3483</small></div></div>
+                    <div class="alarm-card"><div class="badge red">故障</div><div><strong>进氢欠压</strong><small>21:44:08.79 × 3493</small></div></div>
+                    <div class="alarm-card"><div class="badge red">故障</div><div><strong>DCDC 输出过压</strong><small>21:43:57.31 × 6</small></div></div>
+                  </div>
+                </div>
+                <div class="alarm-col">
+                  <div class="alarm-title"><span>告警</span><span>3 项</span></div>
+                  <div class="alarm-list">
+                    <div class="alarm-card"><div class="badge orange">告警</div><div><strong>供氢压力低 (19 kPa)</strong><small>21:44:12.09</small></div></div>
+                    <div class="alarm-card"><div class="badge orange">告警</div><div><strong>电堆温度低</strong><small>21:44:12.09</small></div></div>
+                    <div class="alarm-card"><div class="badge blue">提示</div><div><strong>电堆侧风扇 0%</strong><small>21:44:02.10</small></div></div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div class="panel chain">
+              <div class="panel-head">
+                <div>
+                  <strong>启动链路追踪</strong>
+                  <span>不占主曲线区域，保留关键条件状态</span>
+                </div>
+                <span style="font-size:11px;color:#74849b;font-weight:800;">当前：SYSTEM_STANDBY</span>
+              </div>
+              <div class="chain-body">
+                <div class="step"><div class="circle">○</div>自检完成<small>21:44:02</small></div>
+                <div class="step"><div class="circle">○</div>进氢阀<small>OFF</small></div>
+                <div class="step"><div class="circle ok">✓</div>吹扫完成<small>已满足</small></div>
+                <div class="step"><div class="circle ok">✓</div>电压稳定<small>19.7V</small></div>
+                <div class="step"><div class="circle ok">✓</div>DCDC启动<small>19.4V</small></div>
+                <div class="step"><div class="circle">○</div>运行中<small>等待中</small></div>
+              </div>
+            </div>
+          </aside>
+        </div>
+      </section>
+    </main>
+
+    <footer class="bottom">
+      <div class="quick"><div class="quick-icon">∞</div><div><strong>连接</strong><small>已连接</small></div></div>
+      <div class="quick start"><div class="quick-icon">▷</div><div><strong>开机</strong><small>启动系统</small></div></div>
+      <div class="quick stop"><div class="quick-icon">■</div><div><strong>关机</strong><small>停止系统</small></div></div>
+      <div class="quick"><div class="quick-icon">↻</div><div><strong>复位</strong><small>系统复位</small></div></div>
+      <div class="quick emg"><div class="quick-icon">!</div><div><strong>急停</strong><small>紧急停止</small></div></div>
+      <div class="target">
+        <div><b>目标输出/输入</b><small>输出电压 / 输入电流</small></div>
+        <div class="value">54 V</div>
+        <div class="value">5 A</div>
+        <div class="apply">应用</div>
+      </div>
+    </footer>
+  </div>
+</body>
+</html>

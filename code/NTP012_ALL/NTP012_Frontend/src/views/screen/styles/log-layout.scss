@@ -154,13 +154,18 @@
   align-items: start;
 }
 .logs-main-grid > .timeline-card {
-  min-height: 650px;
+  height: 650px;
+  min-height: 0;
   display: grid;
-  align-content: start;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  overflow: hidden;
 }
 .logs-main-grid > .timeline-card .event-timeline {
-  min-height: 470px;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
   align-content: start;
+  padding-right: 4px;
 }
 .logs-main-grid > .timeline-card .timeline-footer {
   margin-top: 12px;

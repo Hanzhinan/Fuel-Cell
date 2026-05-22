@@ -41,6 +41,32 @@ export interface TrendChartData {
   thresholds?: ThresholdLine[];
 }
 
+export type IntegratedTrendGroup =
+  | "voltage"
+  | "current"
+  | "pressure"
+  | "fan"
+  | "power"
+  | "temperature";
+
+export interface IntegratedTrendSeries {
+  key: string;
+  name: string;
+  unit: string;
+  color: string;
+  max: number;
+  group: IntegratedTrendGroup;
+  data: number[];
+  emphasis?: boolean;
+  dashed?: boolean;
+}
+
+export interface IntegratedTrendData {
+  categories: string[];
+  timestamps?: number[];
+  series: IntegratedTrendSeries[];
+}
+
 export interface HistoryAxis {
   name: string;
   min: number;
@@ -87,6 +113,10 @@ export interface RuntimeLogRecord {
   currentFaultCode: number;
   lastFaultCode: number;
   dcdcFaultCode: number;
+  activeFaultBitsLow: number;
+  activeFaultBitsHigh: number;
+  activeFaultBits: number;
+  activeFaultSummary: string;
   protectSource: string;
   protectionTriggerCount: number;
   stateMachineState: number;

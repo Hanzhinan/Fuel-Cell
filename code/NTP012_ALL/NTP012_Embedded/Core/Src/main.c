@@ -19,7 +19,6 @@
 /* Includes ------------------------------------------------------------------*/
 #include "main.h"
 #include "adc.h"
-#include "can.h"
 #include "dma.h"
 #include "tim.h"
 #include "usart.h"
@@ -27,11 +26,13 @@
 #include "flash_helper.h"
 #include "sys_ctrl.h"
 #include "stmflash.h"
+#if (NTP012_LEGACY_CAN_COMM_ENABLE != 0U)
+#include "can.h"
 #include "host_handle.h"
 #include "ecu_handle.h"
 #include "bms_handle.h"
-#include "flash_helper.h"
 #include "user.h"
+#endif
 #include "ModbusRTU_handle.h"
 #include "control_state_machine.h"
 #include "System_Data.h"
@@ -117,7 +118,10 @@ int main(void)
   MX_GPIO_Init();
   SWO_LogInit();
   SWO_LOG_BOOT_EVENT("boot", SystemCoreClock, HAL_RCC_GetHCLKFreq(), 0U);
+#if (NTP012_LEGACY_CAN_COMM_ENABLE != 0U)
+  /* 当前 UI 不走旧 CAN/host/ecu/bms 链路，默认不初始化 CAN，避免旧协议改写运行参数。 */
   MX_CAN1_Init();
+#endif
   MX_DMA_Init();
   MX_USART1_UART_Init();
   MX_ADC1_Init();
@@ -128,7 +132,10 @@ int main(void)
   MX_ADC2_Init();
   MX_TIM4_Init();
   /* USER CODE BEGIN 2 */
+#if (NTP012_LEGACY_CAN_COMM_ENABLE != 0U)
+  /* 旧 CAN filter 只在启用旧上位机链路时启动，当前 Modbus RTU 路径不依赖它。 */
   CAN_Filter_Init();
+#endif
 
   ADC_Processor_Init();
 
@@ -138,7 +145,7 @@ int main(void)
   /* 当前硬件接入风扇测速反馈时才启动 TIM4 输入捕获，避免未接测速线时产生无效中断。 */
   FAN_FG_Start();
 #endif
-  SerialProtocol_Reset();
+  // SerialProtocol_Reset();
   BAT_realtimeInfo.systemStatus = SYSTEM_SELF_TESTING;
   ModbusRTU_Simple_Init(0x01);
   PWM_SETState(PWM_FAN_ctrl1, 25000, 30, 1); // 越大越小
@@ -170,6 +177,7 @@ int main(void)
     StateMachineStep10ms(); // 固定 10ms 调度旧状态机，并同步诊断状态镜像
 
     update_system_data();
+    /* 函数名沿用旧 HyBMS，当前实现是 Modbus RTU 主循环处理入口，不能随旧 CAN 一起关闭。 */
     HyBMS_Simple_Callback();
   }
   /* USER CODE END 3 */

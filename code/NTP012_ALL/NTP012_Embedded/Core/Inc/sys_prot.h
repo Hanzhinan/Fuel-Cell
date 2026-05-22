@@ -1,3 +1,12 @@
+/**
+ * @file sys_prot.h
+ * @brief 系统保护接口声明，保留电堆保护、自检和影子保护对比入口。
+ *
+ * 调用关系：主状态机周期调用 Pile_Protect() 执行旧电堆/进氢压力保护；
+ * 上电自检阶段调用 Pile_TempSensor_Check() 和 InH2_PressSensor_Check()；
+ * 调试阶段周期调用 ProtectionEval_UpdateTrace() 生成新旧保护对比快照。
+ * DCDC 保护由 DCDC_TEST_Driver 内部错误码上报，本文件不再保留旧 DCDC 空保护入口。
+ */
 #ifndef __SYS_PROT_H
 #define __SYS_PROT_H
 
@@ -10,16 +19,11 @@
 #define PROTECTION_SOFTWARE_SELFTEST_ENABLE 0U /* 传感器单测阶段关闭保护软件自测，避免干扰真实传感器日志 */
 #define PROTECTION_SELFTEST_LOG_INTERVAL_MS 1000U /* 保护软件自测 SWO 输出间隔 */
 
-void Pile_Protect(void);                 /* 电堆相关保护判断：电压、电流、温度、氢压等 */
-void DCDC_Protect(void);                 /* DCDC 相关保护判断 */
-void Battery_Protect(void);              /* 电池保护入口，当前保留 */
-void EVN_Temp_Protect(void);             /* 环境温度保护入口，当前保留 */
+void Pile_Protect(void);                 /* 电堆相关保护判断：电压、电流、温度、进氢压力等真实硬件保护 */
 ErrorStatus Pile_TempSensor_Check(void); /* 电堆温度传感器自检 */
 ErrorStatus InH2_PressSensor_Check(void);/* 进氢压力传感器自检 */
 
 void Pile_Alarm(void);                   /* 电堆相关报警判断 */
-void DCDC_Alarm(void);                   /* DCDC 相关报警判断 */
-void EVN_Temp_Alarm(void);               /* 环境温度报警判断 */
 
 /* 新保护评估层建议动作：只用于评估和调试对比，不直接控制硬件。 */
 typedef enum
