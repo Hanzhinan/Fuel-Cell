@@ -61,6 +61,7 @@ extern DMA_HandleTypeDef hdma_usart1_rx;
 extern TIM_HandleTypeDef htim6;
 extern TIM_HandleTypeDef htim5;
 extern UART_HandleTypeDef huart1;
+extern CAN_HandleTypeDef hcan1;
 /* USER CODE BEGIN EV */
 
 /* USER CODE END EV */
@@ -271,6 +272,15 @@ void DMA2_Stream5_IRQHandler(void)
   /* USER CODE BEGIN DMA2_Stream5_IRQn 1 */
 
   /* USER CODE END DMA2_Stream5_IRQn 1 */
+}
+
+/**
+  * @brief CAN1 RX FIFO1 中断入口。
+  * @note 该入口只把中断交给 HAL CAN 驱动，实际接收统计在 can_transport.c 的 HAL 回调中完成。
+  */
+void CAN1_RX1_IRQHandler(void)
+{
+  HAL_CAN_IRQHandler(&hcan1);
 }
 
 /* USER CODE BEGIN 1 */

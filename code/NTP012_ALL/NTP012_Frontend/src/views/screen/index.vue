@@ -37,11 +37,13 @@
             :voltage-chart="voltageChart"
             :current-chart="currentChart"
             :temperature-chart="temperatureChart"
+            :pressure-power-chart="pressurePowerChart"
+            :endurance-observation="enduranceObservation"
+            :key-event-items="diagnosticKeyEventItems"
             :integrated-trend="integratedTrend"
             :fault-code="activeFaultCode"
             :start-matrix="startMatrix"
             :error-mapping-rows="errorMappingRows"
-            :warning-mapping-rows="warningMappingRows"
             :event-level-text="eventLevelText"
             :has-active-dcdc-fault="hasActiveDcdcFault"
             :protect-rows="protectRows"
@@ -49,6 +51,12 @@
             :communication-channel-text="communicationChannelText"
             :comm-rows="commRows"
             :startup-steps="diagnosticStartupSteps"
+            :debug-intake-valve-open="debugIntakeValveOpen"
+            :debug-exhaust-valve-open="debugExhaustValveOpen"
+            :debug-fan-duty="debugFanDuty"
+            :debug-control-busy="debugControlBusy"
+            @debug-valve-command="handleDebugValveCommand"
+            @debug-fan-duty-command="handleDebugFanDutyCommand"
           />
           <LogsPage
             v-else-if="activePage === 'logs'"
@@ -59,6 +67,7 @@
             :filtered-timeline="filteredTimeline"
             :snapshot-rows="snapshotRows"
             :history-trend="historyTrend"
+            :can-clear-csv="runtimeLogRecords.length > 0 || importedLogRecords.length > 0"
             :can-export-csv="runtimeLogRecords.length > 0"
             :has-imported-csv="importedLogRecords.length > 0"
             :realtime-snapshot="realtimeSnapshot"
@@ -70,6 +79,7 @@
             @export-csv="handleExportRuntimeCsv"
             @import-csv="handleImportRuntimeCsv"
             @clear-imported-csv="handleClearImportedCsv"
+            @clear-runtime-csv="handleClearRuntimeCsv"
           />
           <SettingsPage
             v-else
@@ -109,6 +119,8 @@
             :software-version-display-text="softwareVersionDisplayText"
             :protocol-version-display-text="protocolVersionDisplayText"
             :config-rows="configRows"
+            :target-voltage-min="targetOutputVoltageInputMin"
+            :target-voltage-max="targetOutputVoltageMax"
             @serial-connect="handleSerialConnect"
             @apply-communication-settings="handleApplyCommunicationSettings"
             @restore-settings-defaults="handleRestoreSettingsDefaults"
@@ -127,6 +139,8 @@
       :serial-connection-state="serialConnectionState"
       :control-command-busy="controlCommandBusy"
       :target-apply-busy="targetApplyBusy"
+      :target-voltage-min="targetOutputVoltageInputMin"
+      :target-voltage-max="targetOutputVoltageMax"
       v-model:target-voltage="targetVoltage"
       v-model:target-current="targetCurrent"
       @serial-connect="handleSerialConnect"
@@ -153,6 +167,7 @@ import {
   onMounted,
   reactive,
   ref,
+  watch,
 } from "vue";
 import { ElMessage } from "element-plus/es/components/message/index.mjs";
 import "element-plus/theme-chalk/base.css";
@@ -176,6 +191,7 @@ import {
 } from "../../protocol/diagnosticMaps";
 import type {
   AlertItem,
+  EnduranceObservationData,
   HistoryTrendData,
   IntegratedTrendData,
   LogFilterKey,
@@ -221,7 +237,7 @@ const activePage = ref<PageKey>("overview");
 const activeLogFilter = ref<LogFilterKey>("all");
 const timelineSearchQuery = ref("");
 const targetVoltage = ref(54.0);
-const targetCurrent = ref(5.0);
+const targetCurrent = ref(8.0);
 const pollInterval = ref(0.3);
 const baudRate = ref("9600");
 const protocol = ref("modbus");
@@ -249,6 +265,8 @@ const debugExhaustValveOpen = ref(false);
 const debugFanDuty = ref(0);
 const configActionRows = ref<TableRow[]>([]);
 const targetOutputWriteStartAddress = 0x0001;
+const targetBoostInputVoltageMin = 15;
+const targetBoostInputVoltageMax = 30;
 const targetOutputVoltageHeadroom = 10;
 const targetOutputVoltageMax = 54;
 const inputCurrentMax = 14;
@@ -264,6 +282,20 @@ const lastSerialFrameHex = ref("");
 const lastSerialFrameAt = ref("");
 const lastSerialFrameTimestamp = ref<number | null>(null);
 const realtimeSnapshot = ref<ModbusRealtimeSnapshot | null>(null);
+const activeFaultStartedAt = ref<Record<string, number>>({});
+const targetOutputVoltageMin = computed(() => {
+  const inputVoltage = realtimeSnapshot.value?.stackVoltage;
+  if (typeof inputVoltage !== "number" || !Number.isFinite(inputVoltage)) {
+    return 0;
+  }
+  if (inputVoltage < targetBoostInputVoltageMin || inputVoltage > targetBoostInputVoltageMax) {
+    return 0;
+  }
+  return Number((inputVoltage + targetOutputVoltageHeadroom).toFixed(1));
+});
+const targetOutputVoltageInputMin = computed(() =>
+  Math.min(targetOutputVoltageMax, targetOutputVoltageMin.value),
+);
 const runtimeLogRecords = ref<RuntimeLogRecord[]>([]);
 const importedLogRecords = ref<RuntimeLogRecord[]>([]);
 const importedLogFileName = ref("");
@@ -347,9 +379,9 @@ const currentChart = reactive({
   ],
 });
 const temperatureChart = reactive({
-  title: "温度实时曲线",
-  subtitle: "电堆温度",
-  unit: "°C",
+  title: "温度/风扇趋势",
+  subtitle: "电堆温度 / 风扇占空比",
+  unit: "°C / %",
   categories: [] as string[],
   timestamps: [] as number[],
   yMin: 0,
@@ -358,7 +390,34 @@ const temperatureChart = reactive({
   series: [
     {
       name: "电堆温度",
-      color: "#16a34a",
+      color: "#f97316",
+      data: [] as number[],
+    },
+    {
+      name: "风扇占空比",
+      color: "#0ea5e9",
+      data: [] as number[],
+    },
+  ],
+});
+const pressurePowerChart = reactive({
+  title: "压力/功率趋势",
+  subtitle: "供氢压力 / 电堆功率",
+  unit: "kPa / W",
+  categories: [] as string[],
+  timestamps: [] as number[],
+  yMin: 0,
+  yMax: 420,
+  yInterval: 70,
+  series: [
+    {
+      name: "供氢压力",
+      color: "#06b6d4",
+      data: [] as number[],
+    },
+    {
+      name: "电堆功率",
+      color: "#f97316",
       data: [] as number[],
     },
   ],
@@ -381,13 +440,6 @@ const getFaultText = (code: number): string => {
 const formatFaultCodeLabel = (code: number): string => {
   if (code === 0) return "\u65e0\u6545\u969c (0x0000)";
   return formatSystemErrorCode(code);
-};
-
-const warningCodeUnavailableText = "底层未提供独立告警码";
-const getWarningCodeLabel = (code: number): string => {
-  if (code === 0) return "--";
-  const faultText = getFaultText(code);
-  return faultText.includes("告警") ? formatFaultCodeLabel(code) : "--";
 };
 
 const getProtectionSourceText = (faultText: string): string => {
@@ -713,8 +765,10 @@ const updateChartAxisRange = (
   },
   options: {
     minSpan: number;
-    minPadding: number;
-    paddingRatio: number;
+    minPadding?: number;
+    paddingRatio?: number;
+    lowerPadding?: number;
+    upperPadding?: number;
     preferZeroFloor?: boolean;
   },
 ): void => {
@@ -726,10 +780,15 @@ const updateChartAxisRange = (
   const minValue = Math.min(...values);
   const maxValue = Math.max(...values);
   const span = Math.max(maxValue - minValue, options.minSpan);
-  const padding = Math.max(options.minPadding, span * options.paddingRatio);
+  const fallbackPadding = Math.max(
+    options.minPadding ?? 0,
+    span * (options.paddingRatio ?? 0),
+  );
+  const lowerPadding = options.lowerPadding ?? fallbackPadding;
+  const upperPadding = options.upperPadding ?? fallbackPadding;
 
-  let axisMin = minValue - padding;
-  let axisMax = maxValue + padding;
+  let axisMin = minValue - lowerPadding;
+  let axisMax = maxValue + upperPadding;
 
   if (options.preferZeroFloor && minValue >= 0) {
     axisMin = Math.max(0, axisMin);
@@ -756,15 +815,15 @@ const updateChartAxisRange = (
 };
 
 updateChartAxisRange(voltageChart, {
-  minSpan: 8,
-  minPadding: 1.5,
-  paddingRatio: 0.12,
+  minSpan: 0,
+  lowerPadding: 2,
+  upperPadding: 3,
   preferZeroFloor: true,
 });
 updateChartAxisRange(currentChart, {
-  minSpan: 4,
-  minPadding: 0.5,
-  paddingRatio: 0.15,
+  minSpan: 0,
+  lowerPadding: 2,
+  upperPadding: 3,
   preferZeroFloor: true,
 });
 
@@ -1024,6 +1083,79 @@ const filteredTimeline = computed(() =>
     .reverse(),
 );
 
+const diagnosticKeyEventItems = computed<TimelineItem[]>(() => {
+  const rows: TimelineItem[] = [];
+  let lastStatus = "";
+  let lastFaultCode = 0;
+  let lastDcdcFaultCode = 0;
+  let lastProtectSource = "";
+
+  replayLogRecords.value.forEach((record) => {
+    const time = formatReplayTimeLabel(record.timestampMs);
+
+    if (record.systemStatus && record.systemStatus !== lastStatus) {
+      rows.push({
+        time,
+        type: "状态",
+        text: lastStatus ? `${lastStatus} → ${record.systemStatus}` : record.systemStatus,
+        tone: "info",
+      });
+      lastStatus = record.systemStatus;
+    }
+
+    if (record.currentFaultCode !== lastFaultCode) {
+      rows.push({
+        time,
+        type: record.currentFaultCode === 0 ? "恢复" : "故障",
+        text:
+          record.currentFaultCode === 0
+            ? "当前故障清零"
+            : formatFaultCodeLabel(record.currentFaultCode),
+        tone: record.currentFaultCode === 0 ? "ok" : "bad",
+      });
+      lastFaultCode = record.currentFaultCode;
+    }
+
+    if (record.dcdcFaultCode !== lastDcdcFaultCode) {
+      rows.push({
+        time,
+        type: record.dcdcFaultCode === 0 ? "恢复" : "故障",
+        text:
+          record.dcdcFaultCode === 0
+            ? "DCDC故障清零"
+            : `DCDC：${formatDcdcFaultCode(record.dcdcFaultCode)}`,
+        tone: record.dcdcFaultCode === 0 ? "ok" : "bad",
+      });
+      lastDcdcFaultCode = record.dcdcFaultCode;
+    }
+
+    const hasProtectSource =
+      record.protectSource &&
+      record.protectSource !== "无" &&
+      record.protectSource !== "None";
+    if (record.protectSource !== lastProtectSource) {
+      if (hasProtectSource) {
+        rows.push({
+          time,
+          type: "保护",
+          text: record.protectSource,
+          tone: "warn",
+        });
+      } else if (lastProtectSource && lastProtectSource !== "无" && lastProtectSource !== "None") {
+        rows.push({
+          time,
+          type: "恢复",
+          text: "保护来源清除",
+          tone: "ok",
+        });
+      }
+      lastProtectSource = record.protectSource;
+    }
+  });
+
+  return rows.slice(-5).reverse();
+});
+
 const snapshotRows = computed<TableRow[]>(() => {
   const records = replayLogRecords.value;
   return records.slice(-200).map((record) => {
@@ -1272,6 +1404,113 @@ const buildPowerSpark = (voltageValues: number[], currentValues: number[]): numb
   voltageValues.map((voltage, index) =>
     Number((voltage * (currentValues[index] ?? 0)).toFixed(1)),
   );
+
+const clampPercent = (value: number): number =>
+  Number(Math.max(0, Math.min(100, value)).toFixed(0));
+
+const getRecentIndices = (timestamps: number[], windowMs: number): number[] => {
+  if (!timestamps.length) return [];
+  const latestTimestamp = timestamps[timestamps.length - 1] ?? 0;
+  const cutoffTimestamp = latestTimestamp - windowMs;
+  return timestamps
+    .map((timestamp, index) => ({ timestamp, index }))
+    .filter((item) => item.timestamp >= cutoffTimestamp)
+    .map((item) => item.index);
+};
+
+const enduranceObservation = computed<EnduranceObservationData>(() => {
+  const snapshot = realtimeSnapshot.value;
+  const timestamps = voltageChart.timestamps ?? [];
+  const categories = voltageChart.categories;
+  const powerValues = buildPowerSpark(
+    voltageChart.series[0]?.data ?? [],
+    currentChart.series[0]?.data ?? [],
+  );
+  const temperatureValues = temperatureChart.series[0]?.data ?? [];
+  const recentIndices = getRecentIndices(timestamps, 60_000);
+  const chartIndices = recentIndices.length ? recentIndices : powerValues.map((_, index) => index);
+  const recentPowerValues = chartIndices.map((index) => powerValues[index] ?? 0);
+  const recentTemperatureValues = chartIndices.map((index) => temperatureValues[index] ?? 0);
+  const recentCategories = chartIndices.map((index) => categories[index] ?? "");
+  const currentPower = snapshot
+    ? snapshot.systemVoltage * getDisplaySystemCurrent(snapshot)
+    : null;
+  const lastPower = recentPowerValues[recentPowerValues.length - 1] ?? 0;
+  const maxPower = recentPowerValues.length ? Math.max(...recentPowerValues) : 0;
+  const powerDropPercent = maxPower > 0 ? Math.max(0, ((maxPower - lastPower) / maxPower) * 100) : 0;
+  const maxPowerIndex = recentPowerValues.indexOf(maxPower);
+  const decayIndex = powerDropPercent >= 2 ? maxPowerIndex : -1;
+  const firstIndex = chartIndices[0] ?? -1;
+  const lastIndex = chartIndices[chartIndices.length - 1] ?? -1;
+  const firstTemperature = firstIndex >= 0 ? temperatureValues[firstIndex] : undefined;
+  const lastTemperature = lastIndex >= 0 ? temperatureValues[lastIndex] : undefined;
+  const firstTimestamp = firstIndex >= 0 ? timestamps[firstIndex] : undefined;
+  const lastTimestamp = lastIndex >= 0 ? timestamps[lastIndex] : undefined;
+  const elapsedMinutes =
+    firstTimestamp != null && lastTimestamp != null
+      ? (lastTimestamp - firstTimestamp) / 60_000
+      : 0;
+  const temperatureRiseRate =
+    elapsedMinutes > 0 && firstTemperature != null && lastTemperature != null
+      ? (lastTemperature - firstTemperature) / elapsedMinutes
+      : null;
+  const thermalMargin = snapshot ? Math.max(0, tempLimit.value - snapshot.stackTemperature) : null;
+  const powerStability = recentPowerValues.length ? clampPercent(100 - powerDropPercent * 8) : 0;
+  const heatSafety = thermalMargin == null ? 0 : clampPercent((thermalMargin / 30) * 100);
+
+  let judgementText = "等待数据";
+  let judgementTone: EnduranceObservationData["judgementTone"] = "wait";
+  let judgementNote = "等待串口实时数据后开始评估功率和温升。";
+
+  if (snapshot) {
+    const hasActiveFault = snapshot.payloadSupported
+      ? snapshot.activeFaultBits !== 0
+      : activeFaultCode.value !== 0;
+    if (hasActiveFault) {
+      judgementText = "存在故障";
+      judgementTone = "bad";
+      judgementNote = "当前存在故障，暂停判断持续输出能力。";
+    } else if (thermalMargin != null && thermalMargin <= 5) {
+      judgementText = "接近温限";
+      judgementTone = "bad";
+      judgementNote = "电堆温度接近保护阈值，建议降低输入电流上限。";
+    } else if (powerDropPercent >= 5) {
+      judgementText = "功率回落";
+      judgementTone = "warn";
+      judgementNote = "最近窗口功率回落超过 5%，建议降低输入电流上限。";
+    } else if (temperatureRiseRate != null && temperatureRiseRate >= 3) {
+      judgementText = "温升偏快";
+      judgementTone = "warn";
+      judgementNote = "温升速度偏快，建议继续观察热稳定性。";
+    } else if (recentPowerValues.length < 3) {
+      judgementText = "继续观察";
+      judgementTone = "wait";
+      judgementNote = "数据窗口还较短，继续观察功率和温升变化。";
+    } else {
+      judgementText = "稳定运行";
+      judgementTone = "ok";
+      judgementNote = "功率暂未明显回落，温升处于可观察范围。";
+    }
+  }
+
+  return {
+    targetVoltageText: `${targetVoltage.value.toFixed(1)} V`,
+    targetCurrentText: `${targetCurrent.value.toFixed(1)} A`,
+    currentPowerText: currentPower == null ? "--" : `${currentPower.toFixed(0)} W`,
+    temperatureRiseText:
+      temperatureRiseRate == null ? "--" : `${temperatureRiseRate >= 0 ? "+" : ""}${temperatureRiseRate.toFixed(1)} °C/min`,
+    thermalMarginText: thermalMargin == null ? "--" : `${thermalMargin.toFixed(0)} °C`,
+    judgementText,
+    judgementTone,
+    judgementNote,
+    powerStability,
+    heatSafety,
+    categories: recentCategories,
+    powerSeries: recentPowerValues,
+    temperatureSeries: recentTemperatureValues,
+    decayIndex,
+  };
+});
 
 const integratedTrend = computed<IntegratedTrendData>(() => {
   const systemVoltageData = voltageChart.series[0]?.data ?? [];
@@ -1666,7 +1905,7 @@ const startMatrix = computed<Array<{
     snapshot.stackTempSensorOk ?? hasBitFlag(snapshot.startConditionBits, 2);
   const inletPressureSensorPass =
     snapshot.inH2PressureSensorOk ?? hasBitFlag(snapshot.startConditionBits, 3);
-  const intakeValveReady = hasBitFlag(snapshot.startConditionBits, 4);
+  const intakeValveReady = hasBitFlag(snapshot.startConditionBits, 4) || snapshot.intakeValveCode === 1;
   const exhaustValveReady = hasBitFlag(snapshot.startConditionBits, 5);
   const startBlockNote =
     snapshot.startBlockReasonCode && snapshot.startBlockReasonCode !== 0
@@ -1712,7 +1951,7 @@ const startMatrix = computed<Array<{
       target: "就绪",
       result: intakeValveReady ? "pass" : "wait",
       resultText: intakeValveReady ? "通过" : "阻塞",
-      note: "直接读取 start_condition_bits.bit4 / valve_status_bits.bit0",
+      note: "start_condition_bits.bit4 或 valve_status_bits.bit0",
     },
     {
       name: "排气阀状态",
@@ -1734,26 +1973,51 @@ const errorMappingRows = computed(() => [
   ],
 ]);
 
-const warningMappingRows = computed(() => [
-  ["独立告警码", warningCodeUnavailableText],
-  ["当前代表告警", getWarningCodeLabel(activeFaultCode.value)],
-  [
-    "最近代表告警",
-    getWarningCodeLabel(realtimeSnapshot.value?.lastFaultCode ?? lastNonZeroFaultCode.value),
-  ],
-]);
+watch(
+  realtimeSnapshot,
+  (snapshot) => {
+    if (!snapshot) {
+      activeFaultStartedAt.value = {};
+      return;
+    }
+
+    const nextStartedAt: Record<string, number> = {};
+    const seenFaultTexts = new Set<string>();
+    snapshot.activeFaultTexts
+      .map((faultText) => faultText.trim())
+      .filter((faultText) => faultText.length > 0)
+      .forEach((faultText) => {
+        if (seenFaultTexts.has(faultText)) return;
+        seenFaultTexts.add(faultText);
+        nextStartedAt[faultText] =
+          activeFaultStartedAt.value[faultText] ?? snapshot.receivedAt;
+      });
+
+    activeFaultStartedAt.value = nextStartedAt;
+  },
+  { immediate: true },
+);
 
 const faultHistoryItems = computed<FaultHistoryItem[]>(() => {
   const snapshot = realtimeSnapshot.value;
   if (!snapshot) return [];
 
-  const timestampMs = snapshot.receivedAt;
+  const seenFaultTexts = new Set<string>();
   return snapshot.activeFaultTexts
-    .filter((faultText) => faultText.trim().length > 0)
-    .map((faultText, index) => {
-      const level = faultText.includes("告警") ? "warning" : "fault";
+    .map((faultText) => faultText.trim())
+    .filter((faultText) => faultText.length > 0)
+    .filter((faultText) => {
+      if (seenFaultTexts.has(faultText)) return false;
+      seenFaultTexts.add(faultText);
+      return true;
+    })
+    .map((faultText) => {
+      const level: FaultHistoryItem["level"] = faultText.includes("告警")
+        ? "warning"
+        : "fault";
+      const timestampMs = activeFaultStartedAt.value[faultText] ?? snapshot.receivedAt;
       return {
-        key: `active-${index}-${faultText}`,
+        key: `active-${faultText}`,
         level,
         levelText: level === "warning" ? "告警" : "故障",
         text: faultText,
@@ -1761,7 +2025,8 @@ const faultHistoryItems = computed<FaultHistoryItem[]>(() => {
         time: formatTimeLabel(timestampMs),
         count: 1,
       };
-    });
+    })
+    .sort((a, b) => b.timestampMs - a.timestampMs);
 });
 
 const protectRows = computed(() => {
@@ -1794,9 +2059,10 @@ const diagnosticStartupSteps = computed<StartupStep[]>(() => {
     ? snapshot.systemStateText !== "SYSTEM_SELF_TESTING" &&
       snapshot.systemStateText !== "SYSTEM_STANDBY"
     : false;
+  const intakeValveOpen = snapshot?.intakeValveCode === 1;
   const intakeReady = snapshot?.payloadSupported
-    ? hasBitFlag(snapshot.startConditionBits, 4)
-    : snapshot?.intakeValveCode === 1;
+    ? hasBitFlag(snapshot.startConditionBits, 4) || intakeValveOpen
+    : intakeValveOpen;
   const dcdcAllowed = snapshot?.payloadSupported
     ? hasBitFlag(snapshot.startConditionBits, 7) || snapshot.dcdcEnableCode !== 0 || running
     : running;
@@ -2120,6 +2386,13 @@ const handleApplyTargetSettings = async (): Promise<void> => {
     return;
   }
 
+  if (inputVoltage < targetBoostInputVoltageMin || inputVoltage > targetBoostInputVoltageMax) {
+    ElMessage.error(
+      `输入电压需在 ${targetBoostInputVoltageMin.toFixed(1)}V ~ ${targetBoostInputVoltageMax.toFixed(1)}V 内才能升压：当前输入 ${inputVoltage.toFixed(1)}V。`,
+    );
+    return;
+  }
+
   const minimumOutputVoltage = inputVoltage + targetOutputVoltageHeadroom;
   if (targetOutputVoltage < minimumOutputVoltage) {
     ElMessage.error(
@@ -2335,6 +2608,14 @@ const handleClearImportedCsv = (): void => {
   ElMessage.success("已切回当前运行记录。");
 };
 
+const handleClearRuntimeCsv = (): void => {
+  runtimeLogRecords.value = [];
+  importedLogRecords.value = [];
+  importedLogFileName.value = "";
+  activeLogFilter.value = "all";
+  ElMessage.success("当前 CSV 记录已清理，后续导出将从新测试开始。");
+};
+
 const handleSerialConnect = async () => {
   if (!isBrowserSerialSupported()) {
     ElMessage.error(
@@ -2420,6 +2701,7 @@ onMounted(() => {
       resetChartSeries(voltageChart);
       resetChartSeries(currentChart);
       resetChartSeries(temperatureChart);
+      resetChartSeries(pressurePowerChart);
       resetAuxiliaryTrendChart();
       pressureSparkHistory.value.splice(0, pressureSparkHistory.value.length);
       fanSparkHistory.value.splice(0, fanSparkHistory.value.length);
@@ -2435,7 +2717,14 @@ onMounted(() => {
       getDisplaySystemCurrent(snapshot),
       getDisplayStackCurrent(snapshot),
     ]);
-    pushChartPoint(temperatureChart, timeLabel, snapshot.receivedAt, [snapshot.stackTemperature]);
+    pushChartPoint(temperatureChart, timeLabel, snapshot.receivedAt, [
+      snapshot.stackTemperature,
+      snapshot.fanDuty,
+    ]);
+    pushChartPoint(pressurePowerChart, timeLabel, snapshot.receivedAt, [
+      snapshot.hydrogenPressure,
+      Number((snapshot.stackVoltage * getDisplayStackCurrent(snapshot)).toFixed(1)),
+    ]);
     pushAuxiliaryTrendPoint(
       timeLabel,
       snapshot.receivedAt,
@@ -2445,15 +2734,15 @@ onMounted(() => {
     pushMetricSparkPoint(pressureSparkHistory.value, snapshot.hydrogenPressure);
     pushMetricSparkPoint(fanSparkHistory.value, snapshot.fanDuty);
     updateChartAxisRange(voltageChart, {
-      minSpan: 8,
-      minPadding: 1.5,
-      paddingRatio: 0.12,
+      minSpan: 0,
+      lowerPadding: 2,
+      upperPadding: 3,
       preferZeroFloor: true,
     });
     updateChartAxisRange(currentChart, {
-      minSpan: 4,
-      minPadding: 0.5,
-      paddingRatio: 0.15,
+      minSpan: 0,
+      lowerPadding: 2,
+      upperPadding: 3,
       preferZeroFloor: true,
     });
 

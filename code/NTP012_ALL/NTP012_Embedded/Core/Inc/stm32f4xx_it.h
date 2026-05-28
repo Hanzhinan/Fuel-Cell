@@ -59,6 +59,10 @@ void USART1_IRQHandler(void);
 void TIM6_DAC_IRQHandler(void);
 void DMA2_Stream0_IRQHandler(void);
 void DMA2_Stream2_IRQHandler(void);
+/**
+  * @brief CAN1 RX FIFO1 中断入口声明，用于 CANoe 联调时接收底层 CAN 帧。
+  */
+void CAN1_RX1_IRQHandler(void);
 /* USER CODE BEGIN EFP */
 
 /* USER CODE END EFP */

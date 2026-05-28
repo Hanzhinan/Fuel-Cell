@@ -17,12 +17,12 @@
 
 /* 一键状态日志：控制启动、状态机、DCDC 状态类低频关键事件。 */
 #ifndef SWO_LOG_STATE_ENABLE
-#define SWO_LOG_STATE_ENABLE 1U
+#define SWO_LOG_STATE_ENABLE 0U
 #endif
 
 /* 一键物理量日志：控制温度、压力、电压、电流等采样快照类日志。 */
 #ifndef SWO_LOG_PHYSICAL_ENABLE
-#define SWO_LOG_PHYSICAL_ENABLE 1U
+#define SWO_LOG_PHYSICAL_ENABLE 0U
 #endif
 
 /* 一键通信日志：控制 Modbus/485 收发诊断日志，默认关闭以免刷屏。 */
@@ -77,12 +77,42 @@
 
 /* DCDC 状态日志跟随状态日志总开关，不改变 DCDC 控制逻辑。 */
 #ifndef SWO_LOG_DCDC_ENABLE
-#define SWO_LOG_DCDC_ENABLE SWO_LOG_STATE_ENABLE
+#define SWO_LOG_DCDC_ENABLE 0U
 #endif
 
 /* DCDC 快照日志一键开关：置 1 时由 100ms 任务低频打印 DCDC 关键闭环变量，禁止放到 10kHz 中断内直接打印。 */
 #ifndef SWO_LOG_DCDC_SNAPSHOT_ENABLE
-#define SWO_LOG_DCDC_SNAPSHOT_ENABLE 1U
+#define SWO_LOG_DCDC_SNAPSHOT_ENABLE 0U
+#endif
+
+/* DCDC 基础快照开关：默认关闭，ADC3相位扫描期间只保留ADC窗口日志，避免SWO丢字粘连。 */
+#ifndef SWO_LOG_DCDC_BASIC_SNAPSHOT_ENABLE
+#define SWO_LOG_DCDC_BASIC_SNAPSHOT_ENABLE 0U
+#endif
+
+/* DCDC 详细快照开关：默认关闭，只在专项排查目标链路、DCM/PFM、PID细节时打开，避免SWO丢字粘连。 */
+#ifndef SWO_LOG_DCDC_VERBOSE_SNAPSHOT_ENABLE
+#define SWO_LOG_DCDC_VERBOSE_SNAPSHOT_ENABLE 0U
+#endif
+
+/* DCDC 电压环积分诊断开关：默认打开，仅500ms输出一条低频快照，用于确认积分是否在CC/CV切换时堆高。 */
+#ifndef SWO_LOG_DCDC_PID_SNAPSHOT_ENABLE
+#define SWO_LOG_DCDC_PID_SNAPSHOT_ENABLE 0U
+#endif
+
+/* DCDC ADC2 注入采样对比日志开关：ADC3 定相验证期间默认关闭，避免混淆两条诊断链路。 */
+#ifndef SWO_LOG_DCDC_ADC_INJECTED_SNAPSHOT_ENABLE
+#define SWO_LOG_DCDC_ADC_INJECTED_SNAPSHOT_ENABLE 0U
+#endif
+
+/* DCDC ADC3 PWM 定相采样对比日志开关：输出 adc2Win10/adc3Win10/adcCmp10，用于直接评估ADC3 8点平均降噪效果。 */
+#ifndef SWO_LOG_DCDC_ADC3_PWM_SYNC_SNAPSHOT_ENABLE
+#define SWO_LOG_DCDC_ADC3_PWM_SYNC_SNAPSHOT_ENABLE 0U
+#endif
+
+/* DCDC ADC3 相位扫描开关：基础 DCDC 日志打开时仍保持关闭，避免测试时自动切换TIM3_CH4采样相位。 */
+#ifndef SWO_LOG_DCDC_ADC3_PHASE_SCAN_ENABLE
+#define SWO_LOG_DCDC_ADC3_PHASE_SCAN_ENABLE 0U
 #endif
 
 /* Modbus/485 日志跟随通信日志总开关，默认关闭。 */
@@ -90,7 +120,17 @@
 #define SWO_LOG_MODBUS_ENABLE SWO_LOG_COMM_ENABLE
 #endif
 
-/* ADC 原始日志默认关闭，避免采样周期内大量打印。 */
+/* CAN 最小自检日志：默认低频打开，用于 CANoe 收发链路验证；如现场日志过多可置 0。 */
+#ifndef SWO_LOG_CAN_ENABLE
+#define SWO_LOG_CAN_ENABLE 1U
+#endif
+
+/* 统一控制命令日志：跟随通信日志总开关，用于观察 Modbus/CAN 是否成功提交统一命令。 */
+#ifndef SWO_LOG_COMMAND_ENABLE
+#define SWO_LOG_COMMAND_ENABLE 1U
+#endif
+
+/* ADC 原始日志默认关闭，避免采样周期内大量打印影响控制节拍。 */
 #ifndef SWO_LOG_ADC_ENABLE
 #define SWO_LOG_ADC_ENABLE 0U
 #endif

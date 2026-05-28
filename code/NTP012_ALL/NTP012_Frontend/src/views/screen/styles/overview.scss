@@ -432,6 +432,8 @@
 }
 .alert-list {
   display: grid;
+  align-content: start;
+  grid-auto-rows: max-content;
   gap: 8px;
 }
 .alert-row {

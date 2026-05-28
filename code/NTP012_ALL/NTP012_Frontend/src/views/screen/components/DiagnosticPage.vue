@@ -2,6 +2,28 @@
   <section class="diagnostic-page">
     <div class="page-head">
       <div><h1>开发诊断</h1><p>实时曲线 / 启动条件 / 错误码映射 / 保护故障</p></div>
+      <div class="diagnostic-manual-tools" aria-label="外设手动调试">
+        <div class="manual-control">
+          <b>进氢</b>
+          <button type="button" :class="{ 'is-active': debugIntakeValveOpen }" :disabled="debugControlBusy === 'intake'" @click="$emit('debugValveCommand', 'intake', true)">开</button>
+          <button type="button" :class="{ 'is-active': !debugIntakeValveOpen }" :disabled="debugControlBusy === 'intake'" @click="$emit('debugValveCommand', 'intake', false)">关</button>
+        </div>
+        <div class="manual-control">
+          <b>排气</b>
+          <button type="button" :class="{ 'is-active': debugExhaustValveOpen }" :disabled="debugControlBusy === 'exhaust'" @click="$emit('debugValveCommand', 'exhaust', true)">开</button>
+          <button type="button" :class="{ 'is-active': !debugExhaustValveOpen }" :disabled="debugControlBusy === 'exhaust'" @click="$emit('debugValveCommand', 'exhaust', false)">关</button>
+        </div>
+        <div class="manual-control fan">
+          <b>风扇</b>
+          <div class="fan-duty-control" :style="{ '--fan-duty': `${fanDutyDraft}%` }">
+            <span>0</span>
+            <input v-model.number="fanDutyDraft" type="range" min="0" max="100" step="1" :disabled="debugControlBusy === 'fanDuty'" aria-label="风扇开度" />
+            <span>100</span>
+            <strong>{{ fanDutyDraft }}%</strong>
+            <button type="button" class="fan-send" :disabled="debugControlBusy === 'fanDuty'" @click="sendFanDutyCommand">发送</button>
+          </div>
+        </div>
+      </div>
       <div class="tool-row"><button type="button" disabled title="功能待接入">抓取快照</button><button type="button" disabled title="功能待接入">暂停刷新</button><button type="button" disabled title="功能待接入">导出诊断包</button><span>低速链路模式：仅刷新关键诊断量</span></div>
     </div>
     <div class="diagnostic-topline">
@@ -10,7 +32,7 @@
         <StartupTraceCard :steps="startupSteps" />
         <ErrorMappingCard
           :error-rows="errorMappingRows"
-          :warning-rows="warningMappingRows"
+          :protect-rows="protectRows"
           :event-level-text="eventLevelText"
           :has-active-dcdc-fault="hasActiveDcdcFault"
         />
@@ -18,11 +40,12 @@
     </div>
     <div class="diagnostic-layout">
       <div class="diagnostic-center">
-        <div class="diag-row top"><TrendChart class="voltage-wide" v-bind="voltageChart" :y-min="0" :range-keys="diagnosticRealtimeRangeKeys" show-data-zoom /><div class="start-matrix-slot"><StartMatrixCard :rows="startMatrix" /></div></div>
-        <div class="diag-row bottom"><TrendChart class="current-wide" v-bind="currentChart" :range-keys="diagnosticRealtimeRangeKeys" show-data-zoom /><TrendChart class="temperature-small" v-bind="temperatureChart" :range-keys="diagnosticRealtimeRangeKeys" show-data-zoom /></div>
+        <div class="diag-row top"><TrendChart class="voltage-wide" v-bind="voltageChart" dynamic-y-axis :dynamic-y-axis-lower-padding="2" :dynamic-y-axis-upper-padding="3" :range-keys="diagnosticRealtimeRangeKeys" show-data-zoom show-pause-control /><TrendChart class="pressure-power-small" v-bind="pressurePowerChart" :range-keys="diagnosticRealtimeRangeKeys" show-data-zoom show-pause-control /></div>
+        <div class="diag-row bottom"><TrendChart class="current-wide" v-bind="currentChart" dynamic-y-axis :dynamic-y-axis-lower-padding="2" :dynamic-y-axis-upper-padding="3" :range-keys="diagnosticRealtimeRangeKeys" show-data-zoom show-pause-control /><TrendChart class="temperature-small" v-bind="temperatureChart" :range-keys="diagnosticRealtimeRangeKeys" show-data-zoom show-pause-control /></div>
+        <EnduranceObservationCard class="diagnostic-endurance-slot" :data="enduranceObservation" :events="keyEventItems" />
       </div>
       <aside class="diagnostic-right">
-        <ProtectCard :rows="protectRows" />
+        <StartMatrixCard class="diagnostic-side-matrix" :rows="startMatrix" />
         <FaultHistoryCard :items="faultHistoryItems" />
         <CommStatusCard :channel="communicationChannelText" :rows="commRows" />
       </aside>
@@ -32,12 +55,12 @@
 </template>
 
 <script setup lang="ts">
-import { defineAsyncComponent } from 'vue';
-import type { IntegratedTrendData, StartMatrixRow, StartupStep, TrendChartData } from '../../../api/types';
+import { defineAsyncComponent, ref, watch } from 'vue';
+import type { EnduranceObservationData, IntegratedTrendData, StartMatrixRow, StartupStep, TimelineItem, TrendChartData } from '../../../api/types';
 import CommStatusCard from './CommStatusCard.vue';
+import EnduranceObservationCard from './EnduranceObservationCard.vue';
 import ErrorMappingCard from './ErrorMappingCard.vue';
 import FaultHistoryCard from './FaultHistoryCard.vue';
-import ProtectCard from './ProtectCard.vue';
 import StartMatrixCard from './StartMatrixCard.vue';
 import StartupTraceCard from './StartupTraceCard.vue';
 
@@ -45,16 +68,21 @@ const TrendChart = defineAsyncComponent(() => import('../../../components/TrendC
 const IntegratedTrendChart = defineAsyncComponent(() => import('./IntegratedTrendChart.vue'));
 const diagnosticRealtimeRangeKeys: Array<"live" | "5m"> = ["live", "5m"];
 
-defineProps<{
+type DebugValveTarget = "intake" | "exhaust";
+type DebugControlBusy = DebugValveTarget | "fanDuty" | null;
+
+const props = defineProps<{
   summary: Array<{ label: string; value: string; note: string }>;
   voltageChart: TrendChartData;
   currentChart: TrendChartData;
   temperatureChart: TrendChartData;
+  pressurePowerChart: TrendChartData;
+  enduranceObservation: EnduranceObservationData;
+  keyEventItems: TimelineItem[];
   integratedTrend: IntegratedTrendData;
   faultCode: number;
   startMatrix: StartMatrixRow[];
   errorMappingRows: string[][];
-  warningMappingRows: string[][];
   eventLevelText: string;
   hasActiveDcdcFault: boolean;
   protectRows: string[][];
@@ -64,10 +92,36 @@ defineProps<{
     levelText: string;
     text: string;
     time: string;
+    timestampMs: number;
     count: number;
   }>;
   communicationChannelText: string;
   commRows: string[][];
   startupSteps: StartupStep[];
+  debugIntakeValveOpen: boolean;
+  debugExhaustValveOpen: boolean;
+  debugFanDuty: number;
+  debugControlBusy: DebugControlBusy;
 }>();
+
+const emit = defineEmits<{
+  debugValveCommand: [target: DebugValveTarget, open: boolean];
+  debugFanDutyCommand: [duty: number];
+}>();
+
+const clampFanDuty = (value: number): number =>
+  Math.min(100, Math.max(0, Math.round(Number.isFinite(value) ? value : 0)));
+
+const fanDutyDraft = ref(clampFanDuty(props.debugFanDuty));
+
+watch(
+  () => props.debugFanDuty,
+  (value) => {
+    fanDutyDraft.value = clampFanDuty(value);
+  },
+);
+
+const sendFanDutyCommand = (): void => {
+  emit('debugFanDutyCommand', clampFanDuty(fanDutyDraft.value));
+};
 </script>

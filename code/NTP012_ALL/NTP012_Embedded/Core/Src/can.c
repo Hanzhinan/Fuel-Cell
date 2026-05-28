@@ -2,8 +2,15 @@
 /**
   ******************************************************************************
   * @file    can.c
-  * @brief   This file provides code for the configuration
-  *          of the CAN instances.
+  * @brief   CAN1 底层外设初始化文件。
+  *
+  * 本文件只保留 STM32 HAL/CubeMX 生成的 CAN1 外设初始化入口：
+  * 1. MX_CAN1_Init()：配置 CAN1 外设基础参数。
+  * 2. HAL_CAN_MspInit()：打开 CAN1 时钟并初始化 PD0/PD1 复用引脚。
+  * 3. HAL_CAN_MspDeInit()：关闭 CAN1 时钟并释放 PD0/PD1 引脚。
+  *
+  * 旧 host/ecu/bms 链路使用的业务过滤入口和业务接收回调已删除。
+  * 当前 CAN 收帧自检统一由 can_transport.c 配置过滤器和处理中断回调。
   ******************************************************************************
   * @attention
   *
@@ -17,20 +24,24 @@
   ******************************************************************************
   */
 /* USER CODE END Header */
+
 /* Includes ------------------------------------------------------------------*/
 #include "can.h"
 
 /* USER CODE BEGIN 0 */
-uint32_t CAN_RecvID;
-uint8_t CAN_RxBuff[8] = {0};
 /* USER CODE END 0 */
 
+/** CAN1 HAL 句柄，由 MX_CAN1_Init() 初始化，并供 can_transport.c 使用。 */
 CAN_HandleTypeDef hcan1;
 
-/* CAN1 init function */
+/**
+  * @brief CAN1 外设初始化入口。
+  * @param 无。
+  * @return 无。
+  * @note 这里只配置 CAN1 基础时序和工作模式；过滤器、启动和接收中断由 can_transport.c 负责。
+  */
 void MX_CAN1_Init(void)
 {
-
   /* USER CODE BEGIN CAN1_Init 0 */
 
   /* USER CODE END CAN1_Init 0 */
@@ -38,6 +49,7 @@ void MX_CAN1_Init(void)
   /* USER CODE BEGIN CAN1_Init 1 */
 
   /* USER CODE END CAN1_Init 1 */
+
   hcan1.Instance = CAN1;
   hcan1.Init.Prescaler = 21;
   hcan1.Init.Mode = CAN_MODE_NORMAL;
@@ -50,34 +62,39 @@ void MX_CAN1_Init(void)
   hcan1.Init.AutoRetransmission = DISABLE;
   hcan1.Init.ReceiveFifoLocked = DISABLE;
   hcan1.Init.TransmitFifoPriority = DISABLE;
+
   if (HAL_CAN_Init(&hcan1) != HAL_OK)
   {
+    /* CAN 基础初始化失败时进入统一错误处理，避免后续自检误认为 CAN 已经可用。 */
     Error_Handler();
   }
+
   /* USER CODE BEGIN CAN1_Init 2 */
 
   /* USER CODE END CAN1_Init 2 */
-
 }
 
-void HAL_CAN_MspInit(CAN_HandleTypeDef* canHandle)
+/**
+  * @brief CAN MSP 初始化回调。
+  * @param canHandle HAL CAN 句柄。
+  * @return 无。
+  * @note HAL_CAN_Init() 内部调用；只处理 CAN1 的时钟和 PD0/PD1 复用配置。
+  */
+void HAL_CAN_MspInit(CAN_HandleTypeDef *canHandle)
 {
-
   GPIO_InitTypeDef GPIO_InitStruct = {0};
-  if(canHandle->Instance==CAN1)
+
+  if (canHandle->Instance == CAN1)
   {
   /* USER CODE BEGIN CAN1_MspInit 0 */
 
   /* USER CODE END CAN1_MspInit 0 */
-    /* CAN1 clock enable */
-    __HAL_RCC_CAN1_CLK_ENABLE();
 
+    __HAL_RCC_CAN1_CLK_ENABLE();
     __HAL_RCC_GPIOD_CLK_ENABLE();
-    /**CAN1 GPIO Configuration
-    PD0     ------> CAN1_RX
-    PD1     ------> CAN1_TX
-    */
-    GPIO_InitStruct.Pin = GPIO_PIN_0|GPIO_PIN_1;
+
+    /* PD0/PD1 是当前工程 CAN1 RX/TX 引脚，保持 CubeMX 生成的 AF9 配置。 */
+    GPIO_InitStruct.Pin = GPIO_PIN_0 | GPIO_PIN_1;
     GPIO_InitStruct.Mode = GPIO_MODE_AF_PP;
     GPIO_InitStruct.Pull = GPIO_NOPULL;
     GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_VERY_HIGH;
@@ -90,22 +107,24 @@ void HAL_CAN_MspInit(CAN_HandleTypeDef* canHandle)
   }
 }
 
-void HAL_CAN_MspDeInit(CAN_HandleTypeDef* canHandle)
+/**
+  * @brief CAN MSP 反初始化回调。
+  * @param canHandle HAL CAN 句柄。
+  * @return 无。
+  * @note HAL_CAN_DeInit() 内部调用；释放 CAN1 时钟和 PD0/PD1 引脚。
+  */
+void HAL_CAN_MspDeInit(CAN_HandleTypeDef *canHandle)
 {
-
-  if(canHandle->Instance==CAN1)
+  if (canHandle->Instance == CAN1)
   {
   /* USER CODE BEGIN CAN1_MspDeInit 0 */
 
   /* USER CODE END CAN1_MspDeInit 0 */
-    /* Peripheral clock disable */
+
     __HAL_RCC_CAN1_CLK_DISABLE();
 
-    /**CAN1 GPIO Configuration
-    PD0     ------> CAN1_RX
-    PD1     ------> CAN1_TX
-    */
-    HAL_GPIO_DeInit(GPIOD, GPIO_PIN_0|GPIO_PIN_1);
+    /* CAN1 停用时释放 RX/TX 引脚，避免残留复用状态影响后续调试。 */
+    HAL_GPIO_DeInit(GPIOD, GPIO_PIN_0 | GPIO_PIN_1);
 
   /* USER CODE BEGIN CAN1_MspDeInit 1 */
 
@@ -114,140 +133,4 @@ void HAL_CAN_MspDeInit(CAN_HandleTypeDef* canHandle)
 }
 
 /* USER CODE BEGIN 1 */
-void CAN_Filter_Init(void)
-{
-    CAN_FilterTypeDef sFilterConfig;
-
-    sFilterConfig.FilterBank = 14;
-    sFilterConfig.FilterMode = CAN_FILTERMODE_IDMASK;
-    sFilterConfig.FilterScale = CAN_FILTERSCALE_32BIT;
-
-    sFilterConfig.FilterIdHigh = (((uint32_t)0x18F68000 << 3) & 0xFFFF0000) >> 16;
-    sFilterConfig.FilterIdLow = (((uint32_t)0x18F68000 << 3) | CAN_ID_EXT | CAN_RTR_DATA) & 0xFFFF;
-    sFilterConfig.FilterMaskIdHigh = (((uint32_t)0xFFFFFF00 << 3) & 0xFFFF0000) >> 16;
-    sFilterConfig.FilterMaskIdLow =
-        (((uint32_t)0xFFFFFF00 << 3) | CAN_ID_EXT | CAN_RTR_DATA) & 0xFFFF;
-    sFilterConfig.FilterFIFOAssignment = CAN_FILTER_FIFO1;
-    sFilterConfig.FilterActivation = CAN_FILTER_ENABLE;
-	sFilterConfig.SlaveStartFilterBank = 0;
-
-	if (HAL_CAN_ConfigFilter(&hcan1, &sFilterConfig) != HAL_OK)
-	{
-		Error_Handler();
-	}
-
-    sFilterConfig.FilterBank = 15;
-    sFilterConfig.FilterMode = CAN_FILTERMODE_IDLIST;
-    sFilterConfig.FilterScale = CAN_FILTERSCALE_32BIT;
-
-    sFilterConfig.FilterIdHigh = (((uint32_t)0x18F68800 << 3) & 0xFFFF0000) >> 16;
-    sFilterConfig.FilterIdLow = (((uint32_t)0x18F68800 << 3) | CAN_ID_EXT | CAN_RTR_DATA) & 0xFFFF;
-    sFilterConfig.FilterMaskIdHigh = (((uint32_t)0xFFFFFF00 << 3) & 0xFFFF0000) >> 16;
-    sFilterConfig.FilterMaskIdLow =
-        (((uint32_t)0xFFFFFF00 << 3) | CAN_ID_EXT | CAN_RTR_DATA) & 0xFFFF;
-    sFilterConfig.FilterFIFOAssignment = CAN_FILTER_FIFO1;
-    sFilterConfig.FilterActivation = CAN_FILTER_ENABLE;
-
-	if (HAL_CAN_ConfigFilter(&hcan1, &sFilterConfig) != HAL_OK)
-	{
-		Error_Handler();
-	}
-	
-	if (HAL_CAN_Start(&hcan1) != HAL_OK)
-	{
-		Error_Handler();
-	}
-	
-	// Enable CAN Module Interrput
-	HAL_CAN_ActivateNotification(&hcan1, CAN_IT_TX_MAILBOX_EMPTY);
-	HAL_CAN_ActivateNotification(&hcan1, CAN_IT_RX_FIFO1_MSG_PENDING); 
-	
-	HAL_NVIC_SetPriority(CAN1_RX1_IRQn, 0, 0);
-	HAL_NVIC_EnableIRQ(CAN1_RX1_IRQn);
-
-	HAL_NVIC_SetPriority(CAN1_TX_IRQn, 0, 0);
-	HAL_NVIC_EnableIRQ(CAN1_TX_IRQn);
-}
-
-void HAL_CAN_RxFifo1Callback(CAN_RxHeaderTypeDef RxMessage,uint8_t *RxData)
-{
-    if ((RxMessage.IDE == CAN_ID_EXT) && (RxMessage.DLC == 8))
-    {
-        switch (RxMessage.ExtId)
-        {
-        case 0x18082750:
-            memcpy(RecvUpper, RxData, 8);
-            break;
-        case 0x18F68800:
-            CAN_RecvID = 0x18F68800;
-            break;
-        case 0x18F68000:
-            CAN_RecvID = 0x18F68000;
-            // memcpy(CAN_RxBuff,RxData,8);
-            break;
-        case 0x18F68001:
-            CAN_RecvID = 0x18F68001;
-            memcpy(CAN_RxBuff, RxData, 8);
-            break;
-        case 0x18F68002:
-            CAN_RecvID = 0x18F68002;
-            memcpy(CAN_RxBuff, RxData, 8);
-            break;
-        case 0x18F68003:
-            CAN_RecvID = 0x18F68003;
-            memcpy(CAN_RxBuff, RxData, 8);
-            break;
-        case 0x18F68004:
-            CAN_RecvID = 0x18F68004;
-            memcpy(CAN_RxBuff, RxData, 8);
-            break;
-        case 0x18F68005:
-            CAN_RecvID = 0x18F68005;
-            memcpy(CAN_RxBuff, RxData, 8);
-            break;
-        case 0x18F68006:
-            CAN_RecvID = 0x18F68006;
-            memcpy(CAN_RxBuff, RxData, 8);
-            break;
-        case 0x18F68007:
-            CAN_RecvID = 0x18F68007;
-            memcpy(CAN_RxBuff, RxData, 8);
-            break;
-        case 0x18F68008:
-            CAN_RecvID = 0x18F68008;
-            memcpy(CAN_RxBuff, RxData, 8);
-            break;
-        case 0x18F68009:
-            CAN_RecvID = 0x18F68009;
-            memcpy(CAN_RxBuff, RxData, 8);
-            break;
-        case 0x18F6800A:
-            CAN_RecvID = 0x18F6800A;
-            memcpy(CAN_RxBuff, RxData, 8);
-            break;
-        case 0x18F6800B:
-            CAN_RecvID = 0x18F6800B;
-            memcpy(CAN_RxBuff, RxData, 8);
-            break;
-        case 0x18F6800C:
-            CAN_RecvID = 0x18F6800C;
-            memcpy(CAN_RxBuff, RxData, 8);
-            break;
-		case 0x18F6800D:
-            CAN_RecvID = 0x18F6800D;
-            memcpy(CAN_RxBuff, RxData, 8);
-            break;
-		case 0x18F6800E:
-            CAN_RecvID = 0x18F6800E;
-            memcpy(CAN_RxBuff, RxData, 8);
-            break;
-		case 0x18F6800F:
-            CAN_RecvID = 0x18F6800F;
-            memcpy(CAN_RxBuff, RxData, 8);
-            break;
-        default:
-            break;
-        }
-    }
-}
 /* USER CODE END 1 */

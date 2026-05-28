@@ -78,7 +78,6 @@ const renderChart = () => {
   }
   const categories = props.data.categories;
   const series = props.data.series;
-  const symbolVisible = categories.length <= 300;
   const markerPointData = props.data.markers
     .map((marker) => {
       const dataIndex = categories.indexOf(marker.xAxis);
@@ -127,9 +126,9 @@ const renderChart = () => {
             xAxisIndex: [0, 1, 2, 3],
             start: zoomRange.value.start,
             end: zoomRange.value.end,
-            zoomOnMouseWheel: true,
+            zoomOnMouseWheel: false,
             moveOnMouseMove: true,
-            moveOnMouseWheel: true,
+            moveOnMouseWheel: false,
           },
           {
             type: "slider",
@@ -201,10 +200,10 @@ const renderChart = () => {
       yAxisIndex: item.grid,
       data: item.data,
       smooth: true,
-      showSymbol: symbolVisible,
-      symbolSize: 4,
+      showSymbol: false,
+      symbol: "none",
       sampling: categories.length > 600 ? "lttb" : undefined,
-      lineStyle: { width: 2.2 },
+      lineStyle: { width: 2.2, cap: "round", join: "round" },
       markPoint: index === 0 && markerPointData.length ? { symbol: "circle", symbolSize: 10, itemStyle: { color: "#ef3d32" }, data: markerPointData } : undefined,
     })),
   };

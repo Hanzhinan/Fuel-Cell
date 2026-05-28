@@ -434,6 +434,11 @@
               <FilePath>../Core/Src/gpio.c</FilePath>
             </File>
             <File>
+              <FileName>can.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>../Core/Src/can.c</FilePath>
+            </File>
+            <File>
               <FileName>adc.c</FileName>
               <FileType>1</FileType>
               <FilePath>../Core/Src/adc.c</FilePath>
@@ -1856,6 +1861,16 @@
               <FilePath>..\Core\Control\Src\control_state_machine.c</FilePath>
             </File>
             <File>
+              <FileName>control_command.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\Core\Control\Src\control_command.c</FilePath>
+            </File>
+            <File>
+              <FileName>control_limits.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\Core\Control\Src\control_limits.c</FilePath>
+            </File>
+            <File>
               <FileName>control_diagnostic.c</FileName>
               <FileType>1</FileType>
               <FilePath>..\Core\Control\Src\control_diagnostic.c</FilePath>
@@ -1904,6 +1919,16 @@
               <FileName>serial_uart_callbacks.c</FileName>
               <FileType>1</FileType>
               <FilePath>..\Core\Src\serial_uart_callbacks.c</FilePath>
+            </File>
+            <File>
+              <FileName>can_transport.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\Core\Src\can_transport.c</FilePath>
+            </File>
+            <File>
+              <FileName>can_protocol.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\Core\Src\can_protocol.c</FilePath>
             </File>
             <File>
               <FileName>swo_log.h</FileName>

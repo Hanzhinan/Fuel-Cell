@@ -11,14 +11,25 @@ extern "C"
 #include "stm32f4xx_hal.h"
 
 /* 氢控/吹扫模块头文件。
- * 本文件定义氢控运行态结构体，以及对外提供的初始化、启动吹扫、运行吹扫、
- * 停机吹扫和测试吹扫接口。
+ * 本文件定义氢控运行态结构体、运行吹扫参数结构体，以及对外提供的参数设置、
+ * 初始化、启动吹扫、运行吹扫、停机吹扫接口。
  * 典型调用顺序为：
- * 1. 系统初始化阶段调用 HydrogenControlInit()，清空各吹扫子流程的历史状态。
- * 2. 启动阶段周期调用 HydrogenControlStartBlow()，直到返回 SUCCESS。
- * 3. 运行/告警阶段周期调用 HydrogenControlProcess()。
- * 4. 停机阶段周期调用 HydrogenControlShutBlow()。
+ * 1. 系统初始化阶段可先调用 HydrogenControlSetPurgeParams() 设置当前电堆的吹扫参数。
+ * 2. 系统初始化阶段调用 HydrogenControlInit()，清空各吹扫子流程的历史状态。
+ * 3. 启动阶段周期调用 HydrogenControlStartBlow()，直到返回 SUCCESS。
+ * 4. 运行/告警阶段周期调用 HydrogenControlProcess()。
+ * 5. 停机阶段周期调用 HydrogenControlShutBlow()。
  */
+
+#define HYDROGEN_CONTROL_PURGE_PARAM_COUNT 5U /* 运行吹扫参数档位数量，当前保留旧策略的 5 档电流分段。 */
+
+/* 运行吹扫参数结构体，用于按 DCDC 输入电流选择排气阀开关周期。 */
+typedef struct
+{
+    uint8_t currentA;      /* 本档上限电流，单位 A；最后一档超出上限时仍使用最后一组参数。 */
+    uint8_t intervalSec;   /* 排气阀关闭间隔，单位秒；用于控制多久排气一次。 */
+    uint8_t openTime100ms; /* 排气阀打开时间，单位 100ms；例如 5 表示打开 0.5s。 */
+} HydrogenPurgeParam;
 
 /* 氢控运行态结构体，仅保存跨周期需要保留的阀门状态和定时信息。 */
 typedef struct
@@ -35,6 +46,9 @@ typedef struct
     uint32_t shutdownLastSwitchTickMs; /* 停机吹扫上一次切换时间戳，单位毫秒 */
     uint8_t shutdownFirstRun;          /* 停机吹扫是否首次执行，1 表示是 */
 } HydrogenControlState;
+
+/* 设置运行吹扫参数，调用方应在启动氢控流程前设置，避免运行中突然改变排气节拍。 */
+ErrorStatus HydrogenControlSetPurgeParams(const HydrogenPurgeParam *params, uint8_t count);
 
 /* 初始化氢控运行态，恢复旧版静态局部变量的初始状态。 */
 void HydrogenControlInit(HydrogenControlState *state);

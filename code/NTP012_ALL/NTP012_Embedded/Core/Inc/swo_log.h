@@ -81,10 +81,10 @@ static inline void SWO_LogInit(void)
     ITM->TCR = 0U;
     ITM->TPR = 0U;
     ITM->TER = SWO_LOG_PORT_MASK;
+    /* CubeProgrammer 的 SWV printf 窗口只需要 ITM stimulus 文本。
+     * 关闭 TSENA/SYNCENA，避免时间戳/同步二进制包混进文本流，现场表现就是方块、缺字或行内容被插断。 */
     ITM->TCR = ITM_TCR_ITMENA_Msk |
                ITM_TCR_SWOENA_Msk |
-               ITM_TCR_SYNCENA_Msk |
-               ITM_TCR_TSENA_Msk |
                (1UL << ITM_TCR_TraceBusID_Pos);
 #endif
 }

@@ -34,12 +34,6 @@ extern "C" {
 /* UI 诊断寄存器版本：上位机用该值判断当前快照字段布局。 */
 #define MODBUS_DIAG_REGISTER_VERSION MODBUS_PROTOCOL_VERSION
 
-/* 目标输出电压上限：单位 0.1V，540 表示 54.0V。 */
-#define MODBUS_TARGET_OUTPUT_VOLTAGE_10X_MAX 540U
-
-/* 输入电流上限：单位 0.1A，140 表示 14.0A；这里只校验 Modbus 写入值，DCDC 内部仍会独立限幅。 */
-#define MODBUS_INPUT_CURRENT_10X_MAX 140U
-
 /* 保持寄存器地址：系统控制命令寄存器。 */
 #define REG_SYS_CONTROL 0x0000U
 

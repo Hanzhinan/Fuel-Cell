@@ -1,0 +1,206 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1500" height="980" viewBox="0 0 1500 980">
+<rect width="100%" height="100%" fill="#f8fafc"/>
+<text x="70" y="52" font-size="25" font-weight="700" fill="#0f172a">Iin >= 13A 时的输入电压和输入电流趋势</text>
+<text x="70" y="82" font-size="14" fill="#64748b">条件：SYSTEM_RUNNING 且 stack_current_a >= 13.0A；时间轴保留真实间隔；Y 轴网格 0.1 步进</text>
+<rect x="120" y="125" width="1230" height="320" fill="#ffffff" stroke="#cbd5e1"/>
+<line x1="120" y1="445.0" x2="1350" y2="445.0" stroke="#eef2ff" stroke-width="0.7"/>
+<text x="110" y="449.0" text-anchor="end" font-size="12" fill="#334155">14.8</text>
+<line x1="120" y1="434.0" x2="1350" y2="434.0" stroke="#eef2ff" stroke-width="0.7"/>
+<line x1="120" y1="422.9" x2="1350" y2="422.9" stroke="#dbeafe" stroke-width="1.2"/>
+<text x="110" y="426.9" text-anchor="end" font-size="12" fill="#334155">15.0</text>
+<line x1="120" y1="411.9" x2="1350" y2="411.9" stroke="#eef2ff" stroke-width="0.7"/>
+<line x1="120" y1="400.9" x2="1350" y2="400.9" stroke="#eef2ff" stroke-width="0.7"/>
+<line x1="120" y1="389.8" x2="1350" y2="389.8" stroke="#eef2ff" stroke-width="0.7"/>
+<line x1="120" y1="378.8" x2="1350" y2="378.8" stroke="#eef2ff" stroke-width="0.7"/>
+<line x1="120" y1="367.8" x2="1350" y2="367.8" stroke="#dbeafe" stroke-width="1.2"/>
+<text x="110" y="371.8" text-anchor="end" font-size="12" fill="#334155">15.5</text>
+<line x1="120" y1="356.7" x2="1350" y2="356.7" stroke="#eef2ff" stroke-width="0.7"/>
+<line x1="120" y1="345.7" x2="1350" y2="345.7" stroke="#eef2ff" stroke-width="0.7"/>
+<line x1="120" y1="334.7" x2="1350" y2="334.7" stroke="#eef2ff" stroke-width="0.7"/>
+<line x1="120" y1="323.6" x2="1350" y2="323.6" stroke="#eef2ff" stroke-width="0.7"/>
+<line x1="120" y1="312.6" x2="1350" y2="312.6" stroke="#dbeafe" stroke-width="1.2"/>
+<text x="110" y="316.6" text-anchor="end" font-size="12" fill="#334155">16.0</text>
+<line x1="120" y1="301.6" x2="1350" y2="301.6" stroke="#eef2ff" stroke-width="0.7"/>
+<line x1="120" y1="290.5" x2="1350" y2="290.5" stroke="#eef2ff" stroke-width="0.7"/>
+<line x1="120" y1="279.5" x2="1350" y2="279.5" stroke="#eef2ff" stroke-width="0.7"/>
+<line x1="120" y1="268.4" x2="1350" y2="268.4" stroke="#eef2ff" stroke-width="0.7"/>
+<line x1="120" y1="257.4" x2="1350" y2="257.4" stroke="#dbeafe" stroke-width="1.2"/>
+<text x="110" y="261.4" text-anchor="end" font-size="12" fill="#334155">16.5</text>
+<line x1="120" y1="246.4" x2="1350" y2="246.4" stroke="#eef2ff" stroke-width="0.7"/>
+<line x1="120" y1="235.3" x2="1350" y2="235.3" stroke="#eef2ff" stroke-width="0.7"/>
+<line x1="120" y1="224.3" x2="1350" y2="224.3" stroke="#eef2ff" stroke-width="0.7"/>
+<line x1="120" y1="213.3" x2="1350" y2="213.3" stroke="#eef2ff" stroke-width="0.7"/>
+<line x1="120" y1="202.2" x2="1350" y2="202.2" stroke="#dbeafe" stroke-width="1.2"/>
+<text x="110" y="206.2" text-anchor="end" font-size="12" fill="#334155">17.0</text>
+<line x1="120" y1="191.2" x2="1350" y2="191.2" stroke="#eef2ff" stroke-width="0.7"/>
+<line x1="120" y1="180.2" x2="1350" y2="180.2" stroke="#eef2ff" stroke-width="0.7"/>
+<line x1="120" y1="169.1" x2="1350" y2="169.1" stroke="#eef2ff" stroke-width="0.7"/>
+<line x1="120" y1="158.1" x2="1350" y2="158.1" stroke="#eef2ff" stroke-width="0.7"/>
+<line x1="120" y1="147.1" x2="1350" y2="147.1" stroke="#dbeafe" stroke-width="1.2"/>
+<text x="110" y="151.1" text-anchor="end" font-size="12" fill="#334155">17.5</text>
+<line x1="120" y1="136.0" x2="1350" y2="136.0" stroke="#eef2ff" stroke-width="0.7"/>
+<line x1="120" y1="125.0" x2="1350" y2="125.0" stroke="#eef2ff" stroke-width="0.7"/>
+<text x="110" y="129.0" text-anchor="end" font-size="12" fill="#334155">17.7</text>
+<line x1="120.0" y1="125" x2="120.0" y2="445" stroke="#f1f5f9" stroke-width="1"/>
+<text x="120.0" y="469" text-anchor="middle" font-size="12" fill="#475569">0.0s</text>
+<line x1="325.0" y1="125" x2="325.0" y2="445" stroke="#f1f5f9" stroke-width="1"/>
+<text x="325.0" y="469" text-anchor="middle" font-size="12" fill="#475569">5.0s</text>
+<line x1="530.0" y1="125" x2="530.0" y2="445" stroke="#f1f5f9" stroke-width="1"/>
+<text x="530.0" y="469" text-anchor="middle" font-size="12" fill="#475569">10.0s</text>
+<line x1="735.0" y1="125" x2="735.0" y2="445" stroke="#f1f5f9" stroke-width="1"/>
+<text x="735.0" y="469" text-anchor="middle" font-size="12" fill="#475569">15.0s</text>
+<line x1="940.0" y1="125" x2="940.0" y2="445" stroke="#f1f5f9" stroke-width="1"/>
+<text x="940.0" y="469" text-anchor="middle" font-size="12" fill="#475569">20.0s</text>
+<line x1="1145.0" y1="125" x2="1145.0" y2="445" stroke="#f1f5f9" stroke-width="1"/>
+<text x="1145.0" y="469" text-anchor="middle" font-size="12" fill="#475569">25.0s</text>
+<line x1="1350.0" y1="125" x2="1350.0" y2="445" stroke="#f1f5f9" stroke-width="1"/>
+<text x="1350.0" y="469" text-anchor="middle" font-size="12" fill="#475569">30.0s</text>
+<text x="120" y="109" font-size="19" font-weight="700" fill="#111827">输入电压 Vin = stack_voltage_v</text>
+<text x="50" y="285.0" text-anchor="middle" font-size="14" fill="#475569" transform="rotate(-90 50,285.0)">Vin (V), 0.1V/grid</text>
+<polyline points="120.0,356.7 132.1,356.7 156.6,334.7 168.8,356.7 181.2,334.7 193.4,356.7 242.6,422.9" fill="none" stroke="#2563eb" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="120.0" cy="356.7" r="3.2" fill="#2563eb"/>
+<circle cx="132.1" cy="356.7" r="3.2" fill="#2563eb"/>
+<circle cx="156.6" cy="334.7" r="3.2" fill="#2563eb"/>
+<circle cx="168.8" cy="356.7" r="3.2" fill="#2563eb"/>
+<circle cx="181.2" cy="334.7" r="3.2" fill="#2563eb"/>
+<circle cx="193.4" cy="356.7" r="3.2" fill="#2563eb"/>
+<circle cx="242.6" cy="422.9" r="3.2" fill="#2563eb"/>
+<polyline points="968.5,367.8 1005.7,367.8 1017.7,345.7 1030.5,367.8 1054.8,147.1 1067.0,345.7 1079.4,356.7 1091.6,356.7 1103.8,367.8 1116.5,367.8 1128.4,367.8 1140.7,378.8 1153.4,356.7 1165.5,378.8 1177.7,378.8 1190.0,422.9 1202.6,389.8 1214.5,367.8 1226.8,367.8 1239.2,345.7 1251.8,356.7 1263.8,356.7 1276.1,356.7 1288.5,367.8 1300.7,400.9 1313.2,400.9 1325.3,422.9 1337.9,422.9 1350.0,411.9" fill="none" stroke="#2563eb" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="968.5" cy="367.8" r="3.2" fill="#2563eb"/>
+<circle cx="1005.7" cy="367.8" r="3.2" fill="#2563eb"/>
+<circle cx="1017.7" cy="345.7" r="3.2" fill="#2563eb"/>
+<circle cx="1030.5" cy="367.8" r="3.2" fill="#2563eb"/>
+<circle cx="1054.8" cy="147.1" r="3.2" fill="#2563eb"/>
+<circle cx="1067.0" cy="345.7" r="3.2" fill="#2563eb"/>
+<circle cx="1079.4" cy="356.7" r="3.2" fill="#2563eb"/>
+<circle cx="1091.6" cy="356.7" r="3.2" fill="#2563eb"/>
+<circle cx="1103.8" cy="367.8" r="3.2" fill="#2563eb"/>
+<circle cx="1116.5" cy="367.8" r="3.2" fill="#2563eb"/>
+<circle cx="1128.4" cy="367.8" r="3.2" fill="#2563eb"/>
+<circle cx="1140.7" cy="378.8" r="3.2" fill="#2563eb"/>
+<circle cx="1153.4" cy="356.7" r="3.2" fill="#2563eb"/>
+<circle cx="1165.5" cy="378.8" r="3.2" fill="#2563eb"/>
+<circle cx="1177.7" cy="378.8" r="3.2" fill="#2563eb"/>
+<circle cx="1190.0" cy="422.9" r="3.2" fill="#2563eb"/>
+<circle cx="1202.6" cy="389.8" r="3.2" fill="#2563eb"/>
+<circle cx="1214.5" cy="367.8" r="3.2" fill="#2563eb"/>
+<circle cx="1226.8" cy="367.8" r="3.2" fill="#2563eb"/>
+<circle cx="1239.2" cy="345.7" r="3.2" fill="#2563eb"/>
+<circle cx="1251.8" cy="356.7" r="3.2" fill="#2563eb"/>
+<circle cx="1263.8" cy="356.7" r="3.2" fill="#2563eb"/>
+<circle cx="1276.1" cy="356.7" r="3.2" fill="#2563eb"/>
+<circle cx="1288.5" cy="367.8" r="3.2" fill="#2563eb"/>
+<circle cx="1300.7" cy="400.9" r="3.2" fill="#2563eb"/>
+<circle cx="1313.2" cy="400.9" r="3.2" fill="#2563eb"/>
+<circle cx="1325.3" cy="422.9" r="3.2" fill="#2563eb"/>
+<circle cx="1337.9" cy="422.9" r="3.2" fill="#2563eb"/>
+<circle cx="1350.0" cy="411.9" r="3.2" fill="#2563eb"/>
+<text x="120.0" y="347.7" text-anchor="middle" font-size="10" fill="#1e3a8a">15.6</text>
+<text x="156.6" y="325.7" text-anchor="middle" font-size="10" fill="#1e3a8a">15.8</text>
+<text x="168.8" y="347.7" text-anchor="middle" font-size="10" fill="#1e3a8a">15.6</text>
+<text x="181.2" y="325.7" text-anchor="middle" font-size="10" fill="#1e3a8a">15.8</text>
+<text x="193.4" y="347.7" text-anchor="middle" font-size="10" fill="#1e3a8a">15.6</text>
+<text x="242.6" y="413.9" text-anchor="middle" font-size="10" fill="#1e3a8a">15.0</text>
+<text x="968.5" y="358.8" text-anchor="middle" font-size="10" fill="#1e3a8a">15.5</text>
+<text x="1017.7" y="336.7" text-anchor="middle" font-size="10" fill="#1e3a8a">15.7</text>
+<text x="1030.5" y="358.8" text-anchor="middle" font-size="10" fill="#1e3a8a">15.5</text>
+<text x="1054.8" y="138.1" text-anchor="middle" font-size="10" fill="#1e3a8a">17.5</text>
+<text x="1067.0" y="336.7" text-anchor="middle" font-size="10" fill="#1e3a8a">15.7</text>
+<text x="1079.4" y="347.7" text-anchor="middle" font-size="10" fill="#1e3a8a">15.6</text>
+<text x="1103.8" y="358.8" text-anchor="middle" font-size="10" fill="#1e3a8a">15.5</text>
+<text x="1140.7" y="369.8" text-anchor="middle" font-size="10" fill="#1e3a8a">15.4</text>
+<text x="1153.4" y="347.7" text-anchor="middle" font-size="10" fill="#1e3a8a">15.6</text>
+<text x="1165.5" y="369.8" text-anchor="middle" font-size="10" fill="#1e3a8a">15.4</text>
+<text x="1190.0" y="413.9" text-anchor="middle" font-size="10" fill="#1e3a8a">15.0</text>
+<text x="1202.6" y="380.8" text-anchor="middle" font-size="10" fill="#1e3a8a">15.3</text>
+<text x="1214.5" y="358.8" text-anchor="middle" font-size="10" fill="#1e3a8a">15.5</text>
+<text x="1239.2" y="336.7" text-anchor="middle" font-size="10" fill="#1e3a8a">15.7</text>
+<text x="1251.8" y="347.7" text-anchor="middle" font-size="10" fill="#1e3a8a">15.6</text>
+<text x="1288.5" y="358.8" text-anchor="middle" font-size="10" fill="#1e3a8a">15.5</text>
+<text x="1300.7" y="391.9" text-anchor="middle" font-size="10" fill="#1e3a8a">15.2</text>
+<text x="1325.3" y="413.9" text-anchor="middle" font-size="10" fill="#1e3a8a">15.0</text>
+<text x="1350.0" y="402.9" text-anchor="middle" font-size="10" fill="#1e3a8a">15.1</text>
+<rect x="120" y="570" width="1230" height="320" fill="#ffffff" stroke="#cbd5e1"/>
+<line x1="120" y1="890.0" x2="1350" y2="890.0" stroke="#eef2ff" stroke-width="0.7"/>
+<text x="110" y="894.0" text-anchor="end" font-size="12" fill="#334155">12.9</text>
+<line x1="120" y1="810.0" x2="1350" y2="810.0" stroke="#dbeafe" stroke-width="1.2"/>
+<text x="110" y="814.0" text-anchor="end" font-size="12" fill="#334155">13.0</text>
+<line x1="120" y1="730.0" x2="1350" y2="730.0" stroke="#eef2ff" stroke-width="0.7"/>
+<line x1="120" y1="650.0" x2="1350" y2="650.0" stroke="#eef2ff" stroke-width="0.7"/>
+<line x1="120" y1="570.0" x2="1350" y2="570.0" stroke="#eef2ff" stroke-width="0.7"/>
+<text x="110" y="574.0" text-anchor="end" font-size="12" fill="#334155">13.3</text>
+<line x1="120.0" y1="570" x2="120.0" y2="890" stroke="#f1f5f9" stroke-width="1"/>
+<text x="120.0" y="914" text-anchor="middle" font-size="12" fill="#475569">0.0s</text>
+<line x1="325.0" y1="570" x2="325.0" y2="890" stroke="#f1f5f9" stroke-width="1"/>
+<text x="325.0" y="914" text-anchor="middle" font-size="12" fill="#475569">5.0s</text>
+<line x1="530.0" y1="570" x2="530.0" y2="890" stroke="#f1f5f9" stroke-width="1"/>
+<text x="530.0" y="914" text-anchor="middle" font-size="12" fill="#475569">10.0s</text>
+<line x1="735.0" y1="570" x2="735.0" y2="890" stroke="#f1f5f9" stroke-width="1"/>
+<text x="735.0" y="914" text-anchor="middle" font-size="12" fill="#475569">15.0s</text>
+<line x1="940.0" y1="570" x2="940.0" y2="890" stroke="#f1f5f9" stroke-width="1"/>
+<text x="940.0" y="914" text-anchor="middle" font-size="12" fill="#475569">20.0s</text>
+<line x1="1145.0" y1="570" x2="1145.0" y2="890" stroke="#f1f5f9" stroke-width="1"/>
+<text x="1145.0" y="914" text-anchor="middle" font-size="12" fill="#475569">25.0s</text>
+<line x1="1350.0" y1="570" x2="1350.0" y2="890" stroke="#f1f5f9" stroke-width="1"/>
+<text x="1350.0" y="914" text-anchor="middle" font-size="12" fill="#475569">30.0s</text>
+<text x="120" y="554" font-size="19" font-weight="700" fill="#111827">输入电流 Iin = stack_current_a</text>
+<text x="50" y="730.0" text-anchor="middle" font-size="14" fill="#475569" transform="rotate(-90 50,730.0)">Iin (A), 0.1A/grid</text>
+<polyline points="120.0,810.0 132.1,810.0 156.6,810.0 168.8,810.0 181.2,810.0 193.4,810.0 242.6,810.0" fill="none" stroke="#16a34a" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="120.0" cy="810.0" r="3.2" fill="#16a34a"/>
+<circle cx="132.1" cy="810.0" r="3.2" fill="#16a34a"/>
+<circle cx="156.6" cy="810.0" r="3.2" fill="#16a34a"/>
+<circle cx="168.8" cy="810.0" r="3.2" fill="#16a34a"/>
+<circle cx="181.2" cy="810.0" r="3.2" fill="#16a34a"/>
+<circle cx="193.4" cy="810.0" r="3.2" fill="#16a34a"/>
+<circle cx="242.6" cy="810.0" r="3.2" fill="#16a34a"/>
+<polyline points="968.5,810.0 1005.7,810.0 1017.7,810.0 1030.5,810.0 1054.8,810.0 1067.0,730.0 1079.4,810.0 1091.6,730.0 1103.8,810.0 1116.5,810.0 1128.4,730.0 1140.7,810.0 1153.4,730.0 1165.5,730.0 1177.7,730.0 1190.0,730.0 1202.6,810.0 1214.5,810.0 1226.8,810.0 1239.2,810.0 1251.8,730.0 1263.8,730.0 1276.1,730.0 1288.5,730.0 1300.7,730.0 1313.2,730.0 1325.3,730.0 1337.9,730.0 1350.0,650.0" fill="none" stroke="#16a34a" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="968.5" cy="810.0" r="3.2" fill="#16a34a"/>
+<circle cx="1005.7" cy="810.0" r="3.2" fill="#16a34a"/>
+<circle cx="1017.7" cy="810.0" r="3.2" fill="#16a34a"/>
+<circle cx="1030.5" cy="810.0" r="3.2" fill="#16a34a"/>
+<circle cx="1054.8" cy="810.0" r="3.2" fill="#16a34a"/>
+<circle cx="1067.0" cy="730.0" r="3.2" fill="#16a34a"/>
+<circle cx="1079.4" cy="810.0" r="3.2" fill="#16a34a"/>
+<circle cx="1091.6" cy="730.0" r="3.2" fill="#16a34a"/>
+<circle cx="1103.8" cy="810.0" r="3.2" fill="#16a34a"/>
+<circle cx="1116.5" cy="810.0" r="3.2" fill="#16a34a"/>
+<circle cx="1128.4" cy="730.0" r="3.2" fill="#16a34a"/>
+<circle cx="1140.7" cy="810.0" r="3.2" fill="#16a34a"/>
+<circle cx="1153.4" cy="730.0" r="3.2" fill="#16a34a"/>
+<circle cx="1165.5" cy="730.0" r="3.2" fill="#16a34a"/>
+<circle cx="1177.7" cy="730.0" r="3.2" fill="#16a34a"/>
+<circle cx="1190.0" cy="730.0" r="3.2" fill="#16a34a"/>
+<circle cx="1202.6" cy="810.0" r="3.2" fill="#16a34a"/>
+<circle cx="1214.5" cy="810.0" r="3.2" fill="#16a34a"/>
+<circle cx="1226.8" cy="810.0" r="3.2" fill="#16a34a"/>
+<circle cx="1239.2" cy="810.0" r="3.2" fill="#16a34a"/>
+<circle cx="1251.8" cy="730.0" r="3.2" fill="#16a34a"/>
+<circle cx="1263.8" cy="730.0" r="3.2" fill="#16a34a"/>
+<circle cx="1276.1" cy="730.0" r="3.2" fill="#16a34a"/>
+<circle cx="1288.5" cy="730.0" r="3.2" fill="#16a34a"/>
+<circle cx="1300.7" cy="730.0" r="3.2" fill="#16a34a"/>
+<circle cx="1313.2" cy="730.0" r="3.2" fill="#16a34a"/>
+<circle cx="1325.3" cy="730.0" r="3.2" fill="#16a34a"/>
+<circle cx="1337.9" cy="730.0" r="3.2" fill="#16a34a"/>
+<circle cx="1350.0" cy="650.0" r="3.2" fill="#16a34a"/>
+<text x="120.0" y="827.0" text-anchor="middle" font-size="10" fill="#166534">13.0</text>
+<text x="1067.0" y="747.0" text-anchor="middle" font-size="10" fill="#166534">13.1</text>
+<text x="1079.4" y="827.0" text-anchor="middle" font-size="10" fill="#166534">13.0</text>
+<text x="1091.6" y="747.0" text-anchor="middle" font-size="10" fill="#166534">13.1</text>
+<text x="1103.8" y="827.0" text-anchor="middle" font-size="10" fill="#166534">13.0</text>
+<text x="1128.4" y="747.0" text-anchor="middle" font-size="10" fill="#166534">13.1</text>
+<text x="1140.7" y="827.0" text-anchor="middle" font-size="10" fill="#166534">13.0</text>
+<text x="1153.4" y="747.0" text-anchor="middle" font-size="10" fill="#166534">13.1</text>
+<text x="1202.6" y="827.0" text-anchor="middle" font-size="10" fill="#166534">13.0</text>
+<text x="1251.8" y="747.0" text-anchor="middle" font-size="10" fill="#166534">13.1</text>
+<text x="1350.0" y="667.0" text-anchor="middle" font-size="10" fill="#166534">13.2</text>
+<rect x="242.6" y="125" width="725.9" height="320" fill="#f8fafc" opacity="0.55"/>
+<line x1="242.6" y1="125" x2="242.6" y2="445" stroke="#94a3b8" stroke-dasharray="4 4"/>
+<line x1="968.5" y1="125" x2="968.5" y2="445" stroke="#94a3b8" stroke-dasharray="4 4"/>
+<rect x="242.6" y="570" width="725.9" height="320" fill="#f8fafc" opacity="0.55"/>
+<line x1="242.6" y1="570" x2="242.6" y2="890" stroke="#94a3b8" stroke-dasharray="4 4"/>
+<line x1="968.5" y1="570" x2="968.5" y2="890" stroke="#94a3b8" stroke-dasharray="4 4"/>
+<text x="605.6" y="285.0" text-anchor="middle" font-size="12" fill="#64748b">gap / 不满足条件</text>
+<rect x="130" y="910" width="1100" height="42" rx="6" fill="white" stroke="#e2e8f0"/>
+<text x="150" y="937" font-size="15" fill="#111827">样本 36 个，分为 2 段；总跨度 30.0s；Vin 15.6-&gt;15.1V，min 15.0V，max 17.5V；Iin 13.0-&gt;13.2A，min 13.0A，max 13.2A</text>
+</svg>

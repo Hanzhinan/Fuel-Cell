@@ -18,16 +18,28 @@
 #include "DCDC_TEST_Driver.h"
 #include "System_Data.h"
 #include "Sys_Config.h"
+#include "control_command.h"
+#include "control_limits.h"
 #include "dcConfig.h"
 #include "gpio.h"
 #include "stm32f4xx_hal.h"
 #include "sys_ctrl.h"
+#include "swo_log.h"
 
 /* 风扇调试寄存器使用的 PWM 频率：沿用旧调试入口的 25kHz 输出。 */
 #define MODBUS_REGISTER_FAN_PWM_FREQ_HZ 25000U
 
 /* PWM 使能参数：旧 PWM_SETState() 第四个参数非 0 表示启动输出。 */
 #define MODBUS_REGISTER_PWM_ENABLE 1
+
+/* UI/CSV 电堆电流显示滤波系数：只用于上传显示，DCDC 控制和保护仍使用原始 DCDC_Current_IN。 */
+#define MODBUS_STACK_CURRENT_DISPLAY_FILTER_ALPHA 0.12f
+
+/* UI/CSV 电堆电流显示滤波周期：限制滤波更新频率，避免主循环过快时显示值仍跟着 ADC 噪声抖动。 */
+#define MODBUS_STACK_CURRENT_DISPLAY_FILTER_PERIOD_MS 200U
+
+/* UI/CSV 电堆电流诊断打印周期：与 DCDC 快照保持 500ms 量级，便于对齐 SWO 日志且避免刷屏。 */
+#define MODBUS_STACK_CURRENT_DEBUG_LOG_PERIOD_MS 500U
 
 /* Modbus 寄存器实时缓存：写保持寄存器和刷新 UI 输入寄存器时共同维护。 */
 SystemData sys_data;
@@ -53,8 +65,147 @@ static uint16_t gLastCommittedDcdcInputCurrent10x = 0U;
 /* DCDC 目标是否已经提交过；首次写入目标寄存器时必须提交一次。 */
 static uint8_t gDcdcTargetCommitted = 0U;
 
+/* UI/CSV 电堆电流显示滤波值，单位 A；只解决显示曲线抖动，不参与控制和保护。 */
+static float gStackCurrentDisplayFiltered = 0.0f;
+
+/* UI/CSV 电堆电流显示滤波器是否已初始化；运行首帧直接取原始值，避免从 0A 慢慢爬升。 */
+static uint8_t gStackCurrentDisplayFilterReady = 0U;
+
+/* UI/CSV 电堆电流显示滤波上次更新时间，单位 ms；用于让滤波强度不受主循环频率影响。 */
+static uint32_t gStackCurrentDisplayFilterLastMs = 0U;
+
+/* UI/CSV 电堆电流 SWO 诊断上次打印时间，单位 ms；只影响日志节流，不参与控制。 */
+static uint32_t gStackCurrentDebugLogLastMs = 0U;
+
 /* PWM 驱动记录的当前风扇占空比：这里仅作为 UI 快照来源，不直接控制风扇策略。 */
 extern uint16_t FAN_Duty_Data;
+
+/**
+ * @brief 把 Modbus 系统命令映射为统一控制命令类型。
+ * @param cmd Modbus 控制寄存器写入的系统命令。
+ * @return 对应的统一控制命令类型；未知命令返回 CONTROL_COMMAND_TYPE_NONE。
+ * @note 校验层已经过滤非法值，本函数保留 default 只是防御后续误调用。
+ */
+static ControlCommandType ModbusRegisters_MapSystemCommand(SystemCommand cmd)
+{
+    switch (cmd)
+    {
+    case CMD_POWERON:
+        return CONTROL_COMMAND_TYPE_START;
+
+    case CMD_SHUTDOWN:
+        return CONTROL_COMMAND_TYPE_STOP;
+
+    case CMD_RESET:
+        return CONTROL_COMMAND_TYPE_RESET;
+
+    case CMD_EMERGENCY_STOP:
+        return CONTROL_COMMAND_TYPE_ESTOP;
+
+    default:
+        return CONTROL_COMMAND_TYPE_NONE;
+    }
+}
+
+/**
+ * @brief 提交一条 Modbus 来源的影子命令。
+ * @param command 待提交命令。
+ * @return 无。
+ * @note 提交结果只用于调度层诊断，不影响现有 Modbus ACK/异常响应。
+ */
+static void ModbusRegisters_SubmitShadowCommand(ControlCommand *command)
+{
+    if (command == (ControlCommand *)0)
+    {
+        return;
+    }
+
+    command->source = CONTROL_COMMAND_SOURCE_MODBUS;
+    command->timestampMs = HAL_GetTick();
+    (void)ControlCommand_Submit(command);
+}
+
+/**
+ * @brief 提交系统控制影子命令。
+ * @param cmd Modbus 系统控制命令。
+ * @return 无。
+ * @note 当前仍由原有状态机入口执行，本函数只用于统一命令入口验证。
+ */
+static void ModbusRegisters_SubmitSystemCommandShadow(SystemCommand cmd)
+{
+    ControlCommand command;
+
+    (void)memset(&command, 0, sizeof(command));
+    command.type = ModbusRegisters_MapSystemCommand(cmd);
+    if (command.type == CONTROL_COMMAND_TYPE_NONE)
+    {
+        return;
+    }
+
+    ModbusRegisters_SubmitShadowCommand(&command);
+}
+
+/**
+ * @brief 提交 DCDC 目标影子命令。
+ * @param voltage10x 目标输出电压，单位 0.1V。
+ * @param current10x 输入电流限制，单位 0.1A。
+ * @return 无。
+ * @note 只在整帧目标值提交后调用，避免电压/电流出现半更新。
+ */
+static void ModbusRegisters_SubmitTargetCommandShadow(uint16_t voltage10x,
+                                                      uint16_t current10x)
+{
+    ControlCommand command;
+
+    (void)memset(&command, 0, sizeof(command));
+    command.type = CONTROL_COMMAND_TYPE_SET_TARGET;
+    command.targetVoltage10x = voltage10x;
+    command.inputCurrent10x = current10x;
+    ModbusRegisters_SubmitShadowCommand(&command);
+}
+
+/**
+ * @brief 提交风扇调试影子命令。
+ * @param fanDutyPercent 风扇占空比，单位百分比。
+ * @return 无。
+ * @note 当前仍由原寄存器路径直接控制 PWM，本函数只记录统一命令入口。
+ */
+static void ModbusRegisters_SubmitFanCommandShadow(uint16_t fanDutyPercent)
+{
+    ControlCommand command;
+
+    (void)memset(&command, 0, sizeof(command));
+    command.type = CONTROL_COMMAND_TYPE_SET_FAN;
+    command.fanDutyPercent = fanDutyPercent;
+    ModbusRegisters_SubmitShadowCommand(&command);
+}
+
+/**
+ * @brief 提交阀调试影子命令。
+ * @param valveMask 有效阀位掩码。
+ * @param valveOn 阀命令，0=关，非 0=开。
+ * @return 无。
+ * @note 阀没有反馈，统一命令层也只记录命令输出，不推断真实阀状态。
+ */
+static void ModbusRegisters_SubmitValveCommandShadow(uint16_t valveMask,
+                                                     uint16_t valveOn)
+{
+    ControlCommand command;
+
+    (void)memset(&command, 0, sizeof(command));
+    command.type = CONTROL_COMMAND_TYPE_SET_VALVE;
+    command.valveMask = valveMask;
+    if ((valveMask & (uint16_t)CONTROL_COMMAND_VALVE_MASK_INLET) != 0U)
+    {
+        command.inletValveOn = valveOn;
+    }
+    if ((valveMask & (uint16_t)CONTROL_COMMAND_VALVE_MASK_PURGE) != 0U)
+    {
+        command.purgeValveOn = valveOn;
+    }
+
+    ModbusRegisters_SubmitShadowCommand(&command);
+}
 
 /**
  * @brief 将浮点测量值安全转换为 uint16_t。
@@ -335,9 +486,12 @@ uint8_t ModbusRegisters_ValidateHoldingValue(uint16_t regAddr, uint16_t regValue
                  (regValue == (uint16_t)CMD_EMERGENCY_STOP) ||
                  (regValue == (uint16_t)CMD_RESET)) ? 1U : 0U);
     case REG_SYS_TARGET_OUTPUT_VOLTAGE_10X:
-        return (regValue <= MODBUS_TARGET_OUTPUT_VOLTAGE_10X_MAX) ? 1U : 0U;
+        return (ControlLimits_CheckCurrentDcdcTarget10x(regValue,
+                                                        sys_data.input_current_10x) ==
+                CONTROL_LIMIT_RESULT_OK) ? 1U : 0U;
     case REG_SYS_INPUT_CURRENT_10X:
-        return (regValue <= MODBUS_INPUT_CURRENT_10X_MAX) ? 1U : 0U;
+        return (ControlLimits_CheckDcdcInputCurrent10x(regValue) ==
+                CONTROL_LIMIT_RESULT_OK) ? 1U : 0U;
     case REG_INLET_VALVE_CONTRL:
     case REG_EXHAUST_VALVE_CONTRL:
     case REG_FAN_CONTRL:
@@ -388,6 +542,7 @@ void ModbusRegisters_SetHoldingValue(uint16_t regAddr, uint16_t regValue)
     case REG_SYS_CONTROL:
         sys_data.system_control = regValue;
         ModbusRegisters_ExecuteSystemCommand((SystemCommand)regValue);
+        ModbusRegisters_SubmitSystemCommandShadow((SystemCommand)regValue);
         break;
 
     case REG_SYS_TARGET_OUTPUT_VOLTAGE_10X:
@@ -415,6 +570,8 @@ void ModbusRegisters_SetHoldingValue(uint16_t regAddr, uint16_t regValue)
         {
             HSD_H2in_ctrl_DISABLE;
         }
+        ModbusRegisters_SubmitValveCommandShadow((uint16_t)CONTROL_COMMAND_VALVE_MASK_INLET,
+                                                 regValue);
         break;
 
     case REG_EXHAUST_VALVE_CONTRL:
@@ -428,12 +585,15 @@ void ModbusRegisters_SetHoldingValue(uint16_t regAddr, uint16_t regValue)
         {
             HSD_H2out_ctrl_DISABLE;
         }
+        ModbusRegisters_SubmitValveCommandShadow((uint16_t)CONTROL_COMMAND_VALVE_MASK_PURGE,
+                                                 regValue);
         break;
 
     case REG_FAN_CONTRL:
         /* 风扇调试命令沿用旧 PWM 参数，不改变温控策略的正式入口。 */
         sys_data.fan_ctrl = regValue;
         PWM_SETState(PWM_FAN_ctrl1, MODBUS_REGISTER_FAN_PWM_FREQ_HZ, regValue, MODBUS_REGISTER_PWM_ENABLE);
+        ModbusRegisters_SubmitFanCommandShadow(regValue);
         break;
 
     case REG_DCDC_CONTRL:
@@ -506,6 +666,13 @@ void ModbusRegisters_CommitDcdcTargetsIfTouched(uint16_t startAddr, uint16_t reg
     voltage10x = sys_data.target_output_voltage_10x;
     current10x = sys_data.input_current_10x;
 
+    if (ControlLimits_CheckCurrentDcdcTarget10x(voltage10x, current10x) !=
+        CONTROL_LIMIT_RESULT_OK)
+    {
+        /* 防御性校验：正常路径已在写寄存器前返回 0x90 03，这里防止旧入口或单独写电流时把非法目标提交给 DCDC。 */
+        return;
+    }
+
     if ((gDcdcTargetCommitted == 0U) ||
         (voltage10x != gLastCommittedDcdcTargetVoltage10x) ||
         (current10x != gLastCommittedDcdcInputCurrent10x))
@@ -517,6 +684,7 @@ void ModbusRegisters_CommitDcdcTargetsIfTouched(uint16_t startAddr, uint16_t reg
         gLastCommittedDcdcTargetVoltage10x = voltage10x;
         gLastCommittedDcdcInputCurrent10x = current10x;
         gDcdcTargetCommitted = 1U;
+        ModbusRegisters_SubmitTargetCommandShadow(voltage10x, current10x);
     }
 }
 
@@ -686,6 +854,9 @@ void ModbusRegisters_SyncUiInject(void)
  */
 void update_system_data(void)
 {
+    float stackCurrentRaw = DCDC_Current_IN;      /* 电堆输入电流原始采样值，单位 A；保护和 DCDC 控制链仍使用该值。 */
+    float stackCurrentForUi = stackCurrentRaw;    /* UI/CSV 使用的电堆电流值，运行时会做显示滤波。 */
+
     if (BAT_realtimeInfo.systemStatus == SYSTEM_SELF_TESTING)
     {
         sys_data.system_status = STATUS_INIT;
@@ -725,12 +896,66 @@ void update_system_data(void)
     (void)system_state;
     (void)duty_cyclexx;
 
+    if (BAT_realtimeInfo.systemStatus == SYSTEM_RUNNING)
+    {
+        uint32_t nowTickMs = HAL_GetTick();
+
+        if (gStackCurrentDisplayFilterReady == 0U)
+        {
+            /* 运行首帧用当前采样初始化，避免 UI 曲线从 0A 慢慢追到真实电流。 */
+            gStackCurrentDisplayFiltered = stackCurrentRaw;
+            gStackCurrentDisplayFilterReady = 1U;
+            gStackCurrentDisplayFilterLastMs = nowTickMs;
+        }
+        else if ((nowTickMs - gStackCurrentDisplayFilterLastMs) >= MODBUS_STACK_CURRENT_DISPLAY_FILTER_PERIOD_MS)
+        {
+            /* 按固定时间更新显示滤波，避免 update_system_data() 调用频率变化导致滤波强度失真。 */
+            gStackCurrentDisplayFiltered +=
+                MODBUS_STACK_CURRENT_DISPLAY_FILTER_ALPHA *
+                (stackCurrentRaw - gStackCurrentDisplayFiltered);
+            gStackCurrentDisplayFilterLastMs = nowTickMs;
+        }
+        else
+        {
+            /* 两次显示滤波之间保持上一次值，避免高频 ADC 噪声直接进入 UI/CSV。 */
+        }
+
+        stackCurrentForUi = gStackCurrentDisplayFiltered;
+    }
+    else
+    {
+        /* 非运行状态不继承滤波记忆，避免停机或下次启动时 UI 显示旧的 5A 电流。 */
+        gStackCurrentDisplayFiltered = stackCurrentRaw;
+        gStackCurrentDisplayFilterReady = 0U;
+        gStackCurrentDisplayFilterLastMs = 0U;
+        stackCurrentForUi = stackCurrentRaw;
+    }
+
     /* 物理量统一从已有缓存读取，缩放到 Modbus 16 位寄存器单位。 */
     sys_data.output_power = ModbusRegisters_ClampFloatToU16(DCDC_Current_OUT * DCDC_Voltage_OUT);
     sys_data.system_voltage = ModbusRegisters_ClampFloatToU16(DCDC_Voltage_OUT * 10.0f);
     sys_data.system_current = ModbusRegisters_ClampFloatToU16(DCDC_Current_OUT * 10.0f);
     sys_data.stack_voltage = ModbusRegisters_ClampFloatToU16(DCDC_Voltage_IN * 10.0f);
-    sys_data.stack_current = ModbusRegisters_ClampFloatToU16(DCDC_Current_IN * 10.0f);
+    sys_data.stack_current = ModbusRegisters_ClampFloatToU16(stackCurrentForUi * 10.0f);
+
+#if (SWO_LOG_DCDC_SNAPSHOT_ENABLE != 0U)
+    {
+        uint32_t logTickMs = HAL_GetTick();
+
+        if ((logTickMs - gStackCurrentDebugLogLastMs) >= MODBUS_STACK_CURRENT_DEBUG_LOG_PERIOD_MS)
+        {
+            gStackCurrentDebugLogLastMs = logTickMs;
+
+            /* 低频打印 UI 电流链路：raw 对应 ADC 原始输入电流，ui 对应最终上传到 UI/CSV 的显示电流。 */
+            SWO_LogEventI32("MODBUS",
+                            "uiCur10",
+                            (int32_t)(stackCurrentRaw * 10.0f),
+                            (int32_t)(stackCurrentForUi * 10.0f),
+                            (int32_t)BAT_realtimeInfo.systemStatus);
+        }
+    }
+#endif
+
     sys_data.stack_temp = Pile_Temperature;
     sys_data.hydrogen_pressure = ModbusRegisters_ClampFloatToU16(inH2Pressure);
     sys_data.fan_opening = FAN_Duty_Data;

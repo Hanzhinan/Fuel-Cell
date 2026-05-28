@@ -1,54 +1,87 @@
+/**
+ * @file flash_helper.c
+ * @brief 维护运行参数的 Flash 保存、默认值恢复和读取接口。
+ *
+ * 典型调用关系：
+ * 1. 系统上电初始化阶段调用 flash_helper_init()，从 Flash 读取参数；如果没有有效数据，则写入 Para_Default() 默认参数。
+ * 2. 参数变化或关机保存时调用 flash_helper_update()，内部先执行 Para_Update() 打包当前参数，再写入 Flash。
+ * 3. 调试或诊断需要读取原始参数时调用 flash_helper_get()。
+ *
+ * 当前文件仍保留旧参数表布局。对当前硬件不存在的保护开关，本文件在默认值、保存值和读取值三处直接写 0，
+ * 避免 Flash 旧数据重新打开无效硬件保护。
+ */
 #define FLASH_HELPER_C_
 
 #include "flash_helper.h"
+#include "temperature_control.h"
 
 __ALIGNED(4)
-flash_helper_typedef flash_helper_struct;
+flash_helper_typedef flash_helper_struct; /* Flash 参数运行缓存，保存当前参数表、扇区地址和写入位置。 */
 
-/**Flash操作函数,根据自己的函数修改函数体**/
+/* Flash 底层操作适配区：这里只封装 stmflash.c 的读、写、擦除接口，不直接决定业务参数语义。 */
 
-// 指定地址读取一定个数的u32型数据
+/* Flash 参数表索引：氢浓度/泄漏保护开关，当前硬件未接入时必须固定为 0。 */
+#define FLASH_HELPER_INDEX_H2_CONCE_PROT_SW 81U
+
+/* Flash 参数表索引：氢瓶余量/瓶压保护开关，当前硬件未接入时必须固定为 0。 */
+#define FLASH_HELPER_INDEX_H2_BOTTLE_PROT_SW 83U
+
+/**
+ * @brief 从指定 Flash 地址读取 32 位数据。
+ * @param addr Flash 起始地址。
+ * @param data 接收数据缓冲区，不能为 NULL。
+ * @param datalen 读取的 32 位数据个数。
+ * @return 无。
+ * @note 本函数只做底层读取转发，调用者负责保证地址和长度落在合法 Flash 区域内。
+ */
 void FlashHelperReadDataEx(uint32_t addr, uint32_t *data, uint32_t datalen)
 {
     STMFLASH_Read(addr, data, datalen);
 }
-// 指定地址写入一定个数的u32型数据
+
+/**
+ * @brief 向指定 Flash 地址写入 32 位数据。
+ * @param addr Flash 起始地址。
+ * @param pBuffer 待写入数据缓冲区，不能为 NULL。
+ * @param NumToWrite 写入的 32 位数据个数。
+ * @return 底层 Flash 写入结果，0 表示成功，非 0 表示失败。
+ * @note 本函数只做底层写入转发，写入前的擦除和边界检查由上层流程负责。
+ */
 int FlashHelperWriteWordsEx(uint32_t addr, uint32_t *pBuffer, uint32_t NumToWrite)
 {
     return FLASH_Write(addr, pBuffer, NumToWrite);
 }
-// 擦除某一个扇区
+
+/**
+ * @brief 擦除指定 Flash 扇区。
+ * @param sector_start_addr 扇区起始地址。
+ * @return 底层擦除结果，0 表示成功，非 0 表示失败。
+ * @note 当前参数保存使用固定用户扇区，调用者应避免传入程序代码所在扇区。
+ */
 char FlashHelperEraseSectorEx(uint32_t sector_start_addr)
 {
     return FLASH_Erase(sector_start_addr);
 }
 
+/* 旧参数表有效用户参数数量，保留原值，当前写入仍使用 FlashHelperDataLen 整表布局。 */
 #define UserParaSize 71
 
+/**
+ * @brief 将当前运行参数打包到 Flash 参数缓存。
+ * @param 无。
+ * @return 无。
+ * @note 当前硬件不存在的保护开关在这里固定写 0，避免下次上电从 Flash 恢复出无效保护。
+ */
 void Para_Update(void)
 {
     memset(flash_helper_struct.FlashHelperData, 0, UserSize);
     flash_helper_struct.FlashHelperData[0] = 0xEB908137;
     flash_helper_struct.FlashHelperData[1] = FanMinSpeed1;
-    memcpy(&flash_helper_struct.FlashHelperData[2], &PileTargetTempterature, 2);
+    memcpy(&flash_helper_struct.FlashHelperData[2], &PileTargetTempterature, sizeof(PileTargetTempterature));
     memcpy(&flash_helper_struct.FlashHelperData[3], &DcDcStartVoltage, 4);
     memcpy(&flash_helper_struct.FlashHelperData[5], &TargetVoltage, 4);
     memcpy(&flash_helper_struct.FlashHelperData[6], &TargetCurrent, 4);
-    flash_helper_struct.FlashHelperData[7] = Blow_ParaStructure[0].Current;
-    flash_helper_struct.FlashHelperData[8] = Blow_ParaStructure[0].Interval;
-    flash_helper_struct.FlashHelperData[9] = Blow_ParaStructure[0].Time;
-    flash_helper_struct.FlashHelperData[10] = Blow_ParaStructure[1].Current;
-    flash_helper_struct.FlashHelperData[11] = Blow_ParaStructure[1].Interval;
-    flash_helper_struct.FlashHelperData[12] = Blow_ParaStructure[1].Time;
-    flash_helper_struct.FlashHelperData[13] = Blow_ParaStructure[2].Current;
-    flash_helper_struct.FlashHelperData[14] = Blow_ParaStructure[2].Interval;
-    flash_helper_struct.FlashHelperData[15] = Blow_ParaStructure[2].Time;
-    flash_helper_struct.FlashHelperData[16] = Blow_ParaStructure[3].Current;
-    flash_helper_struct.FlashHelperData[17] = Blow_ParaStructure[3].Interval;
-    flash_helper_struct.FlashHelperData[18] = Blow_ParaStructure[3].Time;
-    flash_helper_struct.FlashHelperData[19] = Blow_ParaStructure[4].Current;
-    flash_helper_struct.FlashHelperData[20] = Blow_ParaStructure[4].Interval;
-    flash_helper_struct.FlashHelperData[21] = Blow_ParaStructure[4].Time;
+    /* 供氢运行吹扫参数已改由 hydrogen_control 模块接口设置，Flash [7]~[21] 保留不用。 */
     flash_helper_struct.FlashHelperData[65] = DC_Mode;
     //    flash_helper_struct.FlashHelperData[66] = BAT_realtimeInfo.Hy_TotalTimeH;
     //    flash_helper_struct.FlashHelperData[67] = BAT_realtimeInfo.Hy_TotalTimeM;
@@ -61,18 +94,27 @@ void Para_Update(void)
     memcpy(&flash_helper_struct.FlashHelperData[74], &SpeedCurrent2, 4);
     memcpy(&flash_helper_struct.FlashHelperData[75], &SpeedCurrent3, 4);
     flash_helper_struct.FlashHelperData[80] = EvnTempProtSW;
-    flash_helper_struct.FlashHelperData[81] = H2ConceProtSW;
+    flash_helper_struct.FlashHelperData[FLASH_HELPER_INDEX_H2_CONCE_PROT_SW] = 0U;
     flash_helper_struct.FlashHelperData[82] = InH2PressProtSW;
-    flash_helper_struct.FlashHelperData[83] = H2BotPrseeProtSW;
+    flash_helper_struct.FlashHelperData[FLASH_HELPER_INDEX_H2_BOTTLE_PROT_SW] = 0U;
 }
 // value need up,for wins
+/**
+ * @brief 生成 Flash 参数默认值。
+ * @param 无。
+ * @return 无。
+ * @note 默认值只打开真实硬件相关保护；氢浓度/泄漏、氢瓶余量/瓶压闭环在当前硬件上默认关闭。
+ */
 void Para_Default(void)
 {
-    memset(flash_helper_struct.FlashHelperData, 0, flash_helper_struct.FlashHelperDataSize);
     float temp;
+
+    memset(flash_helper_struct.FlashHelperData, 0, flash_helper_struct.FlashHelperDataSize);
     flash_helper_struct.FlashHelperData[0] = 0xEB908137;
     flash_helper_struct.FlashHelperData[1] = 85;
-    flash_helper_struct.FlashHelperData[2] = 20; // 温度
+    /* 默认期望温度由温控模块定义和写入，Flash 这里只保存参数表镜像。 */
+    TemperatureControlSetTargetTempC(TEMPERATURE_CONTROL_DEFAULT_TARGET_TEMP_C);
+    memcpy(&flash_helper_struct.FlashHelperData[2], &PileTargetTempterature, sizeof(PileTargetTempterature));
     temp = 30.0;
     memcpy(&flash_helper_struct.FlashHelperData[3], &temp, 4);
     temp = 3.0;
@@ -81,21 +123,7 @@ void Para_Default(void)
     memcpy(&flash_helper_struct.FlashHelperData[5], &temp, 4);
     temp = 14.0;
     memcpy(&flash_helper_struct.FlashHelperData[6], &temp, 4);
-    flash_helper_struct.FlashHelperData[7] = 5;
-    flash_helper_struct.FlashHelperData[8] = 30;
-    flash_helper_struct.FlashHelperData[9] = 3;
-    flash_helper_struct.FlashHelperData[10] = 8;
-    flash_helper_struct.FlashHelperData[11] = 30;
-    flash_helper_struct.FlashHelperData[12] = 3;
-    flash_helper_struct.FlashHelperData[13] = 10;
-    flash_helper_struct.FlashHelperData[14] = 30;
-    flash_helper_struct.FlashHelperData[15] = 3;
-    flash_helper_struct.FlashHelperData[16] = 12;
-    flash_helper_struct.FlashHelperData[17] = 30;
-    flash_helper_struct.FlashHelperData[18] = 3;
-    flash_helper_struct.FlashHelperData[19] = 18;
-    flash_helper_struct.FlashHelperData[20] = 30;
-    flash_helper_struct.FlashHelperData[21] = 5;
+    /* 供氢运行吹扫参数不再写入 Flash 默认表，避免历史参数影响当前电堆策略。 */
     flash_helper_struct.FlashHelperData[65] = 0;
     flash_helper_struct.FlashHelperData[66] = 0;
     flash_helper_struct.FlashHelperData[67] = 0;
@@ -111,33 +139,27 @@ void Para_Default(void)
     temp = 18.0f;
     memcpy(&flash_helper_struct.FlashHelperData[75], &temp, 4);
     flash_helper_struct.FlashHelperData[80] = 1;
-    flash_helper_struct.FlashHelperData[81] = 1;
+    flash_helper_struct.FlashHelperData[FLASH_HELPER_INDEX_H2_CONCE_PROT_SW] = 0U;
     flash_helper_struct.FlashHelperData[82] = 1;
-    flash_helper_struct.FlashHelperData[83] = 1;
+    flash_helper_struct.FlashHelperData[FLASH_HELPER_INDEX_H2_BOTTLE_PROT_SW] = 0U;
 }
 
+/**
+ * @brief 从 Flash 参数缓存恢复运行参数。
+ * @param 无。
+ * @return 无。
+ * @note 当前硬件不存在的保护开关在读取时固定为 0，防止历史 Flash 数据重新打开无效保护。
+ */
 void Para_Read(void)
 {
     FanMinSpeed1 = flash_helper_struct.FlashHelperData[1] & 0xFF;
-    memcpy(&PileTargetTempterature, &flash_helper_struct.FlashHelperData[2], 2);
+    /* 当前版本期望温度统一由温控模块默认值决定，避免历史 Flash 里的旧温度覆盖 28 degC。 */
+    TemperatureControlSetTargetTempC(TEMPERATURE_CONTROL_DEFAULT_TARGET_TEMP_C);
+    memcpy(&flash_helper_struct.FlashHelperData[2], &PileTargetTempterature, sizeof(PileTargetTempterature));
     memcpy(&DcDcStartVoltage, &flash_helper_struct.FlashHelperData[3], 4);
     memcpy(&TargetVoltage, &flash_helper_struct.FlashHelperData[5], 4);
     memcpy(&TargetCurrent, &flash_helper_struct.FlashHelperData[6], 4);
-    Blow_ParaStructure[0].Current = flash_helper_struct.FlashHelperData[7] & 0xFF;
-    Blow_ParaStructure[0].Interval = flash_helper_struct.FlashHelperData[8] & 0xFF;
-    Blow_ParaStructure[0].Time = flash_helper_struct.FlashHelperData[9] & 0xFF;
-    Blow_ParaStructure[1].Current = flash_helper_struct.FlashHelperData[10] & 0xFF;
-    Blow_ParaStructure[1].Interval = flash_helper_struct.FlashHelperData[11] & 0xFF;
-    Blow_ParaStructure[1].Time = flash_helper_struct.FlashHelperData[12] & 0xFF;
-    Blow_ParaStructure[2].Current = flash_helper_struct.FlashHelperData[13] & 0xFF;
-    Blow_ParaStructure[2].Interval = flash_helper_struct.FlashHelperData[14] & 0xFF;
-    Blow_ParaStructure[2].Time = flash_helper_struct.FlashHelperData[15] & 0xFF;
-    Blow_ParaStructure[3].Current = flash_helper_struct.FlashHelperData[16] & 0xFF;
-    Blow_ParaStructure[3].Interval = flash_helper_struct.FlashHelperData[17] & 0xFF;
-    Blow_ParaStructure[3].Time = flash_helper_struct.FlashHelperData[18] & 0xFF;
-    Blow_ParaStructure[4].Current = flash_helper_struct.FlashHelperData[19] & 0xFF;
-    Blow_ParaStructure[4].Interval = flash_helper_struct.FlashHelperData[20] & 0xFF;
-    Blow_ParaStructure[4].Time = flash_helper_struct.FlashHelperData[21] & 0xFF;
+    /* 供氢运行吹扫参数不再从 Flash 读取，统一由 HydrogenControlSetPurgeParams() 设置。 */
     DC_Mode = (flash_helper_struct.FlashHelperData[65] & 0xFF);
     //    BAT_realtimeInfo.Hy_TotalTimeH = flash_helper_struct.FlashHelperData[66];
     //    BAT_realtimeInfo.Hy_TotalTimeM = flash_helper_struct.FlashHelperData[67];
@@ -150,20 +172,17 @@ void Para_Read(void)
     memcpy(&SpeedCurrent2, &flash_helper_struct.FlashHelperData[74], 4);
     memcpy(&SpeedCurrent3, &flash_helper_struct.FlashHelperData[75], 4);
     EvnTempProtSW = flash_helper_struct.FlashHelperData[80];
-    H2ConceProtSW = flash_helper_struct.FlashHelperData[81];
+    H2ConceProtSW = 0U;
     InH2PressProtSW = flash_helper_struct.FlashHelperData[82];
-    H2BotPrseeProtSW = flash_helper_struct.FlashHelperData[83];
+    H2BotPrseeProtSW = 0U;
 }
 
 /**
- * @brief  flash_helper_init
- * @param  sectors_addr  使用哪一个扇区保存数据(扇区开始地址)
- * @param  None
- * @param  None
- * @retval 0:成功
- * @example
- * @waing
- **/
+ * @brief 初始化 Flash 参数缓存并读取最近一次有效参数。
+ * @param 无。
+ * @return 0 表示初始化流程完成。
+ * @note 如果扇区没有有效参数，本函数会写入 Para_Default() 默认参数；当前实现仍保留旧的整扇区扫描方式。
+ */
 int flash_helper_init(void)
 {
     uint32_t i = 0;
@@ -228,14 +247,11 @@ int flash_helper_init(void)
 }
 
 /**
- * @brief  更改完数组里面的值,调用此函数把数组数据写入flash
- * @param  None
- * @param  None
- * @param  None
- * @retval 0 sucess
- * @example
- * @waing
- **/
+ * @brief 将当前参数表追加写入 Flash。
+ * @param 无。
+ * @return 0 表示成功，1 表示擦除失败，2 表示写入失败。
+ * @note 写入前会调用 Para_Update() 重新打包运行参数；写满用户扇区后会擦除并从扇区头重新写。
+ */
 int flash_helper_update(void)
 {
     int state;
@@ -268,14 +284,13 @@ int flash_helper_update(void)
 }
 
 /**
- * @brief   获取缓存的数据
- * @param   index 和数组的下标对应
- * @param   data  返回的数据
- * @param   datalen 获取的个数
- * @retval  0:成功
- * @warning
- * @example
- **/
+ * @brief 从当前 Flash 参数记录中读取原始数据。
+ * @param index 参数表起始下标。
+ * @param data 接收数据缓冲区，不能为 NULL。
+ * @param datalen 读取的 32 位数据个数，超过表尾时会自动截断。
+ * @return 0 表示读取流程完成。
+ * @note 本接口用于调试/诊断读取原始参数，不会做业务含义转换。
+ */
 int flash_helper_get(uint32_t index, uint32_t *data, uint32_t datalen)
 {
     // 最大获取的个数不能超出实际最大能返回的个数

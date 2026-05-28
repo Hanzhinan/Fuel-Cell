@@ -1,7 +1,6 @@
 <template>
   <footer class="quick-footer">
     <div class="quick-section">
-      <strong>快捷操作</strong>
       <div class="quick-actions">
         <button type="button" class="serial-connect-button" :data-status="serialStatusText" :title="serialDebugTitle" :class="{ connected: serialConnectionState === 'connected' }" @click="$emit('serialConnect')">
           <i class="quick-icon link-icon"><AppIcon name="link" /></i><span>连接</span><small>{{ serialStatusText }}</small>
@@ -17,7 +16,14 @@
       <label class="target-field">
         <span>目标输出电压</span>
         <div class="target-input-wrap">
-          <input v-model.number="targetVoltage" type="number" min="0" max="54" step="0.1" :disabled="targetApplyBusy" />
+          <input
+            v-model.number="targetVoltage"
+            type="number"
+            :min="targetVoltageMin"
+            :max="targetVoltageMax"
+            step="0.1"
+            :disabled="targetApplyBusy"
+          />
           <em>V</em>
         </div>
       </label>
@@ -48,6 +54,8 @@ defineProps<{
   serialConnectionState: SerialConnectionState;
   controlCommandBusy: string | null;
   targetApplyBusy: boolean;
+  targetVoltageMin: number;
+  targetVoltageMax: number;
 }>();
 
 defineEmits<{

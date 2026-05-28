@@ -2,7 +2,9 @@
 /**
  ******************************************************************************
  * @file           : main.c
- * @brief          : Main program body
+ * @brief          : 主程序入口，负责初始化系统时钟、GPIO、ADC、定时器、通信和应用任务。
+ *                   DCDC 相关 ADC 初始化顺序为：先初始化 ADC2 原有 DMA 采样，再初始化 ADC3 PWM 定相诊断采样；
+ *                   ADC3 仅用于输入电流同步采样验证，不参与当前 DCDC 控制和保护。
  ******************************************************************************
  * @attention
  *
@@ -26,18 +28,12 @@
 #include "flash_helper.h"
 #include "sys_ctrl.h"
 #include "stmflash.h"
-#if (NTP012_LEGACY_CAN_COMM_ENABLE != 0U)
-#include "can.h"
-#include "host_handle.h"
-#include "ecu_handle.h"
-#include "bms_handle.h"
-#include "user.h"
-#endif
 #include "ModbusRTU_handle.h"
+#include "can_transport.h"
+#include "control_command.h"
 #include "control_state_machine.h"
 #include "System_Data.h"
 #include "swo_log.h"
-#define MAIN_ADC_FAST_PERIOD_MS 1U
 #define MAIN_ADC_SLOW_PERIOD_MS 100U
 
 /* Private includes ----------------------------------------------------------*/
@@ -84,6 +80,8 @@ extern uint8_t DCDC_Test_Contrl_Flag;
 extern void DCDC_Contrl_Test(uint8_t state);
 extern HAL_StatusTypeDef RS485_SendResponse_IT(uint8_t *data, uint8_t length);
 extern void DCDC_System_Init(void);
+/* 系统实时信息、氢气控制状态和诊断模块初始化入口，由 sys_ctrl.c 实现。 */
+extern void Init_BAT_Info(void);
 /**
  * @brief  The application entry point.
  * @retval int
@@ -92,7 +90,6 @@ int main(void)
 {
 
   /* USER CODE BEGIN 1 */
-  uint32_t lastAdcFastTickMs = 0U;
   uint32_t lastAdcSlowTickMs = 0U;
 
   /* USER CODE END 1 */
@@ -118,10 +115,10 @@ int main(void)
   MX_GPIO_Init();
   SWO_LogInit();
   SWO_LOG_BOOT_EVENT("boot", SystemCoreClock, HAL_RCC_GetHCLKFreq(), 0U);
-#if (NTP012_LEGACY_CAN_COMM_ENABLE != 0U)
-  /* 当前 UI 不走旧 CAN/host/ecu/bms 链路，默认不初始化 CAN，避免旧协议改写运行参数。 */
-  MX_CAN1_Init();
-#endif
+  /* 统一命令调度层先初始化；第一阶段只做影子记录，不改变现有 485 控制路径。 */
+  ControlCommand_Init();
+  /* CAN 只初始化新的传输自检链路，不恢复旧 host/ecu/bms 协议，避免 CAN 报文改写运行参数。 */
+  CanTransportInit();
   MX_DMA_Init();
   MX_USART1_UART_Init();
   MX_ADC1_Init();
@@ -130,21 +127,18 @@ int main(void)
   MX_TIM3_Init();
   MX_TIM5_Init();
   MX_ADC2_Init();
+  MX_ADC3_Init(); /* 初始化 ADC3 输入电流定相采样链路；只用于 SWO 对比 ADC2/ADC3 噪声，不改变 DCDC 控制输入。 */
   MX_TIM4_Init();
   /* USER CODE BEGIN 2 */
-#if (NTP012_LEGACY_CAN_COMM_ENABLE != 0U)
-  /* 旧 CAN filter 只在启用旧上位机链路时启动，当前 Modbus RTU 路径不依赖它。 */
-  CAN_Filter_Init();
-#endif
-
   ADC_Processor_Init();
 
   flash_helper_init();
+  /*
+   * 基础参数读取完成后初始化运行期状态缓存。
+   * Init_BAT_Info() 会清空 BAT_realtimeInfo，因此必须先调用它，再设置上电自检状态。
+   */
+  Init_BAT_Info();
   /* USER CODE END 2 */
-#if (NTP012_FAN_TACH_FEEDBACK_ENABLE != 0U)
-  /* 当前硬件接入风扇测速反馈时才启动 TIM4 输入捕获，避免未接测速线时产生无效中断。 */
-  FAN_FG_Start();
-#endif
   // SerialProtocol_Reset();
   BAT_realtimeInfo.systemStatus = SYSTEM_SELF_TESTING;
   ModbusRTU_Simple_Init(0x01);
@@ -154,7 +148,6 @@ int main(void)
   /* USER CODE BEGIN WHILE */
   DCDC_System_Init();
   HAL_Delay(1);
-  lastAdcFastTickMs = HAL_GetTick();
   lastAdcSlowTickMs = HAL_GetTick();
   StateMachineRuntimeInit(); // 初始化 10ms 跟跑层，旧状态机仍由内部 System_StatusSW() 执行
 
@@ -163,18 +156,15 @@ int main(void)
     /* USER CODE BEGIN 3 */
     uint32_t nowTickMs = HAL_GetTick();
 
-    if ((nowTickMs - lastAdcFastTickMs) >= MAIN_ADC_FAST_PERIOD_MS)
-    {
-      lastAdcFastTickMs = nowTickMs;
-      ADC_Process_DCDC_FastData();
-    }
-
     if ((nowTickMs - lastAdcSlowTickMs) >= MAIN_ADC_SLOW_PERIOD_MS)
     {
       lastAdcSlowTickMs = nowTickMs;
       ADC_Process_SystemSlowData();
     }
     StateMachineStep10ms(); // 固定 10ms 调度旧状态机，并同步诊断状态镜像
+
+    /* CAN 自检任务只低频输出接收统计，不解析业务命令，避免 CANoe 联调影响系统控制。 */
+    CanTransportTask(nowTickMs);
 
     update_system_data();
     /* 函数名沿用旧 HyBMS，当前实现是 Modbus RTU 主循环处理入口，不能随旧 CAN 一起关闭。 */

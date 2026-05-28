@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1400" height="760" viewBox="0 0 1400 760">
+<rect width="100%" height="100%" fill="#f8fafc"/>
+<text x="70" y="52" font-size="24" font-weight="700" fill="#0f172a">Voltage curve when stack current >= 13A</text>
+<text x="70" y="80" font-size="14" fill="#64748b">Source: C:\Users\qianjin.chen\Downloads\NTP012_run_20260527_195100.csv</text>
+<rect x="100" y="130" width="1180" height="450" fill="#ffffff" stroke="#d1d5db"/>
+<line x1="100" y1="130.0" x2="1280" y2="130.0" stroke="#e5e7eb" stroke-width="1"/>
+<text x="92" y="134.0" text-anchor="end" font-size="12" fill="#475569">50.3</text>
+<line x1="100" y1="220.0" x2="1280" y2="220.0" stroke="#e5e7eb" stroke-width="1"/>
+<text x="92" y="224.0" text-anchor="end" font-size="12" fill="#475569">42.8</text>
+<line x1="100" y1="310.0" x2="1280" y2="310.0" stroke="#e5e7eb" stroke-width="1"/>
+<text x="92" y="314.0" text-anchor="end" font-size="12" fill="#475569">35.4</text>
+<line x1="100" y1="400.0" x2="1280" y2="400.0" stroke="#e5e7eb" stroke-width="1"/>
+<text x="92" y="404.0" text-anchor="end" font-size="12" fill="#475569">27.9</text>
+<line x1="100" y1="490.0" x2="1280" y2="490.0" stroke="#e5e7eb" stroke-width="1"/>
+<text x="92" y="494.0" text-anchor="end" font-size="12" fill="#475569">20.5</text>
+<line x1="100" y1="580.0" x2="1280" y2="580.0" stroke="#e5e7eb" stroke-width="1"/>
+<text x="92" y="584.0" text-anchor="end" font-size="12" fill="#475569">13.0</text>
+<text x="100" y="112" font-size="20" font-weight="700" fill="#111827">Filtered segment: SYSTEM_RUNNING and stack_current_a &gt;= 13.0A</text>
+<text x="690.0" y="622" text-anchor="middle" font-size="13" fill="#475569">Time since first &gt;=13A sample (min)</text>
+<text x="45" y="355.0" text-anchor="middle" font-size="13" fill="#475569" transform="rotate(-90 45,355.0)">Voltage (V)</text>
+<text x="1340" y="355.0" text-anchor="middle" font-size="13" fill="#475569" transform="rotate(90 1340,355.0)">Stack current (A)</text>
+<polyline points="100.0,548.6 111.6,548.6 135.1,546.2 146.9,548.6 158.7,546.2 170.5,548.6 217.6,555.9 914.0,549.8 949.7,549.8 961.2,547.4 973.4,549.8 996.8,525.7 1008.5,547.4 1020.4,548.6 1032.1,548.6 1043.8,549.8 1056.0,549.8 1067.4,549.8 1079.2,551.0 1091.4,548.6 1103.0,551.0 1114.7,551.0 1126.5,555.9 1138.6,552.3 1150.1,549.8 1161.9,549.8 1173.7,547.4 1185.8,548.6 1197.3,548.6 1209.1,548.6 1221.0,549.8 1232.7,553.5 1244.7,553.5 1256.3,555.9 1268.4,555.9 1280.0,554.7" fill="none" stroke="#2563eb" stroke-width="3.0" opacity="1.0" stroke-linejoin="round" stroke-linecap="round" />
+<polyline points="100.0,159.0 111.6,159.0 135.1,159.0 146.9,159.0 158.7,160.2 170.5,156.5 217.6,160.2 914.0,159.0 949.7,159.0 961.2,160.2 973.4,159.0 996.8,159.0 1008.5,157.7 1020.4,159.0 1032.1,159.0 1043.8,157.7 1056.0,159.0 1067.4,160.2 1079.2,159.0 1091.4,157.7 1103.0,159.0 1114.7,157.7 1126.5,159.0 1138.6,157.7 1150.1,154.1 1161.9,157.7 1173.7,155.3 1185.8,157.7 1197.3,157.7 1209.1,160.2 1221.0,160.2 1232.7,159.0 1244.7,160.2 1256.3,160.2 1268.4,160.2 1280.0,157.7" fill="none" stroke="#dc2626" stroke-width="2.5" opacity="0.9" stroke-linejoin="round" stroke-linecap="round" />
+<polyline points="100.0,451.4 111.6,451.4 135.1,451.4 146.9,451.4 158.7,451.4 170.5,451.4 217.6,451.4 914.0,451.4 949.7,451.4 961.2,451.4 973.4,451.4 996.8,451.4 1008.5,387.1 1020.4,451.4 1032.1,387.1 1043.8,451.4 1056.0,451.4 1067.4,387.1 1079.2,451.4 1091.4,387.1 1103.0,387.1 1114.7,387.1 1126.5,387.1 1138.6,451.4 1150.1,451.4 1161.9,451.4 1173.7,451.4 1185.8,387.1 1197.3,387.1 1209.1,387.1 1221.0,387.1 1232.7,387.1 1244.7,387.1 1256.3,387.1 1268.4,387.1 1280.0,322.9" fill="none" stroke="#16a34a" stroke-width="2.0" opacity="0.85" stroke-linejoin="round" stroke-linecap="round" />
+<text x="1288" y="134.0" font-size="12" fill="#16a34a">13.5</text>
+<text x="1288" y="224.0" font-size="12" fill="#16a34a">13.4</text>
+<text x="1288" y="314.0" font-size="12" fill="#16a34a">13.2</text>
+<text x="1288" y="404.0" font-size="12" fill="#16a34a">13.1</text>
+<text x="1288" y="494.0" font-size="12" fill="#16a34a">12.9</text>
+<text x="1288" y="584.0" font-size="12" fill="#16a34a">12.8</text>
+<line x1="100.0" y1="580" x2="100.0" y2="585" stroke="#94a3b8"/>
+<text x="100.0" y="602" text-anchor="middle" font-size="12" fill="#475569">0.0</text>
+<line x1="336.0" y1="580" x2="336.0" y2="585" stroke="#94a3b8"/>
+<text x="336.0" y="602" text-anchor="middle" font-size="12" fill="#475569">0.1</text>
+<line x1="572.0" y1="580" x2="572.0" y2="585" stroke="#94a3b8"/>
+<text x="572.0" y="602" text-anchor="middle" font-size="12" fill="#475569">0.2</text>
+<line x1="808.0" y1="580" x2="808.0" y2="585" stroke="#94a3b8"/>
+<text x="808.0" y="602" text-anchor="middle" font-size="12" fill="#475569">0.3</text>
+<line x1="1044.0" y1="580" x2="1044.0" y2="585" stroke="#94a3b8"/>
+<text x="1044.0" y="602" text-anchor="middle" font-size="12" fill="#475569">0.4</text>
+<line x1="1280.0" y1="580" x2="1280.0" y2="585" stroke="#94a3b8"/>
+<text x="1280.0" y="602" text-anchor="middle" font-size="12" fill="#475569">0.5</text>
+<rect x="125" y="610" width="940" height="42" rx="6" fill="white" stroke="#e5e7eb" opacity="0.95"/>
+<text x="145" y="637" font-size="15" fill="#111827">samples=36, duration=30.0s; Vin 15.6-&gt;15.1V, delta -0.5V, min 15.0V; Iin 13.0-&gt;13.2A; H2 154-&gt;153kPa</text>
+<rect x="930" y="146" width="315" height="82" rx="6" fill="white" stroke="#e5e7eb"/>
+<line x1="950" y1="166" x2="990" y2="166" stroke="#2563eb" stroke-width="3"/><text x="1000" y="171" font-size="13" fill="#111827">Stack voltage Vin</text>
+<line x1="950" y1="190" x2="990" y2="190" stroke="#dc2626" stroke-width="3"/><text x="1000" y="195" font-size="13" fill="#111827">DCDC output Vout</text>
+<line x1="950" y1="214" x2="990" y2="214" stroke="#16a34a" stroke-width="3"/><text x="1000" y="219" font-size="13" fill="#111827">Stack current Iin</text>
+</svg>

@@ -3,30 +3,31 @@
 ## 0. 优化大纲
 
 > 当前排序按现场风险和验证价值排列，不按代码模块顺序排列。优先处理会导致过压、过流、烧板或误判的事项。
+> 后续默认固定本大纲编号和顺序，只更新勾选状态、进展说明和验证结论；除非明确要求重新排序，否则不再轻易改动大纲。
 
-- [ ] 1. 优化保护链和过压兜底：未完成；先保证极轻载、负载突变、停机重启时不会接近内部过压阈值，区分内部硬兜底和外层正式保护。
-- [ ] 2. 优化 DCM 极轻载控制：部分完成；已验证 DCM 缺少输出电压反馈会导致轻载电压偏高，快速降 duty 已改善中轻载；已新增极轻载 PFM/跳脉冲兜底，并补充硬 PFM 高过压连续关 PWM 兜底，目标是在 300Ω 以上突然减载时降低冲到 62V 内部过压保护的风险，仍需现场验证纹波和切换稳定性。
-- [ ] 3. 优化启动过程：部分完成；启动 duty 限速已做临时修正，已增加启动阶段输入功率限流，54V/10A/23Ω 启动已验证成功，后续继续验证不同输入电压和负载。
-- [ ] 4. 优化输入恒流控制：部分完成；已增加过压快降流、欠压快升流验证补丁，目标电流、斜坡电流、实际输入电流关系仍需继续梳理。
-- [ ] 5. 优化输出恒压控制：未完成；后续恢复保守积分冻结，减少限流退出、负载变化和轻载运行时的过冲。
-- [ ] 6. 优化 CC/CV 切换和状态机：未完成；增加迟滞和连续计数，避免被单点电流尖峰带着跳状态；状态机重要，但优先级排在当前过压风险之后。
+- [x] 1. 优化保护链和过压兜底：当前阶段完成；已把保护链分成控制性兜底、DCDC 内部硬保护、外层输入保护三层。PFM/硬 PFM 负责提前压轻载和大卸载过压，不置故障；DCDC 内部硬保护负责输出过压 62V、输入硬过流 20A、输入硬欠压 12V 时最终关 PWM；外层输入保护负责 50/58V、15.0/14.5V、14/15A 的报警/关机和 UI 诊断。2026-05-27 已按《燃料电池控制系统开发要求》把 15V~18V 作为电堆额定工作区，不再把 18V 当作欠压故障边界。
+- [x] 2. 优化 DCM 极轻载控制：当前阶段完成；已验证 DCM 缺少输出电压反馈会导致轻载电压偏高，已加入快速降 duty、普通 PFM、硬 PFM 连续关 PWM。2026-05-24 实测 54V 目标、19.6V 输入、120Ω 到 1000Ω 轻载链路最高约 58.9V/59.1V，无 DCDC 过压保护；2026-05-25 继续收紧硬 PFM 后，1000Ω 极轻载约 55.97V~56.00V，PFM/硬 PFM 当前参数先冻结。
+- [ ] 3. 优化启动过程：进行中；启动 duty 限速已按启动/运行分开处理，`SYS_STARTUP -> SYS_RUN_CV / SYS_RUN_CC` 已加入连续确认；2026-05-27 已把启动输入功率改为电堆友好爬坡：`24W` 初始保险值，Vin 正常时按 `20W/s` 放开，Vin 高于 `18V` 且输出低于软目标超过 `3V` 时按 `60W/s` 快速放开，Vin 低于 `15V` 时按 `40W/s` 回退，`160W` 仅作为启动阶段最大封顶；同时允许硬 PFM 在 `SYS_STARTUP` 介入，超轻载启动时输出跑在软目标前面就先关 PWM 等软目标追上。该版本待复测 500Ω 超轻载启动和 23Ω 重载启动后再重新勾选完成。
+- [x] 4. 优化输入恒流控制：当前阶段完成；UI 设置的 `TargetCurrent` 经 `DCDC_SetTargets()` 进入 `gDcdcRequestedInputCurrentLimit`，再同步为运行限流 `gDcdcInputCurrentLimit`。启动阶段叠加电堆友好输入功率爬坡限流，运行后回到 UI 设置限流；过压快降流 `300A/s`、欠压快升流 `50A/s` 已验证有效，当前参数先冻结。
+- [x] 5. 优化输出恒压控制：当前阶段完成；轻载高压侧已由 DCM trim + PFM/硬 PFM 兜底压住，2026-05-25 1000Ω 极轻载稳定在约 56V；电压环积分下限已从负值收紧到 0，避免轻载/过压后负积分拖慢切重载恢复。2026-05-25 复测 `48V/5A`、`54V/8A`、快切和极轻载均通过，后续 PI 调参作为单独精调项处理。
+- [x] 6. 优化 CC/CV 切换和状态机：CC/CV 切换当前阶段完成；已给 `SYS_RUN_CV` / `SYS_RUN_CC` 切换增加迟滞和连续计数，并收紧 CC 进入/退出条件。2026-05-24 实测 `48V/5A/23Ω ↔ 33Ω` 快速负载切换时，DCDC 故障码为 0，输出最高约 `50.6V`，状态切换能跟随负载动作，不再表现为无负载变化时自激抖动。启动完成稳定计数已归入第 3 项启动过程继续验证。
 - [x] 7. 优化 LEB：已保留前沿消隐思想，不再建议跳过整个 DCDC ISR，只屏蔽不可信电流样本。
-- [ ] 8. 优化 ADC 采样：软件去尖峰已有方向，PWM 同步 ADC 尚未做，后续再评估。
-- [ ] 9. 优化目标来源：已完成代码第一步；外部通过 `DCDC_SetTargets()` 提交请求，DCDC 内部再限幅和变化率限制，仍需继续验证大跨度设置。
-- [ ] 10. 优化停机和复位：未完成；后续补齐 `DCDC_Stop()`、强关断、重新启动时的内部状态清理。
-- [ ] 11. 优化调试可见性：部分完成；已有 SWO/串口 CSV 观察路径，现场快切优先使用串口 CSV，后续继续补关键变量。
-- [ ] 12. 优化代码可维护性：持续进行；已补部分中文注释和参数说明，后续继续去魔法值、标注历史 DCDC 文件，避免误改。
+- [ ] 8. 优化 ADC 采样：进行中；软件去尖峰已有方向，当前先不改 ADC2/PWM 触发时序，已增加 `cur10/curCtl10/uiCur10` SWO 观测量，用于区分 ADC 原始输入电流、控制用输入电流和 UI/CSV 显示电流。2026-05-24 先给 DCDC 控制用输入电流增加局部一阶滤波，硬过流保护仍使用原始 `i_input`；同日实测台式输入电源 5.38~5.40A 稳定而 UI/CSV `stack_current` 抖动，已在 `modbus_registers.c` 给 UI/CSV 电堆电流增加按 200ms 时间门控的一阶显示滤波，控制和保护链仍使用原始采样。2026-05-24 已把 ADC2 DCDC 快速通道采样时间统一延长到 84 cycles，降低源阻抗和开关瞬态导致的采样毛刺概率；2026-05-25 试探性调整到 144 cycles 后没有看到明显收益，已回退到 84 cycles。PWM 同步 ADC 尚未做，后续再评估。
+- [x] 9. 优化目标来源：当前阶段完成；外部通过 `DCDC_SetTargets()` 提交 `TargetVoltage / TargetCurrent`，DCDC 内部统一限幅和变化率限制，54V 目标和 10A 输入限流已现场验证。`host_handle.c`、`flash_helper.c` 后续计划移除/重写，不再作为当前 DCDC 目标来源依据。
+- [x] 10. 优化停机和复位：当前阶段完成；已补齐 PFM/硬 PFM、DCM trim、duty 记忆等启动/停止清理，并把 DCDC 内部过流、过压、输入欠压连续计数改为可复位的文件级状态。2026-05-25 最新 CSV 显示复位/重新启动后可正常升到 54V，DCDC 故障码为 0；2026-05-26 已把 `DCDC_Start()` 调整为先清 CCR 再启动 PWM，默认启动、停机后启动、复位后启动均无异常；现场已出现 DCDC 过压，UI 正确显示 DCDC 过压并自动停机，故障可见性和停机边界当前阶段通过。
+- [x] 11. 优化调试可见性：当前阶段完成；已有 SWO + 串口 CSV 观察路径。默认 SWO 只保留 `vin10/cur10/curCtl10/state/uiCur10`，减少 ST-LINK SWV 丢字粘连；详细 DCDC 快照通过 `SWO_LOG_DCDC_VERBOSE_SNAPSHOT_ENABLE` 临时打开，可恢复 `ref10/tgt10/lim10/leb/curWin10/dcm10k/pfm/ccCnt` 等细项。电子负载电阻值仍需人工记录。
+- [ ] 12. 优化代码可维护性：持续进行；已补部分中文注释和参数说明，已删除 DCDC ISR 内 `update_system_data()` 旧调用，避免 UI/Modbus 缓存刷新压在 10kHz 控制链路里；已删除历史 `DCDC_Driver.c/h`，当前只保留 `DCDC_TEST_Driver.c/h` 作为 DCDC 主控文件；已删除 `V_IN_MAX_LIMIT`、`ILOOP_INTEGRAL_MAX`、`I_DCM_BOUNDARY`、`STOP_TIME_MAX` 等未用宏，并修正 `DUTY_MAX` 等误导注释；已删除 `ff/fb/debug_step/duty_cyclexx/duty_cycle1x` 旧全局调试变量；已把 DCM 判定里的 `3.0A/4.0A/0.01 duty` 提取为宏但不改数值；已补清 `V_IN_MIN_LIMIT` 和 `I_CRITICAL_LIMIT` 是 DCDC 内部硬兜底而非外层正式保护；已整理停机斜坡宏注释，并把停机完成判断收口到 `STOP_CURRENT_MIN`；后续继续去真正仍在用的魔法值和整理旧说明。
 
 ## 1. 一句话结论
 
 当前 DCDC 不是只有 LEB 或 ADC 一个问题。完整看下来，主要问题分成 6 条链：
 
 - 采样链：ADC2 连续 DMA 采样，没有和 PWM 相位同步，输入电流很容易采到 MOS 开关尖峰。
-- 目标链：`V_BUS_TARGET`、`gDcdcTargetVoltage`、`gDcdcInputCurrentLimit`、`TargetVoltage`、`TargetCurrent` 没有统一，外部写入的目标不一定真正进入 DCDC 主控。
+- 目标链：曾经存在 `V_BUS_TARGET`、`gDcdcTargetVoltage`、`gDcdcInputCurrentLimit`、`TargetVoltage`、`TargetCurrent` 没有统一的问题；当前已统一到 `DCDC_SetTargets()`，后续只做回归验证和遗留入口清理。
 - 启动链：软启动电压目标、输入电流目标、duty 限速之间没有完全对齐，而且启动 duty 限速逻辑有明显分支错误。
 - 控制链：CV/CC/DCM 切换依赖噪声电流，缺少迟滞和去抖；DCM 轻载分支电压反馈太弱。
-- 保护链：内部硬保护和外层正式保护阈值不一致，计数时间注释和实际周期也有偏差。
-- 可观测链：关键变量能 Watch，但日志和调试变量还不够系统，`ff/fb` 在 DCM 下也不完整。
+- 保护链：内部硬保护和外层输入保护阈值不同是有意分层；DCDC 内部只做最后关 PWM 兜底，外层负责正式报警/保护和 UI 诊断。
+- 可观测链：关键变量能 Watch，旧 `ff/fb/duty_cycle1x` 调试变量已删除，后续以 SWO 诊断量和核心控制变量为准。
 
 建议路线：
 
@@ -46,8 +47,36 @@
 - 最新现场结果约为：23Ω ↔ 33Ω 快切 `47.35V ~ 50.15V`，33Ω ↔ 43Ω 快切 `48V ~ 49V`，明显好于前面的 `55V/56V` 过冲和 `41V~43V` 掉压。
 - 目标来源决策：外部只暴露 `TargetVoltage / TargetCurrent` 作为设置入口；DCDC 内部默认值、限幅和控制解释权以 `DCDC_TEST_Driver.c` 为准，不继承抄来工程中不适配本板子的 CAN/Flash 控制假设。
 - 已增加目标同步第一步：通信层通过 `DCDC_SetTargets()` 提交目标请求，启动前立即接收有效目标，运行中按斜率跟随，避免上位机从 48V 立刻写 30V 时目标阶跃。
-- 已增加启动阶段输入功率限流：运行目标仍允许使用外部设置的 `TargetCurrent`，但 `SYS_STARTUP` 阶段先按 `160W / 当前输入电压` 计算有效启动限流，避免 `54V/10A` 启动瞬间输入功率过猛导致输出过压。
+- 已增加电堆友好启动输入功率爬坡：运行目标仍允许使用外部设置的 `TargetCurrent`，但 `SYS_STARTUP` 阶段先从 `24W / 当前输入电压` 起步；Vin 高于 `15.5V` 时允许普通放开，Vin 高于 `18V` 且输出明显追不上软目标时快速放开，Vin 低于 `15V` 时回退，`160W` 只作为启动最大封顶。
 - 当前不建议继续盲目加大快降/快升参数；最新轻载记录显示最高约60.7V，已经接近内部62V过压阈值，下一步优先处理极轻载过压，再继续整理状态机。
+
+2026-05-24 现场进展更新：
+
+- PFM/硬 PFM 极轻载兜底已完成当前阶段验证：普通 PFM 负责目标上方小过压时跳脉冲，硬 PFM 在高过压时连续关 PWM，避免“一拍 PWM 仍然补能量过多”。
+- 原问题复现：普通 PFM 下 `220Ω -> 320Ω`、`300Ω/310Ω` 附近会冲到 `60V~62V`，并触发 DCDC 输出过压保护。
+- 硬 PFM 后验证链路：`120Ω -> 220Ω -> 230Ω -> 240Ω -> 250Ω -> 260Ω -> 270Ω -> 280Ω -> 290Ω -> 300Ω -> 310Ω -> 320Ω -> 330Ω -> 340Ω -> 350Ω -> 500Ω -> 700Ω -> 800Ω -> 900Ω -> 1000Ω`。
+- 复测日志：`C:\Users\qianjin.chen\Downloads\NTP012_run_20260524_110555.csv`，`C:\Users\qianjin.chen\STMicroelectronics\STM32CubeProgrammer\SWV_Log\swv.log`。
+- 复测结果：CSV 最高输出约 `58.9V`，SWO 最高输出约 `59.1V`，`DCDC fault_code = 0`，`force_shutdown = 0`，`pfmHard active = 38 次`，普通 `PFM active = 166 次`。
+- 结论：54V 目标、19.6V 输入、轻载到 1000Ω 的场景下，极轻载过压已从“接近/触发 62V 内部过压保护”改善为“压在约 59V 内且不触发 DCDC 保护”。PFM/硬 PFM 参数先冻结，不再继续调参。
+- 下一项重点转为启动状态机和输入电流采样可信度：`SYS_RUN_CV` / `SYS_RUN_CC` 切换迟滞和连续计数已完成当前阶段验证；2026-05-24 的 `48V/5A/23Ω ↔ 33Ω` 快速负载切换日志显示，状态切换能跟随负载动作，DCDC 故障码为 0，输出最高约 `50.6V`。启动完成稳定计数已加入代码，后续不继续在 CC/CV 上局部调参，优先继续处理输入电流抖动和 ADC/LEB 采样可信度。
+- 调试日志收口：默认关闭 `SENS` 物理量 SWO 快照，DCDC 侧保留 `vin10/cur10/curCtl10/state`，Modbus 侧保留 `uiCur10`；需要看 PFM/DCM/目标链路时再打开 verbose。
+- ADC 采样收口第一步：ADC2 仍保持连续 DMA 和软件启动，不直接切 PWM 同步采样；先把 DCDC 快速通道采样时间从 28/84 cycles 混用统一为 84 cycles，优先降低采样毛刺风险。
+
+2026-05-25 现场进展更新：
+
+- 54V/8A/23Ω 启动复测：重新烧录并按复位键后，23Ω 启动可正常升到约 `54.38V`；单次烧录后首次启动曾出现只到 `38V~40V` 的偶发现象，当前判断更像复位/启动时序或状态残留，未作为稳定复现问题继续改控制。
+- 停机/复位边界补丁复测：`C:\Users\qianjin.chen\Downloads\NTP012_run_20260525_125631.csv` 显示，复位后 `54V/8A` 可正常启动升压，升压段输出最高约 `54.8V`，稳定段约 `53.7V~54.0V`，`dcdc_fault_code = 0`；对应 SWO 未出现 `force_shutdown`。2026-05-26 继续补充启动 PWM 顺序安全处理，`DCDC_Start()` 已改为先清 CCR 再启动 PWM，默认启动、停机后启动、复位后启动复测均无异常；现场已出现 DCDC 过压，UI 正确显示 DCDC 过压并自动停机，因此第 10 项当前阶段完成。
+- ADC 采样窗口试探验证：`C:\Users\qianjin.chen\Downloads\NTP012_run_20260525_132446.csv` 显示，`144 cycles` 下仍可正常升到 54V，`dcdc_fault_code = 0`；但 SWO 有效窗口显示 `curWin10` 原始输入电流仍约 `4.3A~8.0A`，`curCtl10` 约 `5.5A~7.3A`，与 `84 cycles` 相比没有明显降噪收益。结论：不继续加大采样时间，代码回退到 `84 cycles`，后续若要根治采样噪声，应评估 PWM 同步 ADC 或硬件采样前端。
+- 大卸载过压处理：`30Ω -> 130Ω` 由“等电压环/电流环慢慢降”改为 RUN_CV 下硬 PFM 直接兜底。当前硬 PFM 只要求 `system_state == SYS_RUN_CV`，输出高于目标 `2V` 即连续关 PWM，输出回到目标上方 `0.8V` 内退出。
+- 大卸载验证结果：最新 CSV `C:\Users\qianjin.chen\Downloads\NTP012_run_20260525_115640.csv` 显示，`30Ω -> 130Ω` 后最高约 `55.4V`，`dcdc_fault_code = 0`，说明硬 PFM 刹车有效。
+- 极轻载验证结果：`1000Ω` 输出约 `55.97V~56.00V`，比之前约 `56.69V` 更稳，当前 PFM/硬 PFM 参数先冻结。
+- 加载瞬态优化：`DCDC_UV_FAST_RISE_A_PER_S` 从 `20A/s` 提高到 `50A/s`，用于在输出低于目标 2V 且输入电流未贴限流时更快提高 `i_ref_ramped`。最新 CSV `C:\Users\qianjin.chen\Downloads\NTP012_run_20260525_122021.csv` 显示，`130Ω -> 30Ω` 后仍有短时低谷，但约 0.3s 内恢复到 54V 附近，现场反馈恢复效果明显变好；当前 50A/s 作为阶段冻结值，不继续加大。
+- 当前遗留问题：轻载切重载仍存在瞬时掉压，属于硬 PFM 降低减载过压后的反向代价；后续若继续优化，应先评估输入限流余量、输出电容储能和欠压前馈，不建议马上改电流环频率。
+- 保护链收口结论：第 1 项当前阶段完成。`DCDC_TEST_Driver.c` 的 PFM/硬 PFM 是控制性防过压，不写故障；`V_BUS_MAX_LINIT = 54V + 8V = 62V` 是 DCDC 输出硬过压，连续超过后 `DCDC_ForceShutdown(DCDC_ERR_OVER_V)` 关 PWM；`I_CRITICAL_LIMIT = 20A` 和 `V_IN_MIN_LIMIT = 12V` 是 DCDC 输入侧硬兜底；外层 `PileVoltTHMax/Min`、`PileCurrTHMax` 负责 DCDC 输入侧 50/58V、15.0/14.5V、14/15A 的报警/保护。
+- UI/诊断收口结论：DCDC 内部故障写入 `g_sys_data.error_code`，再由 `SystemInterfaceSyncErrorCodes()` 映射到 `SYSTEM_FAULT_DCDC_*`，`modbus_registers.c` 通过 `REG_UI_DCDC_FAULT_CODE` 和 `REG_UI_CURRENT_FAULT_CODE` 上报；现场已经看到 DCDC 过压能显示并自动停机，说明 DCDC 故障可见性链路可用。
+- 启动过程进展：`DCDC_Start()` 已经在启动前同步目标、刷新 ADC、清 PID/LEB/PFM/DCM trim/duty 记忆；`SYS_STARTUP` 用软目标爬坡和启动功率限流，满足连续确认后进入 `SYS_RUN_CV` 或 `SYS_RUN_CC`。2026-05-27 新增电堆友好启动功率爬坡和 STARTUP 硬 PFM；最新电堆测试显示 23Ω 直接启动卡约 `40V/1.6A`，但先用 33Ω 升到 48V 后再降负载可运行到约 `13Ω/170W`，因此启动功率放开逻辑改为同时看 Vin 绝对安全线和输出是否追上软目标，待复测通过后再把第 3 项重新勾选完成。
+- 输入恒流收口结论：第 4 项当前阶段完成。`TargetCurrent -> DCDC_SetTargets() -> gDcdcRequestedInputCurrentLimit -> gDcdcInputCurrentLimit` 作为唯一输入限流链路；启动阶段临时用 `min(TargetCurrent, gDcdcStartupInputPowerLimitW / Vin)`，其中启动功率上限从 `24W` 起步并按输入电压状态放开，运行态回到 UI 设置限流。过压快降流和欠压快升流参数当前冻结，不再重复回头确认“谁是限流值”。
+- 输出恒压收口结论：第 5 项当前阶段完成。电压环仍保持原 `Kp/Ki`，只把积分下限从 `-2.0f` 收紧为 `0.0f`，原因是电压环输出为输入电流目标，负积分没有物理意义且会拖慢轻载切重载恢复。最新复测 CSV `C:\Users\qianjin.chen\Downloads\NTP012_run_20260525_151442.csv` 显示 `dcdc_fault_code = 0`、输出最高约 `56.1V`；SWO 中 `vpi10` 积分最小值为 0，PFM/硬 PFM 仍正常介入。
 
 不要一上来重构大架构，也不要先盲目提高过压/过流阈值。
 
@@ -212,7 +241,7 @@ I_CRITICAL_LIMIT = 20.0f
 - `TargetCurrent` 当前主要由 `modbus_registers.c` 写入；`host_handle.c`、`flash_helper.c` 属于待移除遗留入口，不作为后续 DCDC 输入限流来源设计依据。
 - DCDC 主控主要用 `gDcdcInputCurrentLimit`。
 - 当前已在 `DCDC_TEST_Driver.c` 内增加 `DCDC_SetTargets()` 和 `DCDC_UpdateRunTargets()`，从外部请求同步到 `gDcdcInputCurrentLimit`，运行中按斜率变化。
-- 当前已增加启动有效限流：`SYS_STARTUP` 阶段使用 `min(gDcdcInputCurrentLimit, 160W / DCDC_Voltage_IN)`，运行阶段仍恢复使用 `gDcdcInputCurrentLimit`。
+- 当前已增加启动有效限流：`SYS_STARTUP` 阶段使用 `min(gDcdcInputCurrentLimit, gDcdcStartupInputPowerLimitW / DCDC_Voltage_IN)`，其中 `gDcdcStartupInputPowerLimitW` 从 `24W` 起步，随输入电压稳定程度逐步放开到最大 `160W`；运行阶段仍恢复使用 `gDcdcInputCurrentLimit`。
 - `i_ref_target` 在启动阶段被限制到启动有效限流，运行阶段被限制到 `gDcdcInputCurrentLimit`。
 - `i_ref_ramped` 又被限制到 `I_MAX_LIMIT`。
 
@@ -260,7 +289,7 @@ if (system_state != SYS_STARTUP)
 
 - 先单独修这个分支。
 - 不改大结构，只让 `SYS_STARTUP` 能拿到自己的 `duty_delta`。
-- 修完只验证 `duty_cycle1x` 是否平滑。
+- 修完只验证 `duty_cycle` 和 PWM 输出是否平滑。
 
 优先级：P0。
 
@@ -268,8 +297,8 @@ if (system_state != SYS_STARTUP)
 
 - 已做临时修正：启动阶段 duty 上升限速单独处理，避免启动时加能量过快。
 - 同时放开启动阶段 duty 下降限速，避免 DCM 过压反馈被限速挡住。
-- 仍需继续处理“启动状态机”问题：当前 `SYS_STARTUP` 分支会挡住后面的 `SYS_RUN_CC` 判断，带载启动时可能已经碰到输入限流，但状态仍停留在启动阶段。
-- 下一步建议只整理状态切换，不大改控制器：启动阶段如果输入电流达到限流，应能明确进入 `SYS_RUN_CC`；输出接近目标且输入电流较低时，再进入 `SYS_RUN_CV`。
+- 2026-05-24 已补启动状态切换小步方案：启动进入 `SYS_RUN_CV` 需要软目标到位、输出接近目标并连续确认；带载启动进入 `SYS_RUN_CC` 需要连续贴近最终输入限流。
+- 当前补丁只整理状态切换，不大改控制器；下一步看现场日志确认 `SYS_STARTUP -> SYS_RUN_CV / SYS_RUN_CC` 的切换时机是否符合预期。
 
 ### 4.6 启动目标电压爬坡和注释不一致
 
@@ -375,7 +404,7 @@ dcm_correction = i_ref_ramped * 0.004f;
 
 - DCM 分支主要靠前馈和电流参考修正。
 - 输出电压高于目标时，没有足够直接的降 duty 动作。
-- `fb` 只在 CCM 分支更新，DCM 时 `fb` 可能是旧值，不适合直接记录分析。
+- 旧 `ff/fb` 全局调试变量已删除；DCM 诊断改看 `dcm10k` 里的 trim、overV、correction。
 
 风险：
 
@@ -399,9 +428,9 @@ dcm_correction = i_ref_ramped * 0.004f;
 - 已关闭慢速累加 trim，避免启动和快切过程引入新的过流/过压耦合。
 - 后续不要继续把所有问题都归到 DCM，23Ω/33Ω/43Ω 快切更多是 `i_ref_ramped` 升降速度和状态切换问题。
 
-### 4.10 DCM 判定写了宏但没用
+### 4.10 DCM 判定阈值已提取为宏
 
-现状：
+原始现状：
 
 ```text
 #define I_DCM_BOUNDARY 3.0f
@@ -410,10 +439,10 @@ if (i_input < 3.0f && duty_cycle < (duty_ff + 0.01f))
 else if (i_input > 4.0f)
 ```
 
-问题：
+2026-05-27 已处理：
 
-- `I_DCM_BOUNDARY` 没用。
-- 3.0A、4.0A、0.01f 是散落魔法值。
+- 未使用的 `I_DCM_BOUNDARY` 已删除，避免误以为代码正在使用该宏。
+- 实际 DCM 判定里的 `3.0A`、`4.0A`、`0.01 duty` 已分别提取为 `DCDC_DCM_ENTER_CURRENT_A`、`DCDC_DCM_EXIT_CURRENT_A`、`DCDC_DCM_DUTY_FF_MARGIN`，数值保持不变。
 
 风险：
 
@@ -451,14 +480,14 @@ duty_ff += VOLT_DROP_COMP * v_input_change;
 
 建议：
 
-- 先记录 `v_input_change`、`duty_ff`、`duty_cycle1x`。
+- 先记录 `v_input_change`、`duty_ff`、`duty_cycle`。
 - 如果确认输入跌落时输出也掉压，再评估是否调整补偿符号或直接取消动态补偿。
 
 优先级：P2。
 
-### 4.12 duty 限幅和 TIM 周期存在魔法值
+### 4.12 duty 限幅和 TIM 周期可读性
 
-现状：
+原始现状：
 
 ```text
 DUTY_MAX = 0.75f
@@ -466,10 +495,13 @@ DUTY_MIN = 0.05f
 __HAL_TIM_SET_COMPARE(..., duty_cycle * 279.0f)
 ```
 
-问题：
+2026-05-27 已处理：
 
-- `DUTY_MAX` 注释写 85%，实际是 75%。
-- `279.0f` 没有宏名。
+- `DUTY_MAX` 注释已修正为 0.75，不再写 85%。
+- `279.0f` 已改为从 TIM3 当前 ARR 读取，不再在 DCDC 控制里写死 CubeMX 生成值。
+
+剩余问题：
+
 - 停机过程中如果还没有进入 `DCDC_Stop()`，`DUTY_MIN = 0.05f` 可能让 duty 不容易真正降到 0。
 
 建议：
@@ -525,7 +557,7 @@ __HAL_TIM_SET_COMPARE(..., duty_cycle * 279.0f)
 
 ### 4.15 启动 PWM 顺序可以更保守
 
-现状：
+原始现状：
 
 ```text
 HAL_TIM_PWM_Start(&htim3, TIM_CHANNEL_3);
@@ -544,7 +576,12 @@ __HAL_TIM_SET_COMPARE(&htim3, TIM_CHANNEL_3, 0);
 再 HAL_TIM_PWM_Start(...)
 ```
 
-优先级：P2。
+当前状态：
+
+- 2026-05-26 已按建议修改为先清 CCR 再启动 PWM。
+- 默认启动、停机后启动、复位后启动复测无异常。
+
+优先级：P2，当前阶段已完成。
 
 ### 4.16 `DCDC_Stop()` 没有完整清运行状态
 
@@ -612,9 +649,11 @@ if (!g_sys_data.enable_cmd || g_sys_data.error_code != DCDC_OK)
 
 ### 4.18 `update_system_data()` 在 DCDC ISR 里调用
 
-现状：
+原始现状：
 
 `DCDC_Control_ISR()` 每 20 次调用一次 `update_system_data()`，约 500Hz。
+
+2026-05-27 已处理：`DCDC_TEST_Driver.c` 已删除该调用，`update_system_data()` 保留在 `main.c` 主循环路径，由低频/主循环侧继续刷新 UI/Modbus 缓存。
 
 问题：
 
@@ -669,18 +708,19 @@ DCDC_SetCurrentLoopParams()
 
 优先级：P3。
 
-### 4.21 项目里同时存在 `DCDC_Driver.c` 和 `DCDC_TEST_Driver.c`
+### 4.21 项目里曾同时存在 `DCDC_Driver.c` 和 `DCDC_TEST_Driver.c`
 
-现状：
+原始现状：
 
 - Keil 工程里两个文件都参与编译。
 - 真实运行入口是 `DCDC_TEST_Driver.c` 的 `DCDC_Control_ISR()`。
 - `DCDC_Driver.c` 里有历史控制函数，容易误导。
 
-建议：
+2026-05-27 已处理：
 
-- 不要现在删除。
-- 在优化文档和提示词里明确：当前真实 DCDC 主控是 `DCDC_TEST_Driver.c`。
+- 用户确认 `DCDC_Driver.c/h` 是老代码后，已删除历史 `DCDC_Driver.c/h`。
+- 当前 DCDC 主控只看 `DCDC_TEST_Driver.c/h` 和 TIM5 调用链。
+- Keil 工程当前引用的是 `DCDC_TEST_Driver.c`。
 - 后续架构线程如果要整理，只做标注，不做大清理。
 
 优先级：P3。
@@ -693,9 +733,9 @@ DCDC_SetCurrentLoopParams()
 DCDC_DEFAULT_TARGET_VOLTAGE_V = 48.0f
 DCDC_TARGET_VOLTAGE_MAX_V = 54.0f
 V_BUS_MAX_LINIT = DCDC_TARGET_VOLTAGE_MAX_V + 8.0f = 62.0f
-I_MAX_LIMIT = 6.0f
+I_MAX_LIMIT = 14.0f
 gDcdcTargetVoltage = DCDC_DEFAULT_TARGET_VOLTAGE_V
-gDcdcInputCurrentLimit = 6.0f
+gDcdcInputCurrentLimit = 8.0f
 DCDC_SetTargets() 接收 TargetVoltage/TargetCurrent 请求，DCDC内部再限幅和变化率限制后同步到运行目标
 LEB 只屏蔽控制用电流样本，不再 return 整个 ISR
 ADC_Process_DCDC_FastData()
@@ -768,9 +808,10 @@ TargetVoltage
 TargetCurrent
 i_ref_target
 i_ref_ramped
-duty_cycle1x
-ff
-fb
+duty_cycle
+gDcmVoltageTrimDbg
+gDcmOverVoltageDbg
+gDcmCorrectionDbg
 ```
 
 ### P1：解决最影响稳定性的控制问题
@@ -802,7 +843,7 @@ fb
 - `update_system_data()` 从 DCDC ISR 移到低频任务。
 - `fabs` 改 `fabsf`。
 - 清理未实现头文件接口。
-- 标注 `DCDC_Driver.c` 是历史文件，避免误改。
+- 历史 `DCDC_Driver.c/h` 已删除，避免误改。
 - 评估 PWM 同步 ADC，但不要第一步就做。
 
 ## 7. ADC 采样优化路线
@@ -905,7 +946,7 @@ gDcdcInputCurrentLimit
 ```text
 DCDC_Current_IN
 i_ref_ramped
-duty_cycle1x
+duty_cycle
 system_state
 ```
 
@@ -1009,15 +1050,15 @@ Vout target = 48V
    - gDcdcInputCurrentLimit
    - I_MAX_LIMIT
 7. 最新决策：外部只暴露 `DCDC_SetTargets(targetVoltage, inputCurrentLimit)` 一个目标设置接口；当前有效调用点主要是 `modbus_registers.c`，`host_handle.c` 和 `flash_helper.c` 是待移除遗留逻辑，不作为当前 DCDC 设计依据。
-8. 启动 duty 限速逻辑曾经写反，当前已做临时修正；但启动状态机仍需整理，`SYS_STARTUP` 分支可能挡住 `SYS_RUN_CC` 判断。
+8. 启动 duty 限速逻辑曾经写反，当前已做临时修正；2026-05-24 已补 `SYS_STARTUP -> SYS_RUN_CV / SYS_RUN_CC` 连续确认逻辑，待现场验证切换时机。
 9. DCM 轻载分支曾经主要是 duty_ff + dcm_correction，输出高于目标时缺少足够电压反馈；当前已用 `dcmVoltageTrim` 初步验证并改善轻载偏高。
 10. CV/CC 切换直接用 i_input，没有迟滞和连续计数，容易被采样尖峰影响。
 11. 输入电压动态补偿 duty_ff += VOLT_DROP_COMP * v_input_change 的方向需要示波器和变量记录确认。
 12. 保护计数注释和 10kHz 实际时间不一致，过流/过压 >15 次约 1.6ms，不是 5ms。
 13. DCDC_Stop() 没有完整清 i_ref_ramped、v_ref_soft、skip_cnt、保护计数、g_sys_data.is_running、DCM 状态。
-14. DCDC_Start() 当前先 HAL_TIM_PWM_Start 再清 compare，后续建议改成先清 compare 再启动 PWM。
+14. DCDC_Start() 已改成先清 compare 再启动 PWM，2026-05-26 默认启动、停机后启动、复位后启动复测无异常。
 15. update_system_data() 在 DCDC ISR 内 500Hz 调用，中期建议移到低频任务。
-16. DCDC_TEST_Driver.h 声明了未实现接口，DCDC_Driver.c 也是历史文件，注意不要误改。
+16. DCDC_TEST_Driver.h 未实现接口已清理，历史 DCDC_Driver.c/h 已删除，当前只看 DCDC_TEST_Driver.c/h。
 17. 2026-05-21 已增加负载快切验证补丁：输出过压时快速降低 `i_ref_ramped`，输出欠压且输入电流有余量时快速提高 `i_ref_ramped`。
 18. 最新 23Ω/33Ω/43Ω 快切结果已明显改善：23Ω ↔ 33Ω 约 `47.35V ~ 50.15V`，33Ω ↔ 43Ω 约 `48V ~ 49V`。
 19. SWO 在电压波动时容易断连，现场验证优先看串口 CSV，例如 `C:\Users\qianjin.chen\Downloads\NTP012_run_*.csv`。
@@ -1027,7 +1068,7 @@ Vout target = 48V
 P0：
 - 增加可观测性，低频记录 DCDC 关键变量，不在 10kHz ISR 里连续 SWO 打印。
 - 实现局部 LEB/电流样本去尖峰：不 return 整个 ISR，只让电流环和模式判断使用可信电流。
-- 继续整理启动状态机：带载启动碰到输入限流时应能进入 `SYS_RUN_CC`，输出接近目标且电流较低时进入 `SYS_RUN_CV`。
+- 验证启动状态机：带载启动碰到最终输入限流时应能进入 `SYS_RUN_CC`，输出接近目标且电流较低时进入 `SYS_RUN_CV`。
 
 P1：
 - 统一目标电压来源：外部调用 `DCDC_SetTargets()` 提交请求，DCDC 内部限幅后同步为运行目标，让启动、前馈、电压环用同一个运行目标。
@@ -1047,7 +1088,7 @@ P3：
 - update_system_data 从 DCDC ISR 移到低频任务。
 - fabs 改 fabsf。
 - 清理未实现头文件接口或补实现。
-- 标注 DCDC_Driver.c 为历史文件，避免误改。
+- 历史 DCDC_Driver.c/h 已删除，后续只看 DCDC_TEST_Driver.c/h。
 
 输出要求：
 - 先给分析结论，不直接改代码。
@@ -1062,7 +1103,7 @@ P3：
 - 不建议直接把 ADC2 改成 PWM 触发。
 - 不建议直接提高过压阈值来掩盖控制问题。
 - 不建议直接大改 PID 架构。
-- 不建议删除 `DCDC_Driver.c` 或大规模整理工程文件。
+- 不建议大规模整理工程文件。
 - 不建议把 SWO 打印放进 10kHz ISR 连续输出。
 
 ## 12. 待确认点
@@ -1071,11 +1112,11 @@ P3：
 - 验证 `DCDC_SetTargets()` 是否已经覆盖现场所有有效目标写入路径。
 - 验证 `TargetVoltage/TargetCurrent` 经 `DCDC_SetTargets()` 后，是否正确进入 DCDC 请求目标。
 - `V_BUS_TARGET` 后续是否只保留为默认值，不再参与运行时动态目标。
-- `SYS_STARTUP` 是否应该允许直接进入 `SYS_RUN_CC`，以及进入/退出条件是否需要连续计数。
+- 验证 `SYS_STARTUP -> SYS_RUN_CC / SYS_RUN_CV` 连续确认条件是否合适，重点看 48V/5A/23Ω 和 54V/10A/23Ω 的启动日志。
 - ADC 电流尖峰相对 PWM 边沿的位置。
 - 局部 LEB 消隐 1 个周期还是 2 个周期更合适。
 - 48V 启动失败时，先触发的是输入电流、输出过压、输入欠压，还是 duty 爬升过快。
-- DCM 模式下 `fb` 是否需要拆成独立的 DCM 调试量。
+- DCM 模式后续不再看旧 `fb`，改看 `dcm10k` 相关诊断量。
 - 输入电压动态补偿符号是否确实符合现场波形。
 - 负载快切补丁当前参数是否作为长期基线：过压快降 `100A/s`、欠压快升 `20A/s`、触发死区均为 `2V`。
 
@@ -1088,7 +1129,7 @@ P3：
 ```text
 1. 明确 `gDcdcTargetVoltage` 和 `gDcdcInputCurrentLimit` 的运行来源。
 2. 统一 `DCDC_SetTargets()` 到 DCDC 运行目标的同步路径。
-3. 梳理 SYS_STARTUP -> SYS_RUN_CV / SYS_RUN_CC 的状态切换条件。
+3. 验证 SYS_STARTUP -> SYS_RUN_CV / SYS_RUN_CC 的状态切换条件。
 ```
 
 这 3 件事对当前阶段最直接：

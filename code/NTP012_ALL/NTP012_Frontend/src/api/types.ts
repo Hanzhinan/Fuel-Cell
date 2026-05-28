@@ -67,6 +67,23 @@ export interface IntegratedTrendData {
   series: IntegratedTrendSeries[];
 }
 
+export interface EnduranceObservationData {
+  targetVoltageText: string;
+  targetCurrentText: string;
+  currentPowerText: string;
+  temperatureRiseText: string;
+  thermalMarginText: string;
+  judgementText: string;
+  judgementTone: "wait" | "ok" | "warn" | "bad";
+  judgementNote: string;
+  powerStability: number;
+  heatSafety: number;
+  categories: string[];
+  powerSeries: number[];
+  temperatureSeries: number[];
+  decayIndex: number;
+}
+
 export interface HistoryAxis {
   name: string;
   min: number;

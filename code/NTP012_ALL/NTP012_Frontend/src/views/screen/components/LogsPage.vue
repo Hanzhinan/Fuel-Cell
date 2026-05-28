@@ -7,6 +7,7 @@
       </div>
       <div class="tool-row">
         <button class="log-tool time-range" type="button" :disabled="!hasImportedCsv" :title="hasImportedCsv ? '切回当前运行记录' : '当前显示本次运行记录'" @click="emit('clearImportedCsv')"><el-icon><Calendar /></el-icon><span>{{ hasImportedCsv ? '查看当前运行' : '当前运行' }}</span></button>
+        <button class="log-tool" type="button" :disabled="!canClearCsv" title="清空当前运行 CSV 记录" @click="emit('clearRuntimeCsv')"><el-icon><Delete /></el-icon><span>清理CSV</span></button>
         <button class="log-tool" type="button" :disabled="!canExportCsv" title="保存当前运行记录为 CSV" @click="emit('exportCsv')"><el-icon><Download /></el-icon><span>导出CSV</span></button>
         <button class="log-tool" type="button" disabled title="功能待接入"><el-icon><Upload /></el-icon><span>导出诊断包</span></button>
         <button class="log-tool" type="button" title="导入历史 CSV 并回放" @click="openCsvPicker"><el-icon><FolderOpened /></el-icon><span>载入CSV</span></button>
@@ -41,7 +42,7 @@
 import { ElIcon } from 'element-plus/es/components/icon/index.mjs';
 import 'element-plus/theme-chalk/base.css';
 import 'element-plus/theme-chalk/el-icon.css';
-import { Calendar, Download, FolderOpened, Upload } from '@element-plus/icons-vue';
+import { Calendar, Delete, Download, FolderOpened, Upload } from '@element-plus/icons-vue';
 import { defineAsyncComponent, ref, type Component } from 'vue';
 import type { ModbusRealtimeSnapshot } from '../../../api/deviceApi';
 import type { HistoryTrendData, LogFilterKey, TableRow, TimelineItem } from '../../../api/types';
@@ -63,6 +64,7 @@ defineProps<{
   filteredTimeline: TimelineItem[];
   snapshotRows: TableRow[];
   historyTrend: HistoryTrendData;
+  canClearCsv: boolean;
   canExportCsv: boolean;
   hasImportedCsv: boolean;
   realtimeSnapshot: ModbusRealtimeSnapshot | null;
@@ -77,6 +79,7 @@ const emit = defineEmits<{
   exportCsv: [];
   importCsv: [file: File];
   clearImportedCsv: [];
+  clearRuntimeCsv: [];
 }>();
 
 const csvInputRef = ref<HTMLInputElement | null>(null);

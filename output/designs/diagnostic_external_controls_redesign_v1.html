@@ -1,0 +1,503 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Diagnostic External Controls Redesign</title>
+  <style>
+    :root {
+      --blue: #2473ff;
+      --ink: #14213d;
+      --muted: #74839b;
+      --line: #dfe8f5;
+      --soft: #f6f9fe;
+      --green: #18b978;
+      --orange: #f59e0b;
+      --red: #ef4444;
+      --purple: #7c3aed;
+      font-family: "Microsoft YaHei", "PingFang SC", Arial, sans-serif;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      width: 2048px;
+      height: 944px;
+      overflow: hidden;
+      color: var(--ink);
+      background:
+        linear-gradient(rgba(231, 239, 251, .62) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(231, 239, 251, .62) 1px, transparent 1px),
+        #f7fbff;
+      background-size: 34px 34px;
+    }
+    .topbar {
+      height: 70px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 24px;
+      background: rgba(255, 255, 255, .92);
+      border-bottom: 1px solid var(--line);
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      font-weight: 900;
+    }
+    .logo {
+      width: 46px;
+      height: 52px;
+      display: grid;
+      place-items: center;
+      color: #0f1f3d;
+      font-weight: 900;
+      background: #fff;
+      clip-path: polygon(50% 0, 95% 25%, 95% 75%, 50% 100%, 5% 75%, 5% 25%);
+      border: 1px solid #cbd8ea;
+      box-shadow: 0 8px 22px rgba(20, 56, 102, .08);
+    }
+    .brand h1 {
+      margin: 0;
+      font-size: 23px;
+      line-height: 1;
+    }
+    .brand p {
+      margin: 8px 0 0;
+      color: #63718a;
+      font-size: 12px;
+      letter-spacing: 6px;
+    }
+    .status-pills {
+      display: flex;
+      gap: 10px;
+      align-items: center;
+      color: #44546f;
+      font-size: 13px;
+      font-weight: 800;
+    }
+    .status-pills span {
+      padding: 9px 16px;
+      border: 1px solid var(--line);
+      border-radius: 999px;
+      background: #fff;
+    }
+    .shell {
+      height: calc(100% - 70px);
+      display: grid;
+      grid-template-columns: 134px minmax(0, 1fr);
+      gap: 12px;
+      padding: 12px 14px 48px;
+    }
+    .dock {
+      display: grid;
+      grid-template-rows: repeat(4, 68px) 1fr 32px;
+      gap: 14px;
+      padding: 12px;
+      border: 1px solid var(--line);
+      border-radius: 16px;
+      background: rgba(255, 255, 255, .9);
+    }
+    .dock button {
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      background: #fff;
+      color: #34425f;
+      font-size: 24px;
+      font-weight: 900;
+    }
+    .dock button.active {
+      color: var(--blue);
+      border-color: #8bb8ff;
+      box-shadow: inset 3px 0 0 var(--blue);
+    }
+    .page {
+      min-width: 0;
+      overflow: hidden;
+      border: 1px solid var(--line);
+      border-radius: 18px;
+      background: rgba(255,255,255,.88);
+    }
+    .tabs {
+      height: 54px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 14px;
+      border-bottom: 1px solid #edf3fb;
+    }
+    .tabs span {
+      min-width: 102px;
+      text-align: center;
+      padding: 8px 16px;
+      border: 1px solid var(--line);
+      border-radius: 9px;
+      background: #fff;
+      font-weight: 900;
+    }
+    .tabs .active {
+      color: #0f3578;
+      border-color: #75adff;
+      box-shadow: 0 2px 0 var(--blue);
+    }
+    .page-head {
+      display: grid;
+      grid-template-columns: 245px minmax(0, 1fr) 470px;
+      align-items: center;
+      gap: 16px;
+      padding: 12px 16px 10px;
+    }
+    .page-title h2 {
+      margin: 0;
+      font-size: 23px;
+      line-height: 1.1;
+    }
+    .page-title p {
+      margin: 6px 0 0;
+      color: var(--muted);
+      font-size: 13px;
+    }
+    .manual-strip {
+      height: 42px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      justify-self: start;
+      max-width: 720px;
+      padding: 6px 9px;
+      border: 1px solid #dce8f7;
+      border-radius: 14px;
+      background: linear-gradient(180deg, #ffffff 0%, #f8fbff 100%);
+      box-shadow: 0 10px 24px rgba(32, 71, 126, .06);
+    }
+    .manual-kicker {
+      display: grid;
+      gap: 1px;
+      min-width: 70px;
+      padding: 0 8px 0 4px;
+      border-right: 1px solid #e2eaf5;
+    }
+    .manual-kicker b {
+      color: #22324f;
+      font-size: 12px;
+      line-height: 1.1;
+    }
+    .manual-kicker small {
+      color: #8a96aa;
+      font-size: 10px;
+      line-height: 1.1;
+      white-space: nowrap;
+    }
+    .manual-group {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      min-width: 0;
+    }
+    .manual-group label {
+      color: #607087;
+      font-size: 12px;
+      font-weight: 900;
+      white-space: nowrap;
+    }
+    .seg {
+      display: inline-flex;
+      align-items: center;
+      gap: 2px;
+      height: 28px;
+      padding: 2px;
+      border: 1px solid #dce6f2;
+      border-radius: 999px;
+      background: #f4f8fd;
+    }
+    .seg button {
+      height: 22px;
+      min-width: 32px;
+      padding: 0 9px;
+      border: 0;
+      border-radius: 999px;
+      background: transparent;
+      color: #64748b;
+      font-weight: 900;
+      font-size: 12px;
+    }
+    .seg button.on {
+      color: #0f8f5f;
+      background: #e9fbf3;
+      box-shadow: inset 0 0 0 1px #b9efd8;
+    }
+    .seg button.off {
+      color: #334155;
+      background: #fff;
+      box-shadow: inset 0 0 0 1px #d8e3f0;
+    }
+    .fan-presets button {
+      min-width: 40px;
+      color: #475569;
+    }
+    .fan-presets button.active {
+      color: #fff;
+      background: var(--blue);
+      box-shadow: 0 6px 14px rgba(36, 115, 255, .22);
+    }
+    .head-tools {
+      display: flex;
+      justify-content: flex-end;
+      gap: 8px;
+      align-items: center;
+    }
+    .head-tools button {
+      height: 32px;
+      padding: 0 14px;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      background: #fff;
+      color: #748197;
+      font-weight: 900;
+    }
+    .head-tools small {
+      color: #8793a6;
+      font-size: 11px;
+    }
+    .summary {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr)) 470px;
+      gap: 10px;
+      padding: 0 16px 10px;
+    }
+    .stat,
+    .panel {
+      border: 1px solid var(--line);
+      border-radius: 13px;
+      background: rgba(255,255,255,.96);
+      box-shadow: 0 10px 26px rgba(32, 71, 126, .04);
+    }
+    .stat {
+      height: 74px;
+      display: grid;
+      grid-template-columns: 52px minmax(0, 1fr);
+      align-items: center;
+      padding: 10px;
+    }
+    .icon {
+      width: 38px;
+      height: 38px;
+      display: grid;
+      place-items: center;
+      border-radius: 12px;
+      color: var(--blue);
+      background: #eef5ff;
+      font-weight: 900;
+    }
+    .stat span {
+      color: #7c889c;
+      font-size: 12px;
+      font-weight: 900;
+    }
+    .stat strong {
+      display: block;
+      margin-top: 2px;
+      font-size: 18px;
+      line-height: 1;
+    }
+    .startup {
+      height: 74px;
+      padding: 12px 14px;
+      overflow: hidden;
+    }
+    .startup h3,
+    .panel h3 {
+      margin: 0;
+      font-size: 16px;
+    }
+    .steps {
+      display: grid;
+      grid-template-columns: repeat(6, minmax(0, 1fr));
+      gap: 10px;
+      margin-top: 9px;
+      color: #7c889c;
+      font-size: 11px;
+      font-weight: 900;
+      text-align: center;
+    }
+    .charts {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 560px 470px;
+      gap: 10px;
+      padding: 0 16px;
+    }
+    .left-charts {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 520px;
+      gap: 10px;
+    }
+    .chart {
+      height: 315px;
+      padding: 14px;
+    }
+    .chart h3 {
+      margin: 0;
+      font-size: 17px;
+    }
+    .chart p {
+      margin: 4px 0 16px;
+      color: var(--muted);
+      font-size: 12px;
+    }
+    .plot {
+      height: 220px;
+      position: relative;
+      border-bottom: 1px solid #d9e4f2;
+      background:
+        repeating-linear-gradient(to bottom, transparent 0, transparent 29px, #eaf1fa 30px),
+        linear-gradient(#fff, #fff);
+    }
+    .plot svg {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      overflow: visible;
+    }
+    .range {
+      height: 18px;
+      margin: 12px 20px 0;
+      border: 1px solid #cfe0f5;
+      background: #eaf3ff;
+      border-radius: 3px;
+      position: relative;
+    }
+    .range::before,
+    .range::after {
+      content: "";
+      position: absolute;
+      top: -4px;
+      width: 6px;
+      height: 26px;
+      border-radius: 4px;
+      background: var(--blue);
+    }
+    .range::before { left: 6%; }
+    .range::after { right: 4%; }
+    .rightcol {
+      display: grid;
+      gap: 10px;
+    }
+    .side {
+      height: 220px;
+      padding: 14px;
+    }
+    .table-lines {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      margin-top: 14px;
+      border: 1px solid #e6edf6;
+      border-radius: 12px;
+      overflow: hidden;
+    }
+    .table-lines span {
+      min-height: 44px;
+      padding: 9px 12px;
+      border-bottom: 1px solid #e6edf6;
+      color: #66748b;
+      font-size: 12px;
+      font-weight: 900;
+    }
+    .footer {
+      position: absolute;
+      left: 14px;
+      right: 14px;
+      bottom: 10px;
+      height: 42px;
+      display: grid;
+      grid-template-columns: repeat(5, minmax(0, 1fr)) 480px;
+      gap: 10px;
+      padding: 6px;
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      background: rgba(255,255,255,.96);
+    }
+    .footbtn {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 0 16px;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      font-weight: 900;
+    }
+    .target {
+      display: flex;
+      justify-content: flex-end;
+      align-items: center;
+      gap: 14px;
+      font-weight: 900;
+    }
+    .value {
+      min-width: 92px;
+      padding: 7px 12px;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      text-align: center;
+      background: #f8fbff;
+      font-size: 18px;
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="logo">H₂</div>
+      <div>
+        <h1>风氢源科技 <span style="font-size:14px;font-weight:800;margin-left:10px;">氢燃料电池控制系统</span></h1>
+        <p>安全 · 高效 · 智能 · 可靠</p>
+      </div>
+    </div>
+    <div class="status-pills">
+      <span>● 串口/485 未连接</span><span>轮询 0.3s</span><span>2026-05-28 10:33:09</span><span>搜索 参数 / 告警 / 功能</span><span>告警 1</span>
+    </div>
+  </header>
+  <main class="shell">
+    <aside class="dock"><button>⌘</button><button class="active">⌁</button><button>▤</button><button>⚙</button><i></i><button>‹</button></aside>
+    <section class="page">
+      <nav class="tabs"><span>首页</span><span>总览</span><span class="active">诊断 ×</span><span>日志 ×</span><span>设置 ×</span></nav>
+      <div class="page-head">
+        <div class="page-title">
+          <h2>开发诊断</h2>
+          <p>实时曲线 / 启动条件 / 错误码映射 / 保护故障</p>
+        </div>
+        <div class="manual-strip">
+          <div class="manual-kicker"><b>外设调试</b><small>命令状态</small></div>
+          <div class="manual-group"><label>进氢</label><div class="seg"><button>开</button><button class="off">关</button></div></div>
+          <div class="manual-group"><label>排气</label><div class="seg"><button>开</button><button class="off">关</button></div></div>
+          <div class="manual-group fan"><label>风扇</label><div class="seg fan-presets"><button class="active">0%</button><button>30%</button><button>60%</button><button>100%</button></div></div>
+        </div>
+        <div class="head-tools"><button>抓取快照</button><button>暂停刷新</button><button>导出诊断包</button><small>低速链路模式：仅刷新关键诊断量</small></div>
+      </div>
+      <div class="summary">
+        <div class="stat"><div class="icon">□</div><div><span>当前状态</span><strong>SYSTEM_STANDBY</strong></div></div>
+        <div class="stat"><div class="icon" style="color:#f59e0b;background:#fff6e9;">⌛</div><div><span>阻塞点</span><strong>无限塞</strong></div></div>
+        <div class="stat"><div class="icon">◷</div><div><span>状态停留</span><strong>253.2s</strong></div></div>
+        <div class="stat"><div class="icon">→</div><div><span>最近跳转</span><strong>SYSTEM_SELF_TESTING → SYSTEM_STANDBY</strong></div></div>
+        <div class="startup panel"><h3>启动链路追踪</h3><div class="steps"><span>自检完成</span><span>进氢阀打开</span><span>吹扫完成</span><span>电压稳定</span><span>DCDC启动</span><span>运行中</span></div></div>
+      </div>
+      <div class="charts">
+        <div class="left-charts">
+          <article class="panel chart"><h3>电压实时曲线</h3><p>系统电压 / 电堆电压</p><div class="plot"><svg viewBox="0 0 600 220"><path d="M5 115 C80 113 125 116 190 114 S320 116 410 113 S520 116 595 114" stroke="#2473ff" stroke-width="3" fill="none"/><path d="M5 113 C80 111 125 114 190 112 S320 114 410 111 S520 114 595 112" stroke="#7c3aed" stroke-width="3" fill="none"/></svg></div><div class="range"></div></article>
+          <article class="panel chart"><h3>压力/功率趋势</h3><p>供氢压力 / 电堆功率</p><div class="plot"><svg viewBox="0 0 600 220"><path d="M5 90 C150 88 220 91 340 89 S500 92 595 90" stroke="#06b6d4" stroke-width="3" fill="none"/><path d="M5 205 C150 204 230 205 360 204 S500 205 595 204" stroke="#f97316" stroke-width="3" fill="none"/></svg></div><div class="range"></div></article>
+          <article class="panel chart"><h3>电流实时曲线</h3><p>系统电流 / 电堆电流</p><div class="plot"><svg viewBox="0 0 600 220"><path d="M5 194 C80 193 160 194 250 193 S410 194 595 193" stroke="#2473ff" stroke-width="3" fill="none"/><path d="M5 196 C80 196 160 195 250 196 S410 195 595 196" stroke="#7c3aed" stroke-width="3" fill="none"/></svg></div><div class="range"></div></article>
+          <article class="panel chart"><h3>温度/风扇趋势</h3><p>电堆温度 / 风扇占空比</p><div class="plot"><svg viewBox="0 0 600 220"><path d="M5 170 C110 169 230 171 360 170 S500 171 595 170" stroke="#f97316" stroke-width="3" fill="none"/><path d="M5 160 C110 160 230 160 360 160 S500 160 595 160" stroke="#0ea5e9" stroke-width="3" fill="none"/></svg></div><div class="range"></div></article>
+        </div>
+        <aside class="rightcol">
+          <article class="panel side"><h3>故障保护诊断</h3><div class="table-lines"><span>当前代表错误码</span><span>无故障 (0x0000)</span><span>最近历史错误码</span><span>无故障 (0x0000)</span><span>DCDC原始故障码</span><span>无故障 (0x00)</span></div></article>
+          <article class="panel side"><h3>启动条件矩阵</h3><div class="table-lines"><span>电堆电压允许</span><span>阻塞</span><span>供氢压力允许</span><span>通过</span><span>温传自检</span><span>通过</span></div></article>
+        </aside>
+      </div>
+    </section>
+  </main>
+  <footer class="footer">
+    <div class="footbtn">∞ 连接</div><div class="footbtn" style="color:#16a34a;">▶ 开机</div><div class="footbtn" style="color:#ef4444;">◎ 关机</div><div class="footbtn" style="color:#2473ff;">↻ 复位</div><div class="footbtn" style="color:#ef4444;background:#fff4f4;">⦿ 急停</div>
+    <div class="target"><span>目标输出/输入设置</span><span class="value">54 V</span><span class="value">8 A</span><span class="value" style="color:#fff;background:#2473ff;">应用</span></div>
+  </footer>
+</body>
+</html>

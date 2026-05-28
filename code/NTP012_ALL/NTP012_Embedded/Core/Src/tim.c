@@ -22,6 +22,9 @@
 
 /* USER CODE BEGIN 0 */
 
+/* TIM3 周期为 279，比较值 140 约在周期中心；当前用于 ADC3 输入电流定相采样验证，后续可按 duty 动态调整。 */
+#define TIM3_DCDC_ADC3_SAMPLE_COMPARE_TICKS 140U
+
 /* USER CODE END 0 */
 
 TIM_HandleTypeDef htim1;
@@ -146,7 +149,8 @@ void MX_TIM3_Init(void)
   {
     Error_Handler();
   }
-  sMasterConfig.MasterOutputTrigger = TIM_TRGO_RESET;
+  /* TIM3_TRGO 使用 CH4 内部参考信号，给 ADC3 提供 DCDC 输入电流定相采样触发，不影响 CH3 实际 PWM 输出。 */
+  sMasterConfig.MasterOutputTrigger = TIM_TRGO_OC4REF;
   sMasterConfig.MasterSlaveMode = TIM_MASTERSLAVEMODE_DISABLE;
   if (HAL_TIMEx_MasterConfigSynchronization(&htim3, &sMasterConfig) != HAL_OK)
   {
@@ -157,6 +161,15 @@ void MX_TIM3_Init(void)
   sConfigOC.OCPolarity = TIM_OCPOLARITY_HIGH;
   sConfigOC.OCFastMode = TIM_OCFAST_DISABLE;
   if (HAL_TIM_PWM_ConfigChannel(&htim3, &sConfigOC, TIM_CHANNEL_3) != HAL_OK)
+  {
+    Error_Handler();
+  }
+  /* TIM3_CH4 不接 GPIO，只生成 OC4REF 上升沿；ADC3 通过 TIM3_TRGO 在该相位采样输入电流。 */
+  sConfigOC.OCMode = TIM_OCMODE_PWM2;
+  sConfigOC.Pulse = TIM3_DCDC_ADC3_SAMPLE_COMPARE_TICKS;
+  sConfigOC.OCPolarity = TIM_OCPOLARITY_HIGH;
+  sConfigOC.OCFastMode = TIM_OCFAST_DISABLE;
+  if (HAL_TIM_PWM_ConfigChannel(&htim3, &sConfigOC, TIM_CHANNEL_4) != HAL_OK)
   {
     Error_Handler();
   }
@@ -549,7 +562,7 @@ void TIM6_PeriodElapsedCallback(TIM_HandleTypeDef *htim)
 
 }
 
-//�������
+//检测跳变
 uint8_t Time_JumpEdge(uint8_t *front, uint8_t *now)
 {
     if (*front != *now)

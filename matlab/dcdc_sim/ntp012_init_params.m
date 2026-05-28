@@ -6,7 +6,7 @@ ntp012_param = struct();
 
 % 固件控制节拍：来自 DCDC_TEST_Driver.h / DCDC_TEST_Driver.c。
 ntp012_param.Ts = 1e-4;
-ntp012_param.simStopTime = 3.0;
+ntp012_param.simStopTime = 30.0;
 ntp012_param.pwmFreqHz = 100000.0;
 ntp012_param.isrFreqHz = 10000.0;
 ntp012_param.VOLT_LOOP_DIV = 20;
@@ -24,6 +24,17 @@ ntp012_param.vOutMaxProtect = 62.0;
 ntp012_param.iCritical = 20.0;
 ntp012_param.dutyMin = 0.05;
 ntp012_param.dutyMax = 0.75;
+ntp012_param.startupInputPowerInitialW = 24.0;
+ntp012_param.startupInputPowerMaxW = 160.0;
+ntp012_param.startupInputCurrentMinA = 0.2;
+ntp012_param.startupInputPowerRampWPerS = 20.0;
+ntp012_param.startupInputPowerFastRampWPerS = 60.0;
+ntp012_param.startupInputPowerReduceWPerS = 40.0;
+ntp012_param.startupVinFastRampMinV = 18.0;
+ntp012_param.startupVinRampMinV = 15.5;
+ntp012_param.startupVinReduceV = 15.0;
+ntp012_param.startupFastRampUndervoltageV = 3.0;
+ntp012_param.startupPowerCalcMinV = 1.0;
 
 % PFM 轻载跳脉冲参数：与当前底层 DCDC_TEST_Driver.c 保持同一语义。
 % 这里仅用于仿真复刻，不修改底层控制代码。
@@ -31,16 +42,18 @@ ntp012_param.dcmOvDeadbandV = 0.5;
 ntp012_param.dcmOvTrimKp = 0.12;
 ntp012_param.dcmOvTrimMax = 0.16;
 ntp012_param.dcmOvSlowTrimMax = 0.0;
-ntp012_param.pfmOvEnterV = 3.0;
-ntp012_param.pfmOvExitV = 1.0;
+ntp012_param.pfmOvEnterV = 1.0;
+ntp012_param.pfmOvExitV = 0.5;
+ntp012_param.pfmHardOvEnterV = 2.0;
+ntp012_param.pfmHardOvExitV = 0.8;
 ntp012_param.pfmIRefMaxA = 0.3;
 ntp012_param.pfmTrimNearMaxDuty = 0.01;
 ntp012_param.pfmSkipTicks = 2;
-ntp012_param.ovFastDropStartV = 2.0;
-ntp012_param.ovFastDropAPerS = 100.0;
+ntp012_param.ovFastDropStartV = 1.0;
+ntp012_param.ovFastDropAPerS = 300.0;
 ntp012_param.uvFastRiseStartV = 2.0;
 ntp012_param.uvFastRiseMarginA = 0.3;
-ntp012_param.uvFastRiseAPerS = 20.0;
+ntp012_param.uvFastRiseAPerS = 50.0;
 
 % 固件 PID 初值：来自 DCDC_TEST_Driver.c 当前实际运行参数。
 ntp012_param.kpv = 0.001;
@@ -54,6 +67,8 @@ ntp012_param.rL = 2.6e-3;           % L1 DCR 典型值：RSPQ2918-150M 规格书
 ntp012_param.rLMax = 2.86e-3;       % L1 DCR 最大值：用于后续损耗上限工况。
 ntp012_param.inductorIrms = 28.0;   % L1 温升电流：ΔT40℃ 条件。
 ntp012_param.inductorIsat = 21.9;   % L1 饱和电流：电感下降 30% 条件。
+ntp012_param.plantIinClampA = 45.0; % 平均模型输入电流钳位：参考开关级开环模型，避免 DCM/CCM 切换数值尖峰被误当成实物电流。
+ntp012_param.plantIrefMarginA = 3.0; % 平均模型电流裕量：允许 Iin 短时高于 i_ref，避免把控制器限流建成理想硬夹断。
 ntp012_param.Cout = 1520e-6;        % 高压侧暂按 330uF*4 + 100uF*2 合计。
 ntp012_param.ESR_Cout = 35e-3;      % 输出电容组 ESR 文档未给明确值，先按等效占位值，后续用实测修正。
 ntp012_param.Cin = 940e-6;          % 低压侧暂按 470uF*2 合计。
@@ -64,7 +79,7 @@ ntp012_param.capRipple330u63v = 1.65; % 330uF/63V 单颗纹波电流：截图资
 ntp012_param.mosPart = "SP010N07AGTH";
 ntp012_param.diodeMainPart = "MBR2045DT";
 ntp012_param.diodeParallelPart = "SL20100DS";
-ntp012_param.mosCount = 4.0;        % BOM 中 G1~G4 共 4 颗 MOS，平均模型先按并联开关组处理。
+ntp012_param.mosCount = 2.0;        % Boost 电路只使用 2 颗 MOS 并联，另外 2 颗属于 Buck，不参与 Boost 仿真。
 ntp012_param.mosRdsOn25Typ = 6.7e-3; % SP010N07AGTH: Vgs=10V, Id=30A, typ 6.7mOhm。
 ntp012_param.mosRdsOn25Max = 8.5e-3; % SP010N07AGTH: Vgs=10V, Id=30A, max 8.5mOhm。
 ntp012_param.mosRdsOn = 12e-3;      % 工作温度下单颗等效值先按 12mOhm，后续按热实测校准。
@@ -83,16 +98,18 @@ ntp012_param.currentSenseOutR = 36.0;
 ntp012_param.currentSenseOutC = 220e-9;
 ntp012_param.currentSenseOutTau = ntp012_param.currentSenseOutR * ntp012_param.currentSenseOutC;
 
-% 场景时序：默认按实测问题聚焦轻载/PFM，不再使用理想 Vin 硬阶跃，避免平均模型产生不真实电流尖峰。
+% 场景时序：PFM_002 1000Ω轻载工况。
+% 实测记录为 CR 电子负载 1000Ω，目标后续写入54V/10A，用于观察普通PFM和硬PFM是否压住轻载过压。
 t = (0:ntp012_param.Ts:ntp012_param.simStopTime).';
 scn = zeros(numel(t), 7);
-scn(:,1) = 19.6;      % vin，参考 2026-05-21 实测 SWO 中的电堆模拟输入电压。
-scn(:,2) = 60.0;      % rload，先给中轻载，让输出进入恒压附近。
-scn(:,3) = 54.0;      % targetV
-scn(:,4) = 5.0;       % targetI，保持当前 Modbus/UI 默认 5A 输入限流
+scn(:,1) = 19.6;      % vin，参考 PFM_002 现场设置和 SWO vin10 约19.3~19.6V。
+scn(:,2) = 1000.0;    % rload，PFM_002 已确认电子负载可稳定到1000Ω。
+scn(:,3) = 48.0;      % targetV，启动初期沿用DCDC默认48V，随后按上位机写入54V。
+scn(:,4) = 8.0;       % targetI，启动初期沿用DCDC默认8A。
 scn(:,5) = 0.0;       % startCmd
 scn(:,6) = 0.0;       % softStopCmd
 scn(:,7) = 0.0;       % hardStopCmd
 scn(t > 0.02, 5) = 1.0;
-scn(t >= 1.20, 2) = 1000.0;      % 轻载突变：用于观察 DCM/PFM 是否压住目标电压上方漂移。
+scn(t >= 8.00, 3) = 54.0;        % 对齐 PFM_002 中 setT10 a=540 的目标写入。
+scn(t >= 8.00, 4) = 10.0;        % 对齐 PFM_002 中 setT10 b=100 的目标写入。
 scn_data = [t scn];

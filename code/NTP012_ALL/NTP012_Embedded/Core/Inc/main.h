@@ -84,7 +84,6 @@ void Error_Handler(void);
 
 
 /* USER CODE BEGIN Private defines */
-#define MOUDLE_TEST_ENABLE 1
 
 /* USER CODE END Private defines */
 

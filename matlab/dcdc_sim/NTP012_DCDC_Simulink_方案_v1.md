@@ -17,6 +17,91 @@
 
 以上结果说明：PFM 已在模型中触发，但模型还没有校准到能代表真实板子的电流数值。
 
+## 14. CSV_20260527 平均模型电流修正记录
+测试记录来自：`C:\Users\qianjin.chen\Downloads\NTP012_run_20260527_195100.csv`
+
+这次修正只改 MATLAB/Simulink 平均模型，不修改底层固件。  
+问题现象：同一段 CSV 对齐仿真中，旧平均模型输入电流曾出现 `119A` 尖峰；用户已有开关级开环模型 `E:\NTP012\boost\boost.slx`，同类工况电流顶多约 `40A` 多，因此 `119A` 判断为平均功率级数值尖峰，不作为实物电流。
+
+修正内容：
+1. 在 `ntp012_init_params.m` 增加 `plantIinClampA = 45A`，作为平均模型物理上限。
+2. 在 `ntp012_init_params.m` 增加 `plantIrefMarginA = 3A`，允许平均电流短时高于 `i_ref`，但不允许脱离控制器限流太远。
+3. 在 `PlantAvg` 输入中增加上一拍 `i_ref`，用 `min(45A, i_ref + 3A)` 限制平均电感电流。
+4. 同步更新教学版模型，让 `i_ref` 延迟一拍后进入 Boost 平均功率级。
+
+验证结果：
+1. CSV 前 3 秒实测：`Vout max = 48.400V`，`Iin max = 4.500A`
+2. 修正后模型：`Vout max = 48.654V`，`Iin max = 5.886A`
+3. 结论：平均模型电流尖峰已从 `119A` 收敛到接近实测量级；后续可继续用 SWO 的 duty / i_ref / PFM 日志做细调。
+
+## 12. PFM_001 实测对齐记录
+测试记录来自：
+1. CSV：`C:\Users\qianjin.chen\Downloads\NTP012_run_20260524_092304.csv`
+2. SWO：`C:\Users\qianjin.chen\Desktop\swv.log`
+
+实测条件：
+1. `Vin` 设置约 `19.6V`
+2. 目标输出 `54V`
+3. 电子负载为 CR 定阻模式
+4. 负载序列：`23Ω -> 33Ω -> 43Ω -> 53Ω -> 63Ω -> 73Ω -> 83Ω -> 93Ω -> 103Ω -> 113Ω -> 120Ω -> 220Ω`
+5. 现场现象：未触发 DCDC 故障，PFM 有触发，最高输出约 `56.6V`
+
+从 SWO 反查到的关键点：
+1. `DCDC setT10 a=540 b=80`：首次进入 DCDC 的目标为 `54.0V / 8.0A`
+2. `DCDC setT10 a=540 b=100`：后续目标限流被写成 `10.0A`
+3. `DCDC pfm` 在日志中存在，说明新固件已经包含 PFM 打印
+4. SWO 中 `vin10 c` 最高约 `57.0V`
+5. `dcdc_fault_code` 始终为 `0`
+
+注意：现场记录写的是 `TargetCurrent=5A`，但 SWO 进入 DCDC 的实际目标电流是 `8A -> 10A`。  
+因此本模型校准时应优先相信 `DCDC setT10/lim10`，否则仿真会和实测输入功率能力对不上。
+
+当前模型已经把默认场景改为 PFM_001 的压缩工况，并加入负载线性过渡；但模型仍明显高估第一次负载变轻时的过冲：
+1. 模型最高约 `60.9V`
+2. 实测最高约 `56.6~57.0V`
+3. 模型启动阶段 raw 电流尖峰偏假，不能直接用于评价实物过流
+
+结论：PFM_001 已证明底层 PFM 方向有效，实物没有过压保护；但 Simulink 平均功率级仍需继续校准，重点是负载减轻瞬间的能量释放和 DCM/CCM 平均模型切换。
+
+## 13. PFM_002 1000Ω 实测对齐记录
+测试记录来自：
+1. CSV：`C:\Users\qianjin.chen\Downloads\NTP012_run_20260524_102951.csv`
+2. SWO：`C:\Users\qianjin.chen\STMicroelectronics\STM32CubeProgrammer\SWV_Log\swv.log`
+
+实测条件：
+1. `Vin` 设置约 `19.6V`
+2. 目标输出后续写入 `54V`
+3. 目标输入限流后续写入 `10A`
+4. 电子负载为 CR 定阻模式，已能稳定到 `1000Ω`
+
+实测关键结果：
+1. CSV 最高 `system_voltage_v = 59.3V`
+2. SWO 最高 `vin10 c = 591`，即 `59.1V`
+3. CSV 最大 `stack_current_a = 1.8A`
+4. SWO 最大输入电流 `vin10 b = 18`，即 `1.8A`
+5. `dcdc_fault_code = 0`
+6. 普通 PFM 几乎全程 active：`DCDC pfm` active 约 `2170 / 2190`
+7. 硬 PFM 已介入：`DCDC pfmHard` active 约 `686 / 2190`
+8. 最高点附近硬 PFM active，例如 `DCDC pfmHard a=1 b=1 c=44`
+
+当前模型同步项：
+1. 普通 PFM 阈值更新为 `2V / 1V`
+2. 增加硬 PFM 阈值 `5V / 2V`
+3. 默认仿真场景改为 `PFM_002 1000Ω`
+4. 增加 `sim_pfm_hard` 输出和统计
+
+当前模型运行结果：
+1. `VOUT_MAX = 54.381V`
+2. `IIN_RAW_MAX = 5.358A`
+3. `IIN_RAW_1MS_AVG_MAX = 1.916A`
+4. `PFM_ACTIVE_COUNT = 0`
+5. `PFM_HARD_ACTIVE_COUNT = 0`
+
+对比结论：
+1. 模型电流尖峰在 1000Ω 场景下已经不再离谱，电流问题比之前收敛。
+2. 模型没有复现实测 `59V` 轻载上飘，因此也没有触发 PFM。
+3. 下一步模型要补的不是继续调 PFM 阈值，而是补“极轻载下最小补能量、测量滞后或PWM脉冲等效能量”的功率级行为。
+
 ## 2. 本次读取的关键文件
 1. `E:\NTP012_mini\code\NTP012_ALL\NTP012_Embedded\HAL\DCDC_TEST_Driver.c`
 2. `E:\NTP012_mini\code\NTP012_ALL\NTP012_Embedded\HAL\DCDC_TEST_Driver.h`
@@ -127,7 +212,9 @@
 8. 功率 MOS：`SP010N07AGTH`
    - `Rds_on typ = 6.7mΩ @ Vgs=10V, Id=30A`
    - `Rds_on max = 8.5mΩ @ Vgs=10V, Id=30A`
-   - 模型暂按工作温度单颗 `12mΩ`，4颗并联等效 `3mΩ`
+   - 模型暂按工作温度单颗 `12mΩ`
+   - Boost 电路只按 2 颗 MOS 并联，等效 `6mΩ`
+   - 另外 2 颗 MOS 属于 Buck 电路，不参与当前 Boost 仿真
 9. 主二极管/整流器件：`SL20100DS`
    - `Vf typ = 0.55V @ IF=10A, TJ=25℃`
    - `Vf typ = 0.65V @ IF=20A, TJ=25℃`
@@ -165,3 +252,11 @@
 1. 该模型第一版用于算法验证，不用于绝对效率/纹波精度。
 2. `DCDC_TEST_Driver.h` 中部分声明在 `.c` 内未实现，仿真只跟随 `.c` 实际逻辑。
 3. 当前源码中文注释存在编码历史问题，本方案仅按代码行为抽象，不改源码。
+
+## 12. 2026-05-28 DCDC 更新同步点
+1. PFM 阈值同步为：普通 PFM `+1.0V` 进入、`+0.5V` 退出；硬 PFM `+2.0V` 进入、`+0.8V` 退出。
+2. 输出过压快速降流同步为：超过目标 `1.0V` 后按 `300A/s` 降低输入电流参考。
+3. 输出欠压快速升流同步为：低于目标 `2.0V` 且输入电流有余量时按 `50A/s` 升高输入电流参考。
+4. 启动阶段同步为：输入功率从 `24W` 起步，按 Vin 和输出追踪情况在 `20W/s`、`60W/s`、`40W/s回退` 之间调整，最大 `160W`。
+5. 启动阶段硬 PFM 允许介入：如果输出跑在软目标前面并超过硬 PFM 阈值，模型同样把 duty 置零。
+6. ADC3 定相采样和相位扫描属于底层采样诊断，本版 Simulink 只记录为待建模项，暂不放进控制数学模型。

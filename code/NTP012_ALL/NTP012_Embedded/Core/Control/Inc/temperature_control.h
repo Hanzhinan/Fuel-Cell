@@ -8,30 +8,53 @@ extern "C"
 
 #include <stdint.h>
 
-/* ÎÂ¿ØÄ£¿éÍ·ÎÄ¼ş¡£
- * ±¾ÎÄ¼ş¶¨ÒåÎÂ¿ØÔËĞĞÌ¬½á¹¹Ìå£¬ÒÔ¼°¶ÔÍâÌá¹©µÄ³õÊ¼»¯/²½½ø½Ó¿Ú¡£
- * µäĞÍµ÷ÓÃË³ĞòÎª£º
- * 1. ÏµÍ³½øÈëÆô¶¯½×¶ÎÊ±µ÷ÓÃ TemperatureControlInit() Çå¿ÕÀúÊ·×´Ì¬¡£
- * 2. ÏµÍ³ÔËĞĞ½×¶Î°´Ô­½ÚÅÄµ÷ÓÃ TemperatureControlStep() Ö´ĞĞÒ»´ÎÎÂ¿Ø¡£
- * 3. ÎÂ¿ØÄÚ²¿ÈÔÖ±½ÓÏÂ·¢·çÉÈ PWM£¬sys_ctrl.c Ö»¸ºÔğÌá¹©µ±Ç°ÎÂ¶ÈÊäÈë¡£
+/**
+ * @file temperature_control.h
+ * @brief æ¸©æ§æ¨¡å—æ¥å£å£°æ˜ï¼Œè´Ÿè´£ç”µå †æ¸©åº¦ç›®æ ‡ã€PID çŠ¶æ€å’Œé£æ‰‡ PWM è¾“å‡ºã€‚
+ *
+ * è°ƒç”¨å…³ç³»ï¼š
+ * 1. å‚æ•°åˆå§‹åŒ–é˜¶æ®µè°ƒç”¨ TemperatureControlSetTargetTempC() è®¾ç½®æœŸæœ›æ¸©åº¦ã€‚
+ * 2. ç³»ç»Ÿè¿›å…¥å¯åŠ¨é˜¶æ®µæ—¶è°ƒç”¨ TemperatureControlInit() æ¸…ç©º PID å†å²çŠ¶æ€ã€‚
+ * 3. è¿è¡Œ/æŠ¥è­¦é˜¶æ®µå‘¨æœŸè°ƒç”¨ TemperatureControlStep()ï¼Œæ ¹æ®å½“å‰æ¸©åº¦è®¡ç®—é£æ‰‡å ç©ºæ¯”å¹¶ä¸‹å‘ PWMã€‚
  */
 
-/* ÎÂ¿ØÔËĞĞÌ¬½á¹¹Ìå£¬½ö±£´æ¿çÖÜÆÚĞèÒª±£ÁôµÄ×´Ì¬Á¿¡£ */
+#define TEMPERATURE_CONTROL_DEFAULT_TARGET_TEMP_C ((int16_t)28) /* æ¸©æ§é»˜è®¤æœŸæœ›æ¸©åº¦ï¼Œå•ä½ degCã€‚ */
+
+/* æ¸©æ§è¿è¡ŒçŠ¶æ€ï¼šä¿å­˜ PID è®¡ç®—éœ€è¦çš„ç›®æ ‡æ¸©åº¦ã€å®é™…æ¸©åº¦ã€è¯¯å·®ã€ç§¯åˆ†å’Œæœ€è¿‘ä¸€æ¬¡è¾“å‡ºã€‚ */
 typedef struct
 {
-    float setTempC;      /* µ±Ç°Ä¿±êÎÂ¶È£¬µ¥Î»ÉãÊÏ¶È */
-    float actualTempC;   /* µ±Ç°Êµ²âÎÂ¶È£¬µ¥Î»ÉãÊÏ¶È */
-    float errorC;        /* µ±Ç°ÎÂ²î£¬µ¥Î»ÉãÊÏ¶È */
-    float lastErrorC;    /* ÉÏÒ»ÖÜÆÚÎÂ²î£¬µ¥Î»ÉãÊÏ¶È */
-    float integralValue; /* PID »ı·ÖÀÛ¼ÆÖµ£¬ÓÃÓÚÏû³ıÎÈÌ¬Îó²î */
-    uint32_t lastTickMs; /* ÉÏÒ»ÖÜÆÚÖ´ĞĞÊ±¼ä´Á£¬µ¥Î»ºÁÃë */
-    uint8_t dutyPct;     /* ×î½üÒ»´ÎÊä³öµÄ·çÉÈÕ¼¿Õ±È£¬µ¥Î»°Ù·Ö±È */
+    float setTempC;      /* å½“å‰ç›®æ ‡æ¸©åº¦ï¼Œå•ä½ degCã€‚ */
+    float actualTempC;   /* å½“å‰å®é™…æ¸©åº¦ï¼Œå•ä½ degCã€‚ */
+    float errorC;        /* å½“å‰æ¸©å·®ï¼Œå•ä½ degCã€‚ */
+    float lastErrorC;    /* ä¸Šä¸€æ¬¡æ¸©å·®ï¼Œå•ä½ degCã€‚ */
+    float integralValue; /* PID ç§¯åˆ†ç´¯è®¡å€¼ï¼Œç”¨äºæŠ‘åˆ¶é•¿æœŸç¨³æ€è¯¯å·®ã€‚ */
+    uint32_t lastTickMs; /* ä¸Šä¸€æ¬¡ PID æ‰§è¡Œæ—¶é—´ï¼Œå•ä½ msã€‚ */
+    uint8_t dutyPct;     /* æœ€è¿‘ä¸€æ¬¡è¾“å‡ºçš„é£æ‰‡å ç©ºæ¯”ï¼Œå•ä½ç™¾åˆ†æ¯”ã€‚ */
 } TemperatureControlState;
 
-/* ³õÊ¼»¯ÎÂ¿ØÔËĞĞÌ¬£¬»Ö¸´µ½¾É°æ temp_pid_Init() µÄ³õÊ¼×´Ì¬¡£ */
+/**
+ * @brief è®¾ç½®æ¸©æ§ç›®æ ‡æ¸©åº¦ã€‚
+ * @param targetTempC ç›®æ ‡æ¸©åº¦ï¼Œå•ä½ degCã€‚
+ * @return æ— ã€‚
+ * @note æœ¬å‡½æ•°åªæ›´æ–°æ¸©æ§ç›®æ ‡å‚æ•°ï¼Œä¸ç«‹å³æ”¹é£æ‰‡ PWMï¼›ä¸‹ä¸€æ¬¡ TemperatureControlStep() ç”Ÿæ•ˆã€‚
+ */
+void TemperatureControlSetTargetTempC(int16_t targetTempC);
+
+/**
+ * @brief åˆå§‹åŒ–æ¸©æ§çŠ¶æ€ã€‚
+ * @param state æ¸©æ§çŠ¶æ€å¯¹è±¡ï¼Œä¸èƒ½ä¸º NULLã€‚
+ * @return æ— ã€‚
+ * @note è¿›å…¥å¯åŠ¨é˜¶æ®µæ—¶è°ƒç”¨ï¼Œç”¨äºæ¸…ç©ºä¸Šä¸€è½®è¿è¡Œç•™ä¸‹çš„ PID å†å²é‡ã€‚
+ */
 void TemperatureControlInit(TemperatureControlState *state);
 
-/* Ö´ĞĞÒ»´ÎÎÂ¿Ø²½½ø£¬»Ö¸´µ½¾É°æ temp_control() µÄ¿ØÖÆĞĞÎª¡£ */
+/**
+ * @brief æ‰§è¡Œä¸€æ¬¡æ¸©æ§è®¡ç®—å¹¶è¾“å‡ºé£æ‰‡ PWMã€‚
+ * @param state æ¸©æ§çŠ¶æ€å¯¹è±¡ï¼Œä¸èƒ½ä¸º NULLã€‚
+ * @param currentTempC å½“å‰ç”µå †æ¸©åº¦ï¼Œå•ä½ degCã€‚
+ * @return æœ¬æ¬¡è¾“å‡ºçš„é£æ‰‡å ç©ºæ¯”ï¼Œå•ä½ç™¾åˆ†æ¯”ï¼›state ä¸º NULL æ—¶è¿”å› 0ã€‚
+ * @note æœ¬å‡½æ•°å†…éƒ¨ç›´æ¥è°ƒç”¨ PWM_SETState()ï¼Œè°ƒç”¨è€…ä¸éœ€è¦é‡å¤ä¸‹å‘é£æ‰‡ PWMã€‚
+ */
 uint8_t TemperatureControlStep(TemperatureControlState *state, float currentTempC);
 
 #ifdef __cplusplus

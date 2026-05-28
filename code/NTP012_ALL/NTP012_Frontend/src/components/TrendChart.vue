@@ -12,11 +12,19 @@
       </div>
       <div class="trend-actions" aria-label="chart time range">
         <button
+          v-if="props.showPauseControl"
+          type="button"
+          :class="{ 'is-paused': isPaused }"
+          @click="togglePause"
+        >
+          {{ isPaused ? "恢复" : "暂停" }}
+        </button>
+        <button
           v-for="item in enabledRangeOptions"
           :key="item.key"
           type="button"
           :class="{ 'is-active': activeRange === item.key }"
-          @click="activeRange = item.key"
+          @click="setActiveRange(item.key)"
         >
           {{ item.label }}
         </button>
@@ -68,13 +76,21 @@ const props = defineProps<{
   thresholds?: ThresholdLine[];
   rangeKeys?: TrendRangeKey[];
   showDataZoom?: boolean;
+  showPauseControl?: boolean;
+  dynamicYAxis?: boolean;
+  dynamicYAxisLowerPadding?: number;
+  dynamicYAxisUpperPadding?: number;
+  dynamicYAxisPreferZeroFloor?: boolean;
 }>();
 
 const chartEl = ref<HTMLDivElement | null>(null);
 const activeRange = ref<TrendRangeKey>("live");
+const isPaused = ref(false);
 let chart: ECharts | null = null;
 let renderFrame: number | null = null;
+let resizeObserver: ResizeObserver | null = null;
 const zoomRange = ref({ start: 0, end: 100 });
+const zoomTouched = ref(false);
 const allRangeOptions: Array<{ key: TrendRangeKey; label: string; windowMs: number }> = [
   { key: "live", label: "实时", windowMs: 30_000 },
   { key: "1m", label: "1分钟", windowMs: 60_000 },
@@ -93,6 +109,17 @@ const formatAxisTimeLabel = (value: number): string => {
   return `${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
 };
 
+const formatElapsedDuration = (durationMs: number): string => {
+  const safeSeconds = Math.max(0, Math.round(durationMs / 1000));
+  const minutes = Math.floor(safeSeconds / 60);
+  const seconds = safeSeconds % 60;
+  if (minutes <= 0) return `${seconds}s`;
+  const hours = Math.floor(minutes / 60);
+  const restMinutes = minutes % 60;
+  if (hours <= 0) return `${minutes}m${seconds.toString().padStart(2, "0")}s`;
+  return `${hours}h${restMinutes.toString().padStart(2, "0")}m`;
+};
+
 const buildFallbackCategories = (): string[] => {
   const now = Date.now();
   const stepMs = 12_000;
@@ -101,39 +128,149 @@ const buildFallbackCategories = (): string[] => {
   );
 };
 
-const currentRangeWindowMs = computed(() => {
-  const current = enabledRangeOptions.value.find((item) => item.key === activeRange.value);
-  return current?.windowMs ?? 30_000;
-});
+const currentRangeWindowMs = computed(() =>
+  enabledRangeOptions.value.find((item) => item.key === activeRange.value)?.windowMs ?? 30_000,
+);
 
-const displayedIndices = computed(() => {
-  const baseCategories = props.categories.length ? props.categories : buildFallbackCategories();
-  if (!props.timestamps?.length || props.timestamps.length !== baseCategories.length) {
-    return baseCategories.map((_, index) => index);
-  }
-
-  const latestTimestamp = props.timestamps[props.timestamps.length - 1] ?? 0;
-  const cutoffTimestamp = latestTimestamp - currentRangeWindowMs.value;
-  const indices = props.timestamps
-    .map((timestamp, index) => ({ timestamp, index }))
-    .filter((item) => item.timestamp >= cutoffTimestamp)
-    .map((item) => item.index);
-
-  return indices.length ? indices : [baseCategories.length - 1];
-});
-
-const displayedCategories = computed(() => {
-  const baseCategories = props.categories.length
-    ? props.categories
-    : buildFallbackCategories();
-  return displayedIndices.value.map((index) => baseCategories[index] ?? "");
-});
+const displayedCategories = computed(() =>
+  props.categories.length ? props.categories : buildFallbackCategories(),
+);
 
 const displayedSeries = computed(() => {
   return props.series.map((item) => ({
     ...item,
-    data: displayedIndices.value.map((index) => item.data[index] ?? 0),
+    data: displayedCategories.value.map((_, index) => item.data[index] ?? 0),
   }));
+});
+
+const getLatestWindowZoomRange = (): { start: number; end: number } => {
+  const totalCount = displayedCategories.value.length;
+  if (totalCount <= 1) return { start: 0, end: 100 };
+
+  const lastIndex = totalCount - 1;
+  const timestamps = props.timestamps ?? [];
+  if (timestamps.length === totalCount) {
+    const latestTimestamp = timestamps[lastIndex] ?? 0;
+    const cutoffTimestamp = latestTimestamp - currentRangeWindowMs.value;
+    const startIndex = timestamps.findIndex((timestamp) => timestamp >= cutoffTimestamp);
+    const safeStartIndex = startIndex >= 0 ? startIndex : lastIndex;
+    return {
+      start: Number(((safeStartIndex / lastIndex) * 100).toFixed(2)),
+      end: 100,
+    };
+  }
+
+  return { start: 0, end: 100 };
+};
+
+const formatZoomLabel = (value: number | string, valueText?: string): string => {
+  const categories = displayedCategories.value;
+  const timestamps = props.timestamps ?? [];
+  const numericIndex = typeof value === "number" ? Math.round(value) : categories.indexOf(String(value));
+  if (numericIndex < 0 || numericIndex >= categories.length) return valueText ?? String(value);
+
+  if (timestamps.length === categories.length) {
+    const startTimestamp = timestamps[0] ?? 0;
+    const currentTimestamp = timestamps[numericIndex] ?? startTimestamp;
+    return numericIndex === 0 ? "0s" : formatElapsedDuration(currentTimestamp - startTimestamp);
+  }
+
+  return numericIndex === 0 ? "0" : `${numericIndex}`;
+};
+
+const applyActiveRangeZoom = (): void => {
+  if (zoomTouched.value) return;
+  zoomRange.value = getLatestWindowZoomRange();
+};
+
+const setActiveRange = (key: TrendRangeKey): void => {
+  activeRange.value = key;
+  zoomTouched.value = false;
+  applyActiveRangeZoom();
+  scheduleRender();
+};
+
+const getZoomedIndices = (length: number): number[] => {
+  if (length <= 0) return [];
+  const lastIndex = length - 1;
+  const startIndex = Math.max(0, Math.floor((zoomRange.value.start / 100) * lastIndex));
+  const endIndex = Math.min(lastIndex, Math.ceil((zoomRange.value.end / 100) * lastIndex));
+  if (endIndex < startIndex) return [startIndex];
+  return Array.from({ length: endIndex - startIndex + 1 }, (_, index) => startIndex + index);
+};
+
+const zoomedDisplayedSeries = computed(() => {
+  const indices = getZoomedIndices(displayedCategories.value.length);
+  return displayedSeries.value.map((item) => ({
+    ...item,
+    data: indices.map((index) => item.data[index] ?? 0),
+  }));
+});
+
+const getAxisStep = (range: number): number => {
+  if (range <= 3) return 0.5;
+  if (range <= 8) return 1;
+  if (range <= 16) return 2;
+  if (range <= 35) return 5;
+  if (range <= 80) return 10;
+  if (range <= 200) return 20;
+  return 50;
+};
+
+const roundAxisValue = (
+  value: number,
+  step: number,
+  direction: "down" | "up",
+): number => {
+  const ratio = value / step;
+  const rounded = direction === "down" ? Math.floor(ratio) : Math.ceil(ratio);
+  return Number((rounded * step).toFixed(2));
+};
+
+const resolvedYAxis = computed(() => {
+  if (!props.dynamicYAxis) {
+    return {
+      min: props.yMin,
+      max: props.yMax,
+      interval: props.yInterval,
+    };
+  }
+
+  const values = zoomedDisplayedSeries.value
+    .flatMap((series) => series.data)
+    .filter((value) => Number.isFinite(value));
+  if (!values.length) {
+    return {
+      min: props.yMin,
+      max: props.yMax,
+      interval: props.yInterval,
+    };
+  }
+
+  const minValue = Math.min(...values);
+  const maxValue = Math.max(...values);
+  const lowerPadding = props.dynamicYAxisLowerPadding ?? 2;
+  const upperPadding = props.dynamicYAxisUpperPadding ?? 3;
+  let axisMin = minValue - lowerPadding;
+  let axisMax = maxValue + upperPadding;
+
+  if ((props.dynamicYAxisPreferZeroFloor ?? true) && minValue >= 0) {
+    axisMin = Math.max(0, axisMin);
+  }
+
+  const axisStep = getAxisStep(axisMax - axisMin);
+  axisMin = roundAxisValue(axisMin, axisStep, "down");
+  axisMax = roundAxisValue(axisMax, axisStep, "up");
+
+  if (axisMax <= axisMin) {
+    axisMax = Number((axisMin + axisStep).toFixed(2));
+  }
+
+  return {
+    min: axisMin,
+    max: axisMax,
+    interval: axisStep,
+  };
 });
 
 const handleDataZoom = (event: unknown) => {
@@ -144,10 +281,28 @@ const handleDataZoom = (event: unknown) => {
   };
   const range = payload.batch?.[0] ?? payload;
   if (typeof range.start !== "number" || typeof range.end !== "number") return;
-  zoomRange.value = {
+  const nextRange = {
     start: Number(range.start.toFixed(2)),
     end: Number(range.end.toFixed(2)),
   };
+  if (nextRange.start === zoomRange.value.start && nextRange.end === zoomRange.value.end) return;
+  zoomRange.value = {
+    start: nextRange.start,
+    end: nextRange.end,
+  };
+  zoomTouched.value = true;
+};
+
+const togglePause = (): void => {
+  isPaused.value = !isPaused.value;
+  if (isPaused.value && renderFrame != null) {
+    window.cancelAnimationFrame(renderFrame);
+    renderFrame = null;
+    return;
+  }
+  if (!isPaused.value) {
+    scheduleRender();
+  }
 };
 
 const renderChart = () => {
@@ -188,9 +343,9 @@ const renderChart = () => {
               xAxisIndex: 0,
               start: zoomRange.value.start,
               end: zoomRange.value.end,
-              zoomOnMouseWheel: true,
+              zoomOnMouseWheel: false,
               moveOnMouseMove: true,
-              moveOnMouseWheel: true,
+              moveOnMouseWheel: false,
             },
             {
               type: "slider",
@@ -219,6 +374,7 @@ const renderChart = () => {
                 lineStyle: { color: "#1f6dff" },
                 areaStyle: { color: "rgba(31, 109, 255, 0.16)" },
               },
+              labelFormatter: formatZoomLabel,
               textStyle: { color: "#60708a", fontSize: 10 },
             },
           ]
@@ -255,9 +411,9 @@ const renderChart = () => {
     yAxis: {
       type: "value",
       name: props.unit,
-      min: props.yMin,
-      max: props.yMax,
-      interval: props.yInterval,
+      min: resolvedYAxis.value.min,
+      max: resolvedYAxis.value.max,
+      interval: resolvedYAxis.value.interval,
       nameGap: 10,
       nameTextStyle: { color: "#78849c", padding: [0, 0, 4, 0] },
       splitLine: { lineStyle: { color: "#edf2fa" } },
@@ -267,10 +423,10 @@ const renderChart = () => {
       name: item.name,
       type: "line",
       smooth: true,
-      showSymbol: true,
-      symbolSize: 5,
+      showSymbol: false,
+      symbol: "none",
       data: item.data,
-      lineStyle: { width: 2.5 },
+      lineStyle: { width: 2.5, cap: "round", join: "round" },
       markLine: index === 0 && thresholdData?.length ? { symbol: "none", data: thresholdData } : undefined,
     })),
   };
@@ -279,6 +435,7 @@ const renderChart = () => {
 
 const resizeChart = () => chart?.resize();
 const scheduleRender = () => {
+  if (isPaused.value) return;
   if (renderFrame != null) return;
   renderFrame = window.requestAnimationFrame(() => {
     renderFrame = null;
@@ -287,37 +444,69 @@ const scheduleRender = () => {
 };
 
 onMounted(() => {
+  applyActiveRangeZoom();
   renderChart();
+  if (chartEl.value) {
+    resizeObserver = new ResizeObserver(() => {
+      resizeChart();
+    });
+    resizeObserver.observe(chartEl.value);
+  }
   window.addEventListener("resize", resizeChart);
 });
 
 watch(
   () => [
     props.categories,
+    props.timestamps,
     props.series,
     props.thresholds,
     props.yMin,
     props.yMax,
     props.yInterval,
+    props.dynamicYAxis,
+    props.dynamicYAxisLowerPadding,
+    props.dynamicYAxisUpperPadding,
+    props.dynamicYAxisPreferZeroFloor,
     props.rangeKeys,
     props.showDataZoom,
     activeRange.value,
+    zoomRange.value.start,
+    zoomRange.value.end,
   ],
   scheduleRender,
   { deep: true },
 );
 
 watch(
+  () => [
+    props.categories.length,
+    props.categories[0],
+    props.categories[props.categories.length - 1],
+    props.timestamps?.[0],
+    props.timestamps?.[props.timestamps.length - 1],
+    activeRange.value,
+  ],
+  () => {
+    applyActiveRangeZoom();
+    scheduleRender();
+  },
+  { immediate: true },
+);
+
+watch(
   enabledRangeOptions,
   (options) => {
     if (options.some((item) => item.key === activeRange.value)) return;
-    activeRange.value = options[0]?.key ?? "live";
+    setActiveRange(options[0]?.key ?? "live");
   },
   { immediate: true },
 );
 
 onBeforeUnmount(() => {
   window.removeEventListener("resize", resizeChart);
+  resizeObserver?.disconnect();
+  resizeObserver = null;
   if (renderFrame != null) {
     window.cancelAnimationFrame(renderFrame);
   }
@@ -408,6 +597,12 @@ onBeforeUnmount(() => {
   color: #1f6dff;
   background: #eaf2ff;
   font-weight: 700;
+}
+
+.trend-actions .is-paused {
+  color: #d97706;
+  background: #fff7ed;
+  font-weight: 800;
 }
 
 .trend-chart {

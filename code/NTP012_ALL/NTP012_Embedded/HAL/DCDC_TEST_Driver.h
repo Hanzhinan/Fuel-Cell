@@ -81,22 +81,15 @@ extern "C"
      */
     void DCDC_SetTargets(float targetVoltage, float inputCurrentLimit);
 
-    /* ========== 辅助接口与参数整定 ========== */
+    /* ========== 辅助与调试接口 ========== */
 
     /**
-     * @brief 设置运行状态为启动
+     * @brief DCDC低频调试日志任务。
+     * @param 无。
+     * @retval 无。
+     * @note 由系统100ms任务调用，函数内部按500ms节流输出SWO快照；禁止放入10kHz控制中断，避免影响闭环实时性。
      */
-    void DCDC_Status_STARTUP_Set(void);
-
-    /**
-     * @brief 设置电压环PID参数
-     */
-    void DCDC_SetVoltageLoopParams(float Kp, float Ki);
-
-    /**
-     * @brief 设置电流环PID参数
-     */
-    void DCDC_SetCurrentLoopParams(float Kp, float Ki);
+    void DCDC_DebugLogTask_100ms(void);
 
     /**
      * @brief 手动关闭PWM输出

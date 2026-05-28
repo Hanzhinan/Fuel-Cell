@@ -16,7 +16,6 @@
                 "D:\\Program Files\\Keil_v5\\ARM\\ARMCC\\include\\rw",
                 "e:\\NTP012_mini\\code\\NTP012_ALL\\NTP012_Embedded\\MDK-ARM",
                 "e:\\NTP012_mini\\code\\NTP012_ALL\\NTP012_Embedded\\Drivers\\STM32F4xx_HAL_Driver\\Src",
-                "e:\\NTP012_mini\\code\\NTP012_ALL\\NTP012_Embedded\\Test",
                 "e:\\NTP012_mini\\code\\NTP012_ALL\\NTP012_Embedded\\Core\\Control\\Src"
             ],
             "defines": [

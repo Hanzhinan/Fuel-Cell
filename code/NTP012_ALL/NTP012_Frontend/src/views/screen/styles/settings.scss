@@ -146,12 +146,13 @@
 
 .segmented button {
   height: 28px;
-  padding: 0 14px;
+  padding: 0 12px;
   border: 0;
   border-radius: 8px;
   background: transparent;
   color: #51607b;
   font-weight: 800;
+  white-space: nowrap;
 }
 
 .segmented .active {

@@ -130,7 +130,13 @@
             <label>
               <span class="field-label">目标输出电压</span>
               <div class="field-control">
-                <el-input-number v-model="targetVoltage" :min="0" :max="54" :step="0.1" size="large" />
+                <el-input-number
+                  v-model="targetVoltage"
+                  :min="targetVoltageMin"
+                  :max="targetVoltageMax"
+                  :step="0.1"
+                  size="large"
+                />
                 <span class="field-unit">V</span>
               </div>
             </label>
@@ -455,6 +461,8 @@ defineProps<{
   softwareVersionDisplayText: string;
   protocolVersionDisplayText: string;
   configRows: TableRow[];
+  targetVoltageMin: number;
+  targetVoltageMax: number;
 }>();
 
 defineEmits<{

@@ -7,64 +7,64 @@ extern "C" {
 
 #include <stdint.h>
 
-/* Õï¶ÏÊÂ¼şµÈ¼¶£¬ÓÃÓÚÇø·Ö¸æ¾¯Óë±£»¤Í£»ú¡£ */
+/* è¯Šæ–­äº‹ä»¶ç­‰çº§ï¼šç”¨äºåŒºåˆ†æ— äº‹ä»¶ã€å‘Šè­¦å’Œä¿æŠ¤åœæœºã€‚ */
 typedef enum
 {
-    kDiagnosticSeverityNone = 0U,    /* ÎŞÕï¶ÏÊÂ¼ş */
-    kDiagnosticSeverityWarning = 1U, /* ¸æ¾¯ÊÂ¼ş£¬ÏµÍ³¿É¼ÌĞøÔËĞĞ»ò½øÈë¸æ¾¯Ì¬ */
-    kDiagnosticSeverityError = 2U    /* ±£»¤ÊÂ¼ş£¬ÏµÍ³ĞèÒªÖ´ĞĞÍ£»ú±£»¤ */
+    kDiagnosticSeverityNone = 0U,    /* æ— è¯Šæ–­äº‹ä»¶ã€‚ */
+    kDiagnosticSeverityWarning = 1U, /* å‘Šè­¦äº‹ä»¶ï¼Œç³»ç»Ÿå¯ç»§ç»­è¿è¡Œæˆ–è¿›å…¥å‘Šè­¦æ€ã€‚ */
+    kDiagnosticSeverityError = 2U    /* ä¿æŠ¤äº‹ä»¶ï¼Œç³»ç»Ÿéœ€è¦æ‰§è¡Œåœæœºæˆ–ä¿æŠ¤åŠ¨ä½œã€‚ */
 } DiagnosticSeverity;
 
-/* Õï¶ÏÀ´Ô´±àºÅ£¬ÓÃÓÚ±êÊ¶×îºóÒ»´ÎÓÉË­´¥·¢ÁËÊÂ¼ş¡£ */
+/* ä¿æŠ¤æ¥æºç¼–å·ï¼šç”¨äºè®°å½•æœ€åä¸€æ¬¡å‘Šè­¦æˆ–ä¿æŠ¤äº‹ä»¶æ¥è‡ªå“ªä¸ªåˆ¤æ–­å…¥å£ã€‚ */
 typedef enum
 {
-    kDiagnosticProtectNone = 0U,                  /* ÎŞ±£»¤À´Ô´ */
-    kDiagnosticProtectPileOverVoltage = 1U,       /* µç¶ÑÊäÈë¹ıÑ¹ */
-    kDiagnosticProtectPileUnderVoltage = 2U,      /* µç¶ÑÊäÈëÇ·Ñ¹ */
-    kDiagnosticProtectPileOverCurrent = 3U,       /* µç¶ÑÊäÈë¹ıÁ÷ */
-    kDiagnosticProtectPileOverTemp = 4U,          /* µç¶Ñ¹ıÎÂ */
-    kDiagnosticProtectPileUnderTemp = 5U,         /* µç¶ÑµÍÎÂ */
-    kDiagnosticProtectInH2OverPressure = 6U,      /* ½øÇâÑ¹Á¦¹ı¸ß */
-    kDiagnosticProtectInH2UnderPressure = 7U,     /* ½øÇâÑ¹Á¦¹ıµÍ */
-    kDiagnosticProtectBottleH2UnderPressure = 8U, /* ÇâÆ¿Ñ¹Á¦¹ıµÍ */
-    kDiagnosticProtectH2Leak = 9U,                /* ÇâÆøĞ¹Â© */
-    kDiagnosticProtectDcdcOverTemp = 10U,         /* DCDC ¹ıÎÂ */
-    kDiagnosticProtectEnvOverTemp = 11U,          /* »·¾³¹ıÎÂ */
-    kDiagnosticProtectEnvUnderTemp = 12U,         /* »·¾³µÍÎÂ */
-    kDiagnosticProtectDcdcFault = 13U,            /* DCDC Ä£¿é×ÔÉí¹ÊÕÏ */
-    kDiagnosticProtectSelfTestPileTemp = 20U,     /* ×Ô¼ì½×¶Îµç¶ÑÎÂ¶È´«¸ĞÆ÷Òì³£ */
-    kDiagnosticProtectSelfTestInH2Press = 21U,    /* ×Ô¼ì½×¶Î½øÇâÑ¹Á¦´«¸ĞÆ÷Òì³£ */
-    kDiagnosticProtectSelfTestBottleH2Press = 22U,/* ×Ô¼ì½×¶ÎÇâÆ¿Ñ¹Á¦´«¸ĞÆ÷Òì³£ */
-    kDiagnosticProtectSelfTestEnvTemp = 23U       /* ×Ô¼ì½×¶Î»·¾³ÎÂ¶È´«¸ĞÆ÷Òì³£ */
+    kDiagnosticProtectNone = 0U,                  /* æ— ä¿æŠ¤æ¥æºã€‚ */
+    kDiagnosticProtectPileOverVoltage = 1U,       /* ç”µå †è¿‡å‹ã€‚ */
+    kDiagnosticProtectPileUnderVoltage = 2U,      /* ç”µå †æ¬ å‹ã€‚ */
+    kDiagnosticProtectPileOverCurrent = 3U,       /* ç”µå †è¿‡æµã€‚ */
+    kDiagnosticProtectPileOverTemp = 4U,          /* ç”µå †è¿‡æ¸©ã€‚ */
+    kDiagnosticProtectPileUnderTemp = 5U,         /* ç”µå †ä½æ¸©ã€‚ */
+    kDiagnosticProtectInH2OverPressure = 6U,      /* è¿›æ°¢è¿‡å‹ã€‚ */
+    kDiagnosticProtectInH2UnderPressure = 7U,     /* è¿›æ°¢æ¬ å‹ã€‚ */
+    kDiagnosticProtectBottleH2UnderPressure = 8U, /* æ°¢ç“¶æ¬ å‹ï¼Œå½“å‰ç¡¬ä»¶æœªå¯ç”¨ï¼Œä»…ä¿ç•™å…¼å®¹ã€‚ */
+    kDiagnosticProtectH2Leak = 9U,                /* æ°¢æ³„æ¼ï¼Œå½“å‰ç¡¬ä»¶æœªå¯ç”¨ï¼Œä»…ä¿ç•™å…¼å®¹ã€‚ */
+    kDiagnosticProtectDcdcOverTemp = 10U,         /* DCDC è¿‡æ¸©ã€‚ */
+    kDiagnosticProtectEnvOverTemp = 11U,          /* ç¯å¢ƒè¿‡æ¸©ã€‚ */
+    kDiagnosticProtectEnvUnderTemp = 12U,         /* ç¯å¢ƒä½æ¸©ã€‚ */
+    kDiagnosticProtectDcdcFault = 13U,            /* DCDC æ¨¡å—æ•…éšœã€‚ */
+    kDiagnosticProtectSelfTestPileTemp = 20U,     /* è‡ªæ£€é˜¶æ®µç”µå †æ¸©åº¦ä¼ æ„Ÿå™¨å¼‚å¸¸ã€‚ */
+    kDiagnosticProtectSelfTestInH2Press = 21U,    /* è‡ªæ£€é˜¶æ®µè¿›æ°¢å‹åŠ›ä¼ æ„Ÿå™¨å¼‚å¸¸ã€‚ */
+    kDiagnosticProtectSelfTestBottleH2Press = 22U,/* è‡ªæ£€é˜¶æ®µæ°¢ç“¶å‹åŠ›ä¼ æ„Ÿå™¨å¼‚å¸¸ï¼Œå½“å‰ç¡¬ä»¶æœªå¯ç”¨ï¼Œä»…ä¿ç•™å…¼å®¹ã€‚ */
+    kDiagnosticProtectSelfTestEnvTemp = 23U       /* è‡ªæ£€é˜¶æ®µç¯å¢ƒæ¸©åº¦ä¼ æ„Ÿå™¨å¼‚å¸¸ã€‚ */
 } DiagnosticProtectId;
 
-/* ×î½üÒ»´Î¸æ¾¯»ò±£»¤´¥·¢Ê±µÄÏÖ³¡¿ìÕÕ¡£ */
+/* è¯Šæ–­å¿«ç…§ï¼šè®°å½•æœ€åä¸€æ¬¡å‘Šè­¦æˆ–ä¿æŠ¤è§¦å‘æ—¶çš„ç°åœºæ•°æ®ã€‚ */
 typedef struct
 {
-    uint32_t tickMs;              /* ×î½üÒ»´ÎÊÂ¼ş´¥·¢Ê±µÄÏµÍ³ºÁÃë¼ÆÊı */
-    uint8_t currentStatus;        /* µ±Ç°ÏµÍ³×´Ì¬£¬À´Ô´ÓÚ BAT_realtimeInfo.systemStatus */
-    uint8_t lastStatus;           /* ÉÏÒ»´ÎÏµÍ³×´Ì¬£¬ÓÃÓÚ×·×Ù×´Ì¬Ìø×ª */
-    uint8_t activeBugNumber;      /* µ±Ç°ÕıÔÚÉúĞ§µÄ´íÎóÂë */
-    uint8_t lastBugNumber;        /* ×î½üÒ»´ÎÊÂ¼ş¼ÇÂ¼µÄ´íÎóÂë */
-    uint8_t dcdcFaultCode;        /* ×î½üÒ»´Î²É¼¯µ½µÄ DCDC ¹ÊÕÏÂë */
-    uint8_t severity;             /* ×î½üÒ»´ÎÊÂ¼şµÈ¼¶£¬¼û DiagnosticSeverity */
-    uint16_t protectId;           /* ×î½üÒ»´ÎÊÂ¼şÀ´Ô´£¬¼û DiagnosticProtectId */
-    uint16_t triggerCount;        /* ÉÏµçºóÊÂ¼şÀÛ¼Æ´¥·¢´ÎÊı */
-    uint16_t pileVoltage10x;      /* ÊÂ¼ş´¥·¢Ê±µç¶ÑÊäÈëµçÑ¹£¬µ¥Î» 0.1V */
-    uint16_t pileCurrent10x;      /* ÊÂ¼ş´¥·¢Ê±µç¶ÑÊäÈëµçÁ÷£¬µ¥Î» 0.1A */
-    uint16_t dcVoltage10x;        /* ÊÂ¼ş´¥·¢Ê± DCDC Êä³öµçÑ¹£¬µ¥Î» 0.1V */
-    uint16_t dcCurrent10x;        /* ÊÂ¼ş´¥·¢Ê± DCDC Êä³öµçÁ÷£¬µ¥Î» 0.1A */
-    int16_t pileTempC;            /* ÊÂ¼ş´¥·¢Ê±µç¶ÑÎÂ¶È£¬µ¥Î» C */
-    int16_t dcTempC;              /* ÊÂ¼ş´¥·¢Ê± DCDC ÎÂ¶È£¬µ¥Î» C */
-    int16_t envTempC;             /* ÊÂ¼ş´¥·¢Ê±»·¾³ÎÂ¶È£¬µ¥Î» C */
-    uint16_t inH2Pressure10x;     /* ÊÂ¼ş´¥·¢Ê±½øÇâÑ¹Á¦£¬µ¥Î» 0.1kPa */
-    uint16_t bottleH2Pressure10x; /* ÊÂ¼ş´¥·¢Ê±ÇâÆ¿Ñ¹Á¦£¬µ¥Î» 0.1kPa */
+    uint32_t tickMs;              /* æœ€è¿‘ä¸€æ¬¡äº‹ä»¶è§¦å‘æ—¶çš„ç³»ç»Ÿ tickï¼Œå•ä½ msã€‚ */
+    uint8_t currentStatus;        /* å½“å‰ç³»ç»ŸçŠ¶æ€ï¼Œæ¥æºäº BAT_realtimeInfo.systemStatusã€‚ */
+    uint8_t lastStatus;           /* ä¸Šä¸€æ¬¡ç³»ç»ŸçŠ¶æ€ï¼Œç”¨äºè¿½è¸ªçŠ¶æ€è·³è½¬ã€‚ */
+    uint8_t activeBugNumber;      /* å½“å‰ä»ç„¶æœ‰æ•ˆçš„é”™è¯¯ç ã€‚ */
+    uint8_t lastBugNumber;        /* æœ€è¿‘ä¸€æ¬¡äº‹ä»¶è®°å½•çš„é”™è¯¯ç ã€‚ */
+    uint8_t dcdcFaultCode;        /* æœ€è¿‘ä¸€æ¬¡é‡‡é›†åˆ°çš„ DCDC æ•…éšœç ã€‚ */
+    uint8_t severity;             /* æœ€è¿‘ä¸€æ¬¡äº‹ä»¶ç­‰çº§ï¼Œè§ DiagnosticSeverityã€‚ */
+    uint16_t protectId;           /* æœ€è¿‘ä¸€æ¬¡äº‹ä»¶æ¥æºï¼Œè§ DiagnosticProtectIdã€‚ */
+    uint16_t triggerCount;        /* ä¸Šç”µåçš„äº‹ä»¶ç´¯è®¡è§¦å‘æ¬¡æ•°ã€‚ */
+    uint16_t pileVoltage10x;      /* äº‹ä»¶è§¦å‘æ—¶ç”µå †ç”µå‹ï¼Œå•ä½ 0.1Vã€‚ */
+    uint16_t pileCurrent10x;      /* äº‹ä»¶è§¦å‘æ—¶ç”µå †ç”µæµï¼Œå•ä½ 0.1Aã€‚ */
+    uint16_t dcVoltage10x;        /* äº‹ä»¶è§¦å‘æ—¶ DCDC è¾“å‡ºç”µå‹ï¼Œå•ä½ 0.1Vã€‚ */
+    uint16_t dcCurrent10x;        /* äº‹ä»¶è§¦å‘æ—¶ DCDC è¾“å‡ºç”µæµï¼Œå•ä½ 0.1Aã€‚ */
+    int16_t pileTempC;            /* äº‹ä»¶è§¦å‘æ—¶ç”µå †æ¸©åº¦ï¼Œå•ä½ Cã€‚ */
+    int16_t dcTempC;              /* äº‹ä»¶è§¦å‘æ—¶ DCDC æ¸©åº¦ï¼Œå•ä½ Cã€‚ */
+    int16_t envTempC;             /* äº‹ä»¶è§¦å‘æ—¶ç¯å¢ƒæ¸©åº¦ï¼Œå•ä½ Cã€‚ */
+    uint16_t inH2Pressure10x;     /* äº‹ä»¶è§¦å‘æ—¶è¿›æ°¢å‹åŠ›ï¼Œå•ä½ 0.1kPaã€‚ */
+    uint16_t bottleH2Pressure10x; /* äº‹ä»¶è§¦å‘æ—¶æ°¢ç“¶å‹åŠ›ï¼Œå•ä½ 0.1kPaï¼Œå½“å‰ç¡¬ä»¶æœªå¯ç”¨ï¼Œä»…ä¿ç•™å…¼å®¹ã€‚ */
 } DiagnosticInfo;
 
-void DiagnosticInit(void); /* ³õÊ¼»¯Õï¶Ï»º´æ */
-void DiagnosticSyncStatus(void); /* Í¬²½µ±Ç°×´Ì¬ÓëÉÏÒ»×´Ì¬ */
-void DiagnosticRecordEvent(DiagnosticProtectId protectId, DiagnosticSeverity severity, uint8_t bugNumber); /* ¼ÇÂ¼ÊÂ¼ş¿ìÕÕ */
-void DiagnosticGetInfo(DiagnosticInfo *info); /* »ñÈ¡Õï¶Ï¿ìÕÕ¸±±¾ */
+void DiagnosticInit(void); /* åˆå§‹åŒ–è¯Šæ–­å¿«ç…§ã€‚ */
+void DiagnosticSyncStatus(void); /* åŒæ­¥å½“å‰çŠ¶æ€å’Œä¸Šä¸€çŠ¶æ€ã€‚ */
+void DiagnosticRecordEvent(DiagnosticProtectId protectId, DiagnosticSeverity severity, uint8_t bugNumber); /* è®°å½•ä¸€æ¬¡è¯Šæ–­äº‹ä»¶ã€‚ */
+void DiagnosticGetInfo(DiagnosticInfo *info); /* è·å–è¯Šæ–­å¿«ç…§å‰¯æœ¬ã€‚ */
 
 #ifdef __cplusplus
 }

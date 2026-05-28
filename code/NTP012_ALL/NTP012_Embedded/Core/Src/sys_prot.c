@@ -62,6 +62,12 @@ static uint8_t ProtectionEval_IsProtectStatus(uint8_t status)
             (status == SYSTEM_STARTUP_FAILURE)) ? 1U : 0U;
 }
 
+/* 判断当前状态是否允许执行运行态保护评估。 */
+static uint8_t ProtectionEval_IsRuntimeProtectStatus(uint8_t status)
+{
+    return ((status == SYSTEM_RUNNING) || (status == SYSTEM_ALARM)) ? 1U : 0U;
+}
+
 static uint16_t ProtectionEval_GetFaultBitFromExternalCode(uint16_t faultCode);
 static uint16_t ProtectionEval_GetFaultBitFromDcdcCode(uint16_t dcdcFaultCode);
 
@@ -596,14 +602,15 @@ static void ProtectionSelfTest_RunStep(void)
 /* 更新新保护结果，并把新旧保护链差异写入环形 trace。 */
 void ProtectionEval_UpdateTrace(void)
 {
-    ProtectionEvalResult newResult = ProtectionEval_EvaluateNow(); /* 新保护层本周期评估结果 */
+    ProtectionEvalResult newResult = {0U}; /* 新保护层本周期评估结果 */
     uint16_t oldFaultCode = System_ParaStructure.BugNumber; /* 旧保护链当前故障码 */
     uint16_t oldDcdcFault = (uint16_t)DCDC_Fault_num; /* 旧保护链 DCDC 故障码 */
     uint8_t oldSystemStatus = (uint8_t)BAT_realtimeInfo.systemStatus; /* 旧状态机当前状态 */
     uint16_t mismatchReason = PROTECTION_MISMATCH_NONE; /* 新旧保护链差异原因 */
     uint8_t index = gProtectionTraceIndex; /* 本次写入的环形缓冲下标 */
     uint8_t oldProtect = ProtectionEval_IsProtectStatus(oldSystemStatus); /* 旧状态机是否处于保护状态 */
-    uint8_t compareValid = ProtectionEval_IsCompareValid(); /* 只接控制板/电源单测时为 0 */
+    uint8_t runtimeProtectStatus = ProtectionEval_IsRuntimeProtectStatus(oldSystemStatus); /* 当前状态是否会调用旧保护链 */
+    uint8_t compareValid = ((ProtectionEval_IsCompareValid() != 0U) && (runtimeProtectStatus != 0U)) ? 1U : 0U; /* 非运行/报警态不做保护影子评估 */
     static uint16_t lastLoggedOldFaultCode = 0xFFFFU; /* SWO 对比摘要用：避免每周期刷屏 */
     static uint16_t lastLoggedNewFaultCode = 0xFFFFU;
     static uint16_t lastLoggedOldDcdcFault = 0xFFFFU;
@@ -619,25 +626,39 @@ void ProtectionEval_UpdateTrace(void)
     ProtectionSelfTest_RunStep();
 #endif
 
-    /* 先比较主故障码，再比较 DCDC 故障码，最后比较保护动作方向。 */
-    if (oldFaultCode != newResult.faultCode)
+    if (compareValid != 0U)
     {
-        mismatchReason = PROTECTION_MISMATCH_FAULT_CODE;
-    }
-    else if (oldDcdcFault != newResult.dcdcFaultCode)
-    {
-        mismatchReason = PROTECTION_MISMATCH_DCDC_FAULT;
-    }
-    else if ((oldProtect != 0U) && (newResult.action < PROTECTION_ACTION_SHUTDOWN_SYSTEM))
-    {
-        mismatchReason = PROTECTION_MISMATCH_OLD_PROTECT_NEW_NONE;
-    }
-    else if ((oldProtect == 0U) && (newResult.action >= PROTECTION_ACTION_SHUTDOWN_SYSTEM))
-    {
-        mismatchReason = PROTECTION_MISMATCH_NEW_PROTECT_OLD_NONE;
+        /*
+         * 旧保护链只在运行/报警态调用 Pile_Protect()。
+         * 影子保护必须跟随相同状态边界，否则待机时会凭未建立的电堆电压/氢压生成伪故障。
+         */
+        newResult = ProtectionEval_EvaluateNow();
+
+        /* 先比较主故障码，再比较 DCDC 故障码，最后比较保护动作方向。 */
+        if (oldFaultCode != newResult.faultCode)
+        {
+            mismatchReason = PROTECTION_MISMATCH_FAULT_CODE;
+        }
+        else if (oldDcdcFault != newResult.dcdcFaultCode)
+        {
+            mismatchReason = PROTECTION_MISMATCH_DCDC_FAULT;
+        }
+        else if ((oldProtect != 0U) && (newResult.action < PROTECTION_ACTION_SHUTDOWN_SYSTEM))
+        {
+            mismatchReason = PROTECTION_MISMATCH_OLD_PROTECT_NEW_NONE;
+        }
+        else if ((oldProtect == 0U) && (newResult.action >= PROTECTION_ACTION_SHUTDOWN_SYSTEM))
+        {
+            mismatchReason = PROTECTION_MISMATCH_NEW_PROTECT_OLD_NONE;
+        }
+        else
+        {
+        }
     }
     else
     {
+        /* 未进入运行/报警态时，新保护层输出保持无故障，避免把启动条件不足当作保护故障。 */
+        mismatchReason = PROTECTION_MISMATCH_NONE;
     }
 
     gProtectionCompareValid = compareValid;
@@ -973,14 +994,6 @@ void Pile_Protect(void)
         }
     }
 
-#if (NTP012_H2_CYLINDER_SOC_ENABLE != 0U)
-    /* 氢瓶余量保护只在真实接入氢瓶余量/瓶压闭环时启用，避免无硬件时误报 HyCylinderReplace。 */
-    if (BAT_realtimeInfo.Hy_SOC < 10U)
-    {
-        BAT_realtimeInfo.systemState = 1;
-        BAT_realtimeInfo.FcuErrCode = HyCylinderReplace;
-    }
-#endif
 }
 
 /* 电堆温度传感器自检：检测温度采样是否处于合理范围。 */

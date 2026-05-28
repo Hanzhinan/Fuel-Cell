@@ -8,6 +8,13 @@
       <div class="integrated-toolbar" aria-label="综合趋势曲线模式">
         <button
           type="button"
+          :class="{ 'is-paused': isPaused }"
+          @click="togglePause"
+        >
+          {{ isPaused ? "恢复" : "暂停" }}
+        </button>
+        <button
+          type="button"
           :class="{ 'is-active': mode === 'normalized' }"
           @click="mode = 'normalized'"
         >
@@ -88,6 +95,10 @@ interface RealGroupConfig {
   min: number;
   max: number;
   interval: number;
+  minSpan: number;
+  lowerPadding: number;
+  upperPadding: number;
+  precision: number;
 }
 
 const props = defineProps<{
@@ -96,12 +107,12 @@ const props = defineProps<{
 }>();
 
 const realGroups: RealGroupConfig[] = [
-  { key: "voltage", name: "电压", unit: "V", min: 0, max: 80, interval: 20 },
-  { key: "current", name: "电流", unit: "A", min: 0, max: 35, interval: 10 },
-  { key: "pressure", name: "供氢压力", unit: "kPa", min: 0, max: 200, interval: 50 },
-  { key: "fan", name: "风扇", unit: "%", min: 0, max: 100, interval: 50 },
-  { key: "power", name: "功率", unit: "W", min: 0, max: 420, interval: 100 },
-  { key: "temperature", name: "温度", unit: "℃", min: 0, max: 100, interval: 50 },
+  { key: "voltage", name: "电压", unit: "V", min: 0, max: 80, interval: 20, minSpan: 4, lowerPadding: 2, upperPadding: 3, precision: 1 },
+  { key: "current", name: "电流", unit: "A", min: 0, max: 35, interval: 10, minSpan: 3, lowerPadding: 1, upperPadding: 1.5, precision: 1 },
+  { key: "pressure", name: "供氢压力", unit: "kPa", min: 0, max: 200, interval: 50, minSpan: 40, lowerPadding: 10, upperPadding: 10, precision: 0 },
+  { key: "fan", name: "风扇", unit: "%", min: 0, max: 100, interval: 50, minSpan: 30, lowerPadding: 8, upperPadding: 8, precision: 0 },
+  { key: "power", name: "功率", unit: "W", min: 0, max: 420, interval: 100, minSpan: 80, lowerPadding: 20, upperPadding: 20, precision: 0 },
+  { key: "temperature", name: "温度", unit: "℃", min: 0, max: 100, interval: 50, minSpan: 20, lowerPadding: 5, upperPadding: 8, precision: 0 },
 ];
 
 const latestCardKeys = [
@@ -114,6 +125,7 @@ const latestCardKeys = [
 
 const chartEl = ref<HTMLDivElement | null>(null);
 const mode = ref<ModeKey>("normalized");
+const isPaused = ref(false);
 const visibleKeys = ref<string[]>([]);
 const knownKeys = ref<string[]>([]);
 const zoomRange = ref({ start: 0, end: 100 });
@@ -172,6 +184,100 @@ const getAxisInterval = (categories: string[]): number => {
 const formatValue = (value: number | undefined, unit: string): string =>
   Number.isFinite(value) ? `${Number(value).toFixed(1)} ${unit}` : `-- ${unit}`;
 
+const roundAxisValue = (value: number, precision: number, direction: "down" | "up"): number => {
+  const factor = 10 ** precision;
+  const rounded = direction === "down"
+    ? Math.floor(value * factor)
+    : Math.ceil(value * factor);
+  return Number((rounded / factor).toFixed(precision));
+};
+
+const formatAxisValue = (value: number, precision: number): string =>
+  precision === 0 ? String(Math.round(value)) : Number(value).toFixed(precision);
+
+const isFiniteNumber = (value: number | undefined): value is number =>
+  typeof value === "number" && Number.isFinite(value);
+
+const formatElapsedDuration = (durationMs: number): string => {
+  const safeSeconds = Math.max(0, Math.round(durationMs / 1000));
+  const minutes = Math.floor(safeSeconds / 60);
+  const seconds = safeSeconds % 60;
+  if (minutes <= 0) return `${seconds}s`;
+  const hours = Math.floor(minutes / 60);
+  const restMinutes = minutes % 60;
+  if (hours <= 0) return `${minutes}m${seconds.toString().padStart(2, "0")}s`;
+  return `${hours}h${restMinutes.toString().padStart(2, "0")}m`;
+};
+
+const formatZoomLabel = (value: number | string, valueText?: string): string => {
+  const categories = props.data.categories;
+  const timestamps = props.data.timestamps ?? [];
+  const numericIndex = typeof value === "number" ? Math.round(value) : categories.indexOf(String(value));
+  if (numericIndex < 0 || numericIndex >= categories.length) return valueText ?? String(value);
+
+  if (timestamps.length === categories.length) {
+    const startTimestamp = timestamps[0] ?? 0;
+    const currentTimestamp = timestamps[numericIndex] ?? startTimestamp;
+    return numericIndex === 0 ? "0s" : formatElapsedDuration(currentTimestamp - startTimestamp);
+  }
+
+  return numericIndex === 0 ? "0" : `${numericIndex}`;
+};
+
+const getZoomedIndices = (length: number): number[] => {
+  if (length <= 0) return [];
+  const lastIndex = length - 1;
+  const startIndex = Math.max(0, Math.floor((zoomRange.value.start / 100) * lastIndex));
+  const endIndex = Math.min(lastIndex, Math.ceil((zoomRange.value.end / 100) * lastIndex));
+  if (endIndex < startIndex) return [startIndex];
+  return Array.from({ length: endIndex - startIndex + 1 }, (_, index) => startIndex + index);
+};
+
+const getDynamicRealAxis = (group: RealGroupConfig) => {
+  const indices = getZoomedIndices(props.data.categories.length);
+  const values = props.data.series
+    .filter((item) => item.group === group.key)
+    .flatMap((item) => indices.map((index) => item.data[index]))
+    .filter(isFiniteNumber);
+
+  if (!values.length) {
+    return {
+      min: group.min,
+      max: group.max,
+      interval: group.interval,
+      minText: formatAxisValue(group.min, group.precision),
+      maxText: formatAxisValue(group.max, group.precision),
+      precision: group.precision,
+    };
+  }
+
+  let axisMin = Math.min(...values) - group.lowerPadding;
+  let axisMax = Math.max(...values) + group.upperPadding;
+  axisMin = Math.max(0, axisMin);
+
+  if (axisMax - axisMin < group.minSpan) {
+    const center = (axisMin + axisMax) / 2;
+    axisMin = Math.max(0, center - group.minSpan / 2);
+    axisMax = axisMin + group.minSpan;
+  }
+
+  axisMin = roundAxisValue(axisMin, group.precision, "down");
+  axisMax = roundAxisValue(axisMax, group.precision, "up");
+  if (axisMax <= axisMin) {
+    axisMax = Number((axisMin + Math.max(group.interval, 1)).toFixed(group.precision));
+  }
+
+  const interval = Number(((axisMax - axisMin) / 2).toFixed(group.precision + 2));
+  return {
+    min: axisMin,
+    max: axisMax,
+    interval,
+    minText: formatAxisValue(axisMin, group.precision),
+    maxText: formatAxisValue(axisMax, group.precision),
+    precision: group.precision,
+  };
+};
+
 const buildFaultMarkLine = (categories: string[]) => {
   if (props.faultCode <= 0 || !categories.length) return undefined;
   return {
@@ -203,10 +309,27 @@ const handleDataZoom = (event: unknown) => {
   };
   const range = payload.batch?.[0] ?? payload;
   if (typeof range.start !== "number" || typeof range.end !== "number") return;
-  zoomRange.value = {
+  const nextRange = {
     start: Number(range.start.toFixed(2)),
     end: Number(range.end.toFixed(2)),
   };
+  if (nextRange.start === zoomRange.value.start && nextRange.end === zoomRange.value.end) return;
+  zoomRange.value = {
+    start: nextRange.start,
+    end: nextRange.end,
+  };
+};
+
+const togglePause = (): void => {
+  isPaused.value = !isPaused.value;
+  if (isPaused.value && renderFrame != null) {
+    window.cancelAnimationFrame(renderFrame);
+    renderFrame = null;
+    return;
+  }
+  if (!isPaused.value) {
+    scheduleRender();
+  }
 };
 
 const buildDataZoom = (xAxisIndex: number | number[]) =>
@@ -217,9 +340,9 @@ const buildDataZoom = (xAxisIndex: number | number[]) =>
           xAxisIndex,
           start: zoomRange.value.start,
           end: zoomRange.value.end,
-          zoomOnMouseWheel: true,
+          zoomOnMouseWheel: false,
           moveOnMouseMove: true,
-          moveOnMouseWheel: true,
+          moveOnMouseWheel: false,
         },
         {
           type: "slider",
@@ -248,6 +371,7 @@ const buildDataZoom = (xAxisIndex: number | number[]) =>
             lineStyle: { color: "#1f6dff" },
             areaStyle: { color: "rgba(31, 109, 255, 0.16)" },
           },
+          labelFormatter: formatZoomLabel,
           textStyle: { color: "#60708a", fontSize: 10 },
         },
       ]
@@ -321,11 +445,13 @@ const buildNormalizedOption = (): EChartsCoreOption => {
       type: "line",
       smooth: true,
       showSymbol: false,
-      symbolSize: 4,
+      symbol: "none",
       data: item.data.map((value) => normalizeValue(value, item.max)),
       lineStyle: {
         width: item.emphasis ? 3.4 : 2.4,
         type: item.dashed ? "dashed" : "solid",
+        cap: "round",
+        join: "round",
       },
       markLine: index === 0 ? faultMarkLine : undefined,
     })),
@@ -389,19 +515,27 @@ const buildRealOption = (): EChartsCoreOption => {
         showMaxLabel: true,
       },
     })),
-    yAxis: realGroups.map((group, index) => ({
-      type: "value",
-      gridIndex: index,
-      name: `${group.name}\n0-${group.max} ${group.unit}`,
-      min: group.min,
-      max: group.max,
-      interval: group.interval,
-      nameLocation: "middle",
-      nameGap: 42,
-      nameTextStyle: { color: "#17233f", fontSize: 12, fontWeight: 800, lineHeight: 18 },
-      axisLabel: { color: "#718096", fontSize: 10 },
-      splitLine: { lineStyle: { color: "#edf2fa" } },
-    })),
+    yAxis: realGroups.map((group, index) => {
+      const axis = getDynamicRealAxis(group);
+      return {
+        type: "value",
+        gridIndex: index,
+        name: `${group.name}\n${axis.minText}-${axis.maxText} ${group.unit}`,
+        min: axis.min,
+        max: axis.max,
+        interval: axis.interval,
+        splitNumber: 2,
+        nameLocation: "middle",
+        nameGap: 42,
+        nameTextStyle: { color: "#17233f", fontSize: 12, fontWeight: 800, lineHeight: 18 },
+        axisLabel: {
+          color: "#718096",
+          fontSize: 10,
+          formatter: (value: number) => formatAxisValue(value, axis.precision),
+        },
+        splitLine: { lineStyle: { color: "#edf2fa" } },
+      };
+    }),
     series: series.map((item, index) => {
       const gridIndex = realGroups.findIndex((group) => group.key === item.group);
       return {
@@ -411,10 +545,13 @@ const buildRealOption = (): EChartsCoreOption => {
         yAxisIndex: gridIndex,
         smooth: true,
         showSymbol: false,
+        symbol: "none",
         data: item.data,
         lineStyle: {
           width: item.emphasis ? 3.2 : 2.2,
           type: item.dashed ? "dashed" : "solid",
+          cap: "round",
+          join: "round",
         },
         markLine: index === 0 ? faultMarkLine : undefined,
       };
@@ -429,13 +566,17 @@ const renderChart = () => {
     chart.on("datazoom", handleDataZoom);
   }
   const option = mode.value === "normalized" ? buildNormalizedOption() : buildRealOption();
-  const modeChanged = renderedMode !== mode.value;
-  chart.setOption(option, modeChanged, true);
+  chart.setOption(option, {
+    notMerge: renderedMode !== mode.value,
+    lazyUpdate: true,
+    replaceMerge: ["series", "legend", "xAxis", "yAxis", "grid"],
+  });
   renderedMode = mode.value;
 };
 
 const resizeChart = () => chart?.resize();
 const scheduleRender = () => {
+  if (isPaused.value) return;
   if (renderFrame != null) return;
   renderFrame = window.requestAnimationFrame(() => {
     renderFrame = null;
@@ -462,7 +603,14 @@ onMounted(() => {
 });
 
 watch(
-  () => [props.data, props.faultCode, mode.value, visibleKeys.value],
+  () => [
+    props.data,
+    props.faultCode,
+    mode.value,
+    visibleKeys.value,
+    zoomRange.value.start,
+    zoomRange.value.end,
+  ],
   async () => {
     await nextTick();
     scheduleRender();
@@ -541,6 +689,12 @@ onBeforeUnmount(() => {
   border-color: #1f6dff;
   background: #1f6dff;
   box-shadow: 0 10px 24px rgba(31, 109, 255, 0.18);
+}
+
+.integrated-toolbar .is-paused {
+  color: #d97706;
+  border-color: #fde7bd;
+  background: #fff7ed;
 }
 
 .integrated-toolbar .fault-window {
