@@ -15,12 +15,10 @@
 #include "dcdc.h"
 #include "gpio.h"
 #include "stm32f4xx_hal.h"
-#include "stmflash.h"
 #include "sys_config.h"
 #include "sys_ctrl.h"
 #include "tim.h"
 #include "usart.h"
-#include "flash_helper.h"
 #include "modbus_registers.h"
 
 /* Modbus 接收缓冲区长度：用于逐字节组装一帧 RTU 请求。 */

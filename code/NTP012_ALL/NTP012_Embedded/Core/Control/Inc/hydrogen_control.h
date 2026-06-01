@@ -12,13 +12,15 @@ extern "C"
 
 /* 氢控/吹扫模块头文件。
  * 本文件定义氢控运行态结构体、运行吹扫参数结构体，以及对外提供的参数设置、
- * 初始化、启动吹扫、运行吹扫、停机吹扫接口。
+ * 初始化、启动吹扫、运行吹扫、停机吹扫和排氢阀统计接口。
  * 典型调用顺序为：
  * 1. 系统初始化阶段可先调用 HydrogenControlSetPurgeParams() 设置当前电堆的吹扫参数。
  * 2. 系统初始化阶段调用 HydrogenControlInit()，清空各吹扫子流程的历史状态。
  * 3. 启动阶段周期调用 HydrogenControlStartBlow()，直到返回 SUCCESS。
  * 4. 运行/告警阶段周期调用 HydrogenControlProcess()。
  * 5. 停机阶段周期调用 HydrogenControlShutBlow()。
+ * 6. UI/诊断读取 HydrogenControlGetPurgeCount() 和 HydrogenControlGetPurgeOpenMs()
+ *    获取排氢阀开启次数和累计开启时间。
  */
 
 #define HYDROGEN_CONTROL_PURGE_PARAM_COUNT 5U /* 运行吹扫参数档位数量，当前保留旧策略的 5 档电流分段。 */
@@ -62,7 +64,17 @@ void HydrogenControlProcess(HydrogenControlState *state);
 /* 执行一次停机吹扫调度，恢复旧版 shutBlow() 的控制行为。 */
 void HydrogenControlShutBlow(HydrogenControlState *state);
 
-/* 执行一次测试模式吹扫调度，恢复旧版 Test_gpio_control_process() 的控制行为。 */
+/* 设置排氢阀命令输出，并统计从关闭到打开的次数和累计打开时间。 */
+void HydrogenControlSetPurgeOutput(uint8_t enable);
+
+/* 复位排氢阀统计值，保留当前排氢阀命令输出状态不变。 */
+void HydrogenControlResetPurgeStats(void);
+
+/* 获取排氢阀从关闭到打开的累计次数，返回值单位为次。 */
+uint32_t HydrogenControlGetPurgeCount(void);
+
+/* 获取排氢阀累计打开时间，返回值单位为 ms。 */
+uint32_t HydrogenControlGetPurgeOpenMs(void);
 
 #ifdef __cplusplus
 }

@@ -27,6 +27,8 @@
 #define CONTROL_COMMAND_PRIORITY_STOP_RESET 3U
 /** 命令优先级：急停命令。 */
 #define CONTROL_COMMAND_PRIORITY_ESTOP 4U
+/** 目标电压/电流命令按 0.1 单位保存，SWO 人读日志除以 10 显示 V/A 整数。 */
+#define CONTROL_COMMAND_VALUE_SCALE_10X 10U
 
 /** 动作槽是否有待处理命令，0=无，1=有。 */
 static uint8_t gControlCommandHasActionPending = 0U;
@@ -298,11 +300,24 @@ static ControlCommandSubmitResult ControlCommand_RecordDuplicate(const ControlCo
     gControlCommandDuplicateCount++;
 
 #if (SWO_LOG_COMMAND_ENABLE != 0U)
-    SWO_LogEvent("CMD",
-                 "duplicate",
-                 (command != (const ControlCommand *)0) ? (uint32_t)command->type : 0U,
-                 (command != (const ControlCommand *)0) ? (uint32_t)command->source : 0U,
-                 gControlCommandDuplicateCount);
+    if ((command != (const ControlCommand *)0) &&
+        (command->type == CONTROL_COMMAND_TYPE_SET_TARGET))
+    {
+        /* CAN 周期帧常被去重，重复目标也打印 V/A，便于现场持续看到 48/10。 */
+        SWO_LogEvent("CMD",
+                     "target_dup",
+                     ((uint32_t)command->targetVoltage10x / CONTROL_COMMAND_VALUE_SCALE_10X),
+                     ((uint32_t)command->inputCurrent10x / CONTROL_COMMAND_VALUE_SCALE_10X),
+                     gControlCommandDuplicateCount);
+    }
+    else
+    {
+        SWO_LogEvent("CMD",
+                     "duplicate",
+                     (command != (const ControlCommand *)0) ? (uint32_t)command->type : 0U,
+                     (command != (const ControlCommand *)0) ? (uint32_t)command->source : 0U,
+                     gControlCommandDuplicateCount);
+    }
 #endif
 
     return CONTROL_COMMAND_SUBMIT_DUPLICATE;
@@ -376,9 +391,9 @@ static ControlCommandSubmitResult ControlCommand_AcceptTarget(const ControlComma
 #if (SWO_LOG_COMMAND_ENABLE != 0U)
     SWO_LogEvent("CMD",
                  "target_accept",
-                 (uint32_t)accepted.source,
-                 (uint32_t)accepted.targetVoltage10x,
-                 (uint32_t)accepted.inputCurrent10x);
+                 ((uint32_t)accepted.targetVoltage10x / CONTROL_COMMAND_VALUE_SCALE_10X),
+                 ((uint32_t)accepted.inputCurrent10x / CONTROL_COMMAND_VALUE_SCALE_10X),
+                 accepted.sequence);
 #endif
 
     return CONTROL_COMMAND_SUBMIT_ACCEPTED;

@@ -61,10 +61,6 @@ void Error_Handler(void);
 #define FAN_PWM_OUT_GPIO_Port GPIOE
 #define CTL_PWM_OUT_Pin GPIO_PIN_14
 #define CTL_PWM_OUT_GPIO_Port GPIOE
-#define FAN_TACH_IN_Pin GPIO_PIN_12
-#define FAN_TACH_IN_GPIO_Port GPIOD
-#define BLOWER_TACH_IN_Pin GPIO_PIN_13
-#define BLOWER_TACH_IN_GPIO_Port GPIOD
 #define DC_BOOST_Pin GPIO_PIN_8
 #define DC_BOOST_GPIO_Port GPIOC
 #define TX_485_Pin GPIO_PIN_9
@@ -73,12 +69,11 @@ void Error_Handler(void);
 #define RX_485_GPIO_Port GPIOA
 #define RS485_DIR_Pin GPIO_PIN_11
 #define RS485_DIR_GPIO_Port GPIOA
+/* 当前真实控制输出只保留进氢阀、排氢阀和风扇使能引脚，未接硬件不再保留专用命名。 */
 #define HSD_INH2_Pin GPIO_PIN_5
 #define HSD_INH2_GPIO_Port GPIOB
 #define HSD_OUTH2_Pin GPIO_PIN_6
 #define HSD_OUTH2_GPIO_Port GPIOB
-#define HSD_HEATING_FILM_Pin GPIO_PIN_7
-#define HSD_HEATING_FILM_GPIO_Port GPIOB
 #define DC_FAN_ENABLE_Pin GPIO_PIN_8
 #define DC_FAN_ENABLE_GPIO_Port GPIOB
 

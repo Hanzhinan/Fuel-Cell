@@ -22,15 +22,12 @@
 #include "control_limits.h"
 #include "dcConfig.h"
 #include "gpio.h"
+#include "hydrogen_control.h"
 #include "stm32f4xx_hal.h"
 #include "sys_ctrl.h"
 #include "swo_log.h"
-
-/* 风扇调试寄存器使用的 PWM 频率：沿用旧调试入口的 25kHz 输出。 */
-#define MODBUS_REGISTER_FAN_PWM_FREQ_HZ 25000U
-
-/* PWM 使能参数：旧 PWM_SETState() 第四个参数非 0 表示启动输出。 */
-#define MODBUS_REGISTER_PWM_ENABLE 1
+#include "temperature_control.h"
+#include "tim.h"
 
 /* UI/CSV 电堆电流显示滤波系数：只用于上传显示，DCDC 控制和保护仍使用原始 DCDC_Current_IN。 */
 #define MODBUS_STACK_CURRENT_DISPLAY_FILTER_ALPHA 0.12f
@@ -41,6 +38,12 @@
 /* UI/CSV 电堆电流诊断打印周期：与 DCDC 快照保持 500ms 量级，便于对齐 SWO 日志且避免刷屏。 */
 #define MODBUS_STACK_CURRENT_DEBUG_LOG_PERIOD_MS 500U
 
+/* 32 位诊断量拆成 Modbus 高低 16 位时使用的低位掩码。 */
+#define MODBUS_U32_LOW_MASK 0xFFFFU
+
+/* 32 位诊断量拆成 Modbus 高低 16 位时使用的高位右移位数。 */
+#define MODBUS_U32_HIGH_SHIFT 16U
+
 /* Modbus 寄存器实时缓存：写保持寄存器和刷新 UI 输入寄存器时共同维护。 */
 SystemData sys_data;
 
@@ -50,7 +53,7 @@ uint8_t DCDC_Test_Contrl_Flag = 0U;
 /* UI 注入开关：用于前端调试时冻结输入寄存器为人工写入值。 */
 static uint16_t gUiInjectEnable = 0U;
 
-/* UI 注入缓存：镜像输入寄存器 0x0001~0x002B，不覆盖版本号。 */
+/* UI 注入缓存：镜像输入寄存器 0x0001~0x002F，不覆盖版本号。 */
 static uint16_t gUiInjectRegisters[REG_UI_INJECT_REGISTER_COUNT] = {0U};
 
 /* UI 注入脏标志：避免重复同步覆盖上位机刚写入的注入值。 */
@@ -76,9 +79,6 @@ static uint32_t gStackCurrentDisplayFilterLastMs = 0U;
 
 /* UI/CSV 电堆电流 SWO 诊断上次打印时间，单位 ms；只影响日志节流，不参与控制。 */
 static uint32_t gStackCurrentDebugLogLastMs = 0U;
-
-/* PWM 驱动记录的当前风扇占空比：这里仅作为 UI 快照来源，不直接控制风扇策略。 */
-extern uint16_t FAN_Duty_Data;
 
 /**
  * @brief 把 Modbus 系统命令映射为统一控制命令类型。
@@ -181,6 +181,18 @@ static void ModbusRegisters_SubmitFanCommandShadow(uint16_t fanDutyPercent)
 }
 
 /**
+ * @brief 执行 Modbus 风扇调试占空比输出。
+ * @param dutyPct 风扇占空比，单位百分比。
+ * @return 无。
+ * @note 频率由 TIM1 初始化固定为 25kHz，这里只使用 HAL 官方接口启动、停止和改 CCR。
+ */
+static void ModbusSetFanDuty(uint16_t dutyPct)
+{
+    /* Modbus 只接收逻辑占空比，具体 PWM 输出由温控模块统一处理。 */
+    TempCtrlSetFanDuty(dutyPct);
+}
+
+/**
  * @brief 提交阀调试影子命令。
  * @param valveMask 有效阀位掩码。
  * @param valveOn 阀命令，0=关，非 0=开。
@@ -248,7 +260,14 @@ static void ModbusRegisters_ExecuteSystemCommand(SystemCommand cmd)
     case CMD_POWERON:
         /* 开机命令仍只写旧启动入口，具体阶段切换交给状态机处理。 */
         sys_data.system_status = STATUS_RUNNING;
-        BAT_realtimeInfo.systemStatus = SYSTEM_STANDBY;
+        if (BAT_realtimeInfo.systemStatus != SYSTEM_STARTUP_FAILURE)
+        {
+            /*
+             * 普通待机开机沿用旧入口；启动失败态必须保留状态，让状态机
+             * 在 SYSTEM_STARTUP_FAILURE 分支里按人工重试流程重新启动。
+             */
+            BAT_realtimeInfo.systemStatus = SYSTEM_STANDBY;
+        }
         ui_reset_reason = UI_RESET_REASON_NONE;
         System_Start = SYS_START_CMD_POWER_ON;
         break;
@@ -422,7 +441,7 @@ uint8_t ModbusRegisters_IsControlHoldingRange(uint16_t startAddr, uint16_t regCo
  * @param startAddr 起始寄存器地址。
  * @param regCount 请求寄存器数量。
  * @return 1 表示合法，0 表示越界或数量为 0。
- * @note UI 注入区只用于调试，必须整体落在 0x0100~0x012B 内。
+ * @note UI 注入区只用于调试，必须整体落在 0x0100~0x012F 内。
  */
 uint8_t ModbusRegisters_IsUiInjectHoldingRange(uint16_t startAddr, uint16_t regCount)
 {
@@ -549,14 +568,12 @@ void ModbusRegisters_SetHoldingValue(uint16_t regAddr, uint16_t regValue)
         /* 寄存器单位固定为 0.1V，不恢复旧请求功率语义。 */
         sys_data.target_output_voltage_10x = regValue;
         TargetVoltage = ((float)regValue) * 0.1f;
-        motor_vol = regValue;
         break;
 
     case REG_SYS_INPUT_CURRENT_10X:
         /* 寄存器单位固定为 0.1A，上位机写入值直接作为输入电流目标。 */
         sys_data.input_current_10x = regValue;
         TargetCurrent = ((float)regValue) * 0.1f;
-        motor_cur = regValue;
         break;
 
     case REG_INLET_VALVE_CONTRL:
@@ -577,22 +594,15 @@ void ModbusRegisters_SetHoldingValue(uint16_t regAddr, uint16_t regValue)
     case REG_EXHAUST_VALVE_CONTRL:
         /* 调试寄存器只表示命令输出，排气阀无反馈。 */
         sys_data.exhaust_valve_in = regValue;
-        if (regValue != 0U)
-        {
-            HSD_H2out_ctrl_ENABLE;
-        }
-        else
-        {
-            HSD_H2out_ctrl_DISABLE;
-        }
+        HydrogenControlSetPurgeOutput((regValue != 0U) ? 1U : 0U);
         ModbusRegisters_SubmitValveCommandShadow((uint16_t)CONTROL_COMMAND_VALVE_MASK_PURGE,
                                                  regValue);
         break;
 
     case REG_FAN_CONTRL:
-        /* 风扇调试命令沿用旧 PWM 参数，不改变温控策略的正式入口。 */
+        /* 风扇调试命令只改 TIM1_CH1 占空比，不改变温控策略的正式入口。 */
         sys_data.fan_ctrl = regValue;
-        PWM_SETState(PWM_FAN_ctrl1, MODBUS_REGISTER_FAN_PWM_FREQ_HZ, regValue, MODBUS_REGISTER_PWM_ENABLE);
+        ModbusSetFanDuty(regValue);
         ModbusRegisters_SubmitFanCommandShadow(regValue);
         break;
 
@@ -678,8 +688,8 @@ void ModbusRegisters_CommitDcdcTargetsIfTouched(uint16_t startAddr, uint16_t reg
         (current10x != gLastCommittedDcdcInputCurrent10x))
     {
         /* 只提交变化后的整组目标；DCDC 内部继续负责限幅、斜坡和控制环使用时机。 */
-        DCDC_SetTargets(((float)voltage10x) * 0.1f,
-                        ((float)current10x) * 0.1f);
+        /* TargetVoltage/TargetCurrent 是系统当前目标值，DCDC 提交也统一使用这两个浮点目标。 */
+        DCDC_SetTargets(TargetVoltage, TargetCurrent);
 
         gLastCommittedDcdcTargetVoltage10x = voltage10x;
         gLastCommittedDcdcInputCurrent10x = current10x;
@@ -736,7 +746,8 @@ static uint16_t ModbusRegisters_GetUiLiveValue(uint16_t regAddr,
     case REG_UI_LAST_FAULT_CODE:
         return (uint16_t)g_sys_data.last_error_code;
     case REG_UI_DCDC_FAULT_CODE:
-        return (uint16_t)g_sys_data.error_code;
+        /* UI 当前 DCDC 故障只读显示锁存值；原始 DCDC 内部码可能是上一轮残留。 */
+        return BAT_realtimeInfo.DcErrFlag;
     case REG_UI_PROTECT_SOURCE:
         return g_sys_data.active_protect_source;
     case REG_UI_PROTECTION_TRIGGER_COUNT:
@@ -780,7 +791,8 @@ static uint16_t ModbusRegisters_GetUiLiveValue(uint16_t regAddr,
     case REG_UI_SNAPSHOT_IN_H2_PRESSURE_10X:
         return diagnosticInfo->inH2Pressure10x;
     case REG_UI_SNAPSHOT_BOTTLE_H2_PRESSURE_10X:
-        return diagnosticInfo->bottleH2Pressure10x;
+        /* 保留旧地址但不再绑定诊断结构体，避免氢瓶压力闭环重新进入运行语义。 */
+        return 0U;
     case REG_UI_DEVICE_ID_HIGH:
         return ModbusRegisters_GetDeviceIdHigh();
     case REG_UI_DEVICE_ID_LOW:
@@ -795,6 +807,14 @@ static uint16_t ModbusRegisters_GetUiLiveValue(uint16_t regAddr,
         return g_sys_data.active_fault_bits_low;
     case REG_UI_ACTIVE_FAULT_BITS_HIGH:
         return g_sys_data.active_fault_bits_high;
+    case REG_UI_PURGE_OPEN_COUNT_LOW:
+        return (uint16_t)(HydrogenControlGetPurgeCount() & MODBUS_U32_LOW_MASK);
+    case REG_UI_PURGE_OPEN_COUNT_HIGH:
+        return (uint16_t)((HydrogenControlGetPurgeCount() >> MODBUS_U32_HIGH_SHIFT) & MODBUS_U32_LOW_MASK);
+    case REG_UI_PURGE_OPEN_TIME_MS_LOW:
+        return (uint16_t)(HydrogenControlGetPurgeOpenMs() & MODBUS_U32_LOW_MASK);
+    case REG_UI_PURGE_OPEN_TIME_MS_HIGH:
+        return (uint16_t)((HydrogenControlGetPurgeOpenMs() >> MODBUS_U32_HIGH_SHIFT) & MODBUS_U32_LOW_MASK);
     default:
         return 0U;
     }
@@ -960,5 +980,6 @@ void update_system_data(void)
     sys_data.hydrogen_pressure = ModbusRegisters_ClampFloatToU16(inH2Pressure);
     sys_data.fan_opening = FAN_Duty_Data;
     sys_data.fault_code1 = (uint16_t)g_sys_data.active_error_code;
-    sys_data.fault_code2 = (uint16_t)g_sys_data.error_code;
+    /* 兼容旧快照字段：fault_code2 也使用当前显示锁存值，不直接暴露 DCDC 原始残留码。 */
+    sys_data.fault_code2 = BAT_realtimeInfo.DcErrFlag;
 }

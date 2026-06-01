@@ -29,6 +29,7 @@ extern "C" {
 #include "main.h"
 
 /* USER CODE BEGIN Includes */
+/* HSD 输出宏只保留当前仍被软件引用的真实控制通道，避免不存在硬件被误调用。 */
 #define HSD1_Status HAL_GPIO_ReadPin(HSD_INH2_GPIO_Port, HSD_INH2_Pin)
 #define HSD2_Status HAL_GPIO_ReadPin(HSD_OUTH2_GPIO_Port, HSD_OUTH2_Pin)
 
@@ -38,8 +39,6 @@ extern "C" {
 #define HSD2_DISABLE HAL_GPIO_WritePin(HSD_OUTH2_GPIO_Port, HSD_OUTH2_Pin, GPIO_PIN_RESET)
 #define HSD3_ENABLE HAL_GPIO_WritePin(GPIOB, GPIO_PIN_8, GPIO_PIN_SET)
 #define HSD3_DISABLE HAL_GPIO_WritePin(GPIOB, GPIO_PIN_8, GPIO_PIN_RESET)
-#define HSD4_ENABLE HAL_GPIO_WritePin(GPIOB, GPIO_PIN_7, GPIO_PIN_SET)
-#define HSD4_DISABLE HAL_GPIO_WritePin(GPIOB, GPIO_PIN_7, GPIO_PIN_RESET)
 
 #define DC_FAN_ENABLE ((void)0)
 #define DC_FAN_DISABLE ((void)0)

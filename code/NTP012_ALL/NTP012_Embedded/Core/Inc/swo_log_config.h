@@ -15,24 +15,24 @@
 #define SWO_LOG_GLOBAL_ENABLE 1U
 #endif
 
-/* 一键状态日志：控制启动、状态机、DCDC 状态类低频关键事件。 */
+/* 一键状态日志：打开启动、状态机等低频关键事件，便于联调时确认系统阶段。 */
 #ifndef SWO_LOG_STATE_ENABLE
-#define SWO_LOG_STATE_ENABLE 0U
+#define SWO_LOG_STATE_ENABLE 1U
 #endif
 
-/* 一键物理量日志：控制温度、压力、电压、电流等采样快照类日志。 */
+/* 一键物理量日志：打开温度、压力、电压、电流等低频采样快照，便于和 UI/CSV 对齐。 */
 #ifndef SWO_LOG_PHYSICAL_ENABLE
-#define SWO_LOG_PHYSICAL_ENABLE 0U
+#define SWO_LOG_PHYSICAL_ENABLE 1U
 #endif
 
-/* 一键通信日志：控制 Modbus/485 收发诊断日志，默认关闭以免刷屏。 */
+/* 一键通信日志：打开 Modbus/485 诊断日志，同时 CAN 和命令入口仍由独立开关控制。 */
 #ifndef SWO_LOG_COMM_ENABLE
-#define SWO_LOG_COMM_ENABLE 0U
+#define SWO_LOG_COMM_ENABLE 1U
 #endif
 
-/* 一键保护对比日志：用于验证新旧保护链差异，默认保留低频对比输出。 */
+/* 一键保护对比日志：打开新旧保护链低频对比，便于确认影子保护没有跑偏。 */
 #ifndef SWO_LOG_PROTECT_TRACE_ENABLE
-#define SWO_LOG_PROTECT_TRACE_ENABLE 0U
+#define SWO_LOG_PROTECT_TRACE_ENABLE 1U
 #endif
 
 /* PB3/SWO 引脚配置开关：已有外部初始化时可置 0，避免重复改 GPIO 模式。 */
@@ -65,9 +65,9 @@
 #define SWO_LOG_SYS_CTRL_ENABLE SWO_LOG_STATE_ENABLE
 #endif
 
-/* 保护动作日志默认关闭，避免保护循环中高频重复输出。 */
+/* 保护动作日志：打开保护触发来源和 DCDC 故障关机入口，便于现场定位停机原因。 */
 #ifndef SWO_LOG_PROTECT_ENABLE
-#define SWO_LOG_PROTECT_ENABLE 0U
+#define SWO_LOG_PROTECT_ENABLE 1U
 #endif
 
 /* 新旧保护对比日志跟随保护对比总开关，用于当前保护拆分验证。 */
@@ -85,7 +85,7 @@
 #define SWO_LOG_DCDC_SNAPSHOT_ENABLE 0U
 #endif
 
-/* DCDC 基础快照开关：默认关闭，ADC3相位扫描期间只保留ADC窗口日志，避免SWO丢字粘连。 */
+/* DCDC 基础快照开关：测试时打开，仅输出低频基础量，避免打开详细/ADC相位日志造成刷屏。 */
 #ifndef SWO_LOG_DCDC_BASIC_SNAPSHOT_ENABLE
 #define SWO_LOG_DCDC_BASIC_SNAPSHOT_ENABLE 0U
 #endif

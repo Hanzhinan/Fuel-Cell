@@ -1,4 +1,5 @@
 #include "ADC_Driver.h"
+#include "sys_ctrl.h"
 /**********************************************************获取电堆电瓶电压电流值-DMA-start-***********************************************************/
 
 /**
@@ -29,6 +30,12 @@
 #define ADC_PRESSURE_SCALE_KPA 0.10072f
 #define ADC_PRESSURE_OFFSET_KPA 18.75f
 #define ADC_SENSOR_INVALID_TEMP_C 200.0f
+
+/* ADC 参考电压，进氢压力传感器自检电压缓存按该值从原始码换算。 */
+#define ADC_RAW_REF_V 5.0f
+
+/* 12bit ADC 满量程原始码，用于把原始采样值换算为传感器输出电压。 */
+#define ADC_RAW_FULL_SCALE 4095.0f
 #define ADC_VOLTAGE_SCALE_V 0.03164f
 #define ADC_CURRENT_SCALE_A 0.008059f
 #define ADC_ADC2_RAW_INDEX(channel) ((uint8_t)((channel) - ADC1_CHANNEL_COUNT))
@@ -139,26 +146,6 @@ static float adcPhysicalValues[ADC_FILTER_BUFFER_SIZE];
  * @brief 实际物理量滤波后的值
  */
 static float adcPhysicalFilteredValues[ADC_FILTER_BUFFER_SIZE];
-
-int16_t Get_SC_Temp(uint8_t Channel)
-{
-	if (Channel == SC_FCtemp)
-		return Pile_Temperature;
-	else if (Channel == SC_AMtemp)
-		return DC_Temperature;
-	else
-		return 0;
-}
-
-float Get_SC_Voltage(uint8_t Channel)
-{
-	if (Channel == SC_Press_H2)
-	{
-		return (adcAllValues[ADC_H2_INLET_PRESSURE] * 5.0f / 4095.0f);
-	}
-	else
-		return 0;
-}
 
 /**
  * @brief  开启adc1,2 DMA传输
@@ -817,6 +804,7 @@ void ADC_Process_SystemSlowData(void)
 	ADC_Process_DCDC_FastData();
 	adcAllValues[ADC_STACK_TEMP] = stack_temp_raw;
 	adcAllValues[ADC_H2_INLET_PRESSURE] = in_h2_pressure_raw;
+	inH2PressureVolt = (in_h2_pressure_raw * ADC_RAW_REF_V) / ADC_RAW_FULL_SCALE;
 
 	if (stack_temp_raw > ADC_NTC_RAW_MIN)
 	{
@@ -857,7 +845,9 @@ void ADC_Process_SystemSlowData(void)
 			(1.0f - ADC_SYSTEM_SLOW_ALPHA) * adcPhysicalFilteredValues[ADC_H2_INLET_PRESSURE];
 	}
 
-	Pile_Temperature = adcPhysicalFilteredValues[ADC_STACK_TEMP];
+	/* ADC 转温度本身保留 float，小数温度给温控使用，旧整数温度继续给保护和兼容 UI 使用。 */
+	PileTempC = adcPhysicalFilteredValues[ADC_STACK_TEMP];
+	Pile_Temperature = (int16_t)PileTempC;
 	inH2Pressure = adcPhysicalFilteredValues[ADC_H2_INLET_PRESSURE];
 }
 
@@ -878,8 +868,11 @@ void ADC_Process_ALLData(void)
 	DCDC_Current_OUT = adcPhysicalValues[ADC_BATTERY_CURRENT];
 	DCDC_Voltage_IN = adcPhysicalValues[ADC_STACK_VOLTAGE];
 	DCDC_Voltage_OUT = adcPhysicalValues[ADC_BATTERY_VOLTAGE];
-	Pile_Temperature = adcPhysicalFilteredValues[ADC_STACK_TEMP];
+	/* 全量旧入口也同步维护小数温度缓存，避免不同 ADC 路径下温控读到旧值。 */
+	PileTempC = adcPhysicalFilteredValues[ADC_STACK_TEMP];
+	Pile_Temperature = (int16_t)PileTempC;
 	inH2Pressure = adcPhysicalFilteredValues[ADC_H2_INLET_PRESSURE];
+	inH2PressureVolt = (adcAllValues[ADC_H2_INLET_PRESSURE] * ADC_RAW_REF_V) / ADC_RAW_FULL_SCALE;
 }
 
 /**********************************************************获取电堆电瓶电压电流值-DMA-end-***********************************************************/

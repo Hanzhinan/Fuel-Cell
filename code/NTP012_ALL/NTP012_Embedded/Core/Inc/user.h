@@ -24,7 +24,7 @@ void MX_TIM6_Init(void);
  * @brief TIM6 周期回调声明。
  * @param htim HAL 定时器句柄。
  * @return 无。
- * @note 当前 dcConfig.c 仍会转发 TIM6 中断到该回调。
+ * @note 当前 tim_callbacks.c 会转发 TIM6 中断到该回调。
  */
 void TIM6_PeriodElapsedCallback(TIM_HandleTypeDef *htim);
 

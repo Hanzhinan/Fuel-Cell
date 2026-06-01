@@ -7,70 +7,69 @@ extern "C" {
 
 #include <stdint.h>
 
-/* ĞÂ×´Ì¬»úÄÚ²¿×´Ì¬£¬µ±Ç°ÓÃÓÚ¾µÏñ¾É SYSTEM_* ×´Ì¬£¬ºóĞøÔÙÖğ²½Ìæ»»¾ÉÂß¼­¡£ */
+/* æ–°çŠ¶æ€æœºå†…éƒ¨çŠ¶æ€ï¼Œå½“å‰ç”¨äºé•œåƒæ—§ SYSTEM_* çŠ¶æ€ï¼Œåç»­å†é€æ­¥æ›¿æ¢æ—§é€»è¾‘ã€‚ */
 typedef enum
 {
-    kStateSelfTest = 0U,       /* ×Ô¼ìÖĞ */
-    kStateStandby = 1U,        /* ´ı»ú */
-    kStateStartup = 2U,        /* Æô¶¯ÖĞ */
-    kStateRun = 3U,            /* ÔËĞĞÖĞ */
-    kStateAlarm = 4U,          /* ¸æ¾¯ÔËĞĞ */
-    kStateShutdown = 5U,       /* Õı³£¹Ø»ú»ò¹Ø»úÍê³É */
-    kStateFaultShutdown = 6U,  /* ±£»¤Í£»ú»òÆô¶¯Ê§°Ü */
-    kStateTest = 7U            /* ²âÊÔÄ£Ê½ */
+    kStateSelfTest = 0U,       /* è‡ªæ£€ä¸­ */
+    kStateStandby = 1U,        /* å¾…æœº */
+    kStateStartup = 2U,        /* å¯åŠ¨ä¸­ */
+    kStateRun = 3U,            /* è¿è¡Œä¸­ */
+    kStateAlarm = 4U,          /* å‘Šè­¦è¿è¡Œ */
+    kStateNormalShutdown = 5U, /* æ­£å¸¸å…³æœºæˆ–å…³æœºå®Œæˆ */
+    kStateFaultShutdown = 6U   /* ä¿æŠ¤åœæœºæˆ–å¯åŠ¨å¤±è´¥ */
 } StateMachineState;
 
-/* ×´Ì¬»úÊäÈë£¬µ±Ç°±£ÁôÎª Matlab-friendly ´¿Ä£ĞÍÈë¿ÚµÄÊı¾İ±ß½ç¡£ */
+/* çŠ¶æ€æœºè¾“å…¥ï¼Œå½“å‰ä¿ç•™ä¸º Matlab-friendly çº¯æ¨¡å‹å…¥å£çš„æ•°æ®è¾¹ç•Œã€‚ */
 typedef struct
 {
-    uint8_t startCmd;         /* Æô¶¯ÃüÁî£¬1 ±íÊ¾ÇëÇóÆô¶¯ */
-    uint8_t stopCmd;          /* Í£»úÃüÁî£¬1 ±íÊ¾ÇëÇóÍ£»ú */
-    uint8_t resetCmd;         /* ¸´Î»ÃüÁî£¬1 ±íÊ¾ÇëÇóÇå³ı¹ÊÕÏ */
-    uint8_t dcdcFaultCode;    /* DCDC Ä£¿é¹ÊÕÏÂë£¬0 ±íÊ¾ÎŞ¹ÊÕÏ */
-    uint8_t protectActive;    /* ±£»¤ÊÂ¼ş±êÖ¾£¬1 ±íÊ¾±ØĞëÍ£»ú */
-    uint8_t legacyStatus;     /* ¾É SYSTEM_* ×´Ì¬Öµ£¬±ãÓÚ¸úÅÜ½×¶Î¶ÔÕÕ */
-    uint8_t legacyLastStatus; /* ÉÏÒ»´Î¾É SYSTEM_* ×´Ì¬Öµ£¬±ãÓÚÍøÒ³²à×·×ÙÌø×ª */
-    uint16_t pileVoltage10x;  /* µç¶ÑÊäÈëµçÑ¹£¬µ¥Î» 0.1V */
-    uint16_t pileCurrent10x;  /* µç¶ÑÊäÈëµçÁ÷£¬µ¥Î» 0.1A */
-    uint16_t dcVoltage10x;    /* DCDC Êä³öµçÑ¹£¬µ¥Î» 0.1V */
-    uint16_t dcCurrent10x;    /* DCDC Êä³öµçÁ÷£¬µ¥Î» 0.1A */
-    int16_t pileTempC;        /* µç¶ÑÎÂ¶È£¬µ¥Î» C */
-    int16_t dcTempC;          /* DCDC ÎÂ¶È£¬µ¥Î» C */
-    uint32_t tickMs;          /* µ±Ç°ÏµÍ³ºÁÃë¼ÆÊı */
+    uint8_t startCmd;         /* å¯åŠ¨å‘½ä»¤ï¼Œ1 è¡¨ç¤ºè¯·æ±‚å¯åŠ¨ */
+    uint8_t stopCmd;          /* åœæœºå‘½ä»¤ï¼Œ1 è¡¨ç¤ºè¯·æ±‚åœæœº */
+    uint8_t resetCmd;         /* å¤ä½å‘½ä»¤ï¼Œ1 è¡¨ç¤ºè¯·æ±‚æ¸…é™¤æ•…éšœ */
+    uint8_t dcdcFaultCode;    /* DCDC æ¨¡å—æ•…éšœç ï¼Œ0 è¡¨ç¤ºæ— æ•…éšœ */
+    uint8_t protectActive;    /* ä¿æŠ¤äº‹ä»¶æ ‡å¿—ï¼Œ1 è¡¨ç¤ºå¿…é¡»åœæœº */
+    uint8_t legacyStatus;     /* æ—§ SYSTEM_* çŠ¶æ€å€¼ï¼Œä¾¿äºè·Ÿè·‘é˜¶æ®µå¯¹ç…§ */
+    uint8_t legacyLastStatus; /* ä¸Šä¸€æ¬¡æ—§ SYSTEM_* çŠ¶æ€å€¼ï¼Œä¾¿äºç½‘é¡µä¾§è¿½è¸ªè·³è½¬ */
+    uint16_t pileVoltage10x;  /* ç”µå †è¾“å…¥ç”µå‹ï¼Œå•ä½ 0.1V */
+    uint16_t pileCurrent10x;  /* ç”µå †è¾“å…¥ç”µæµï¼Œå•ä½ 0.1A */
+    uint16_t dcVoltage10x;    /* DCDC è¾“å‡ºç”µå‹ï¼Œå•ä½ 0.1V */
+    uint16_t dcCurrent10x;    /* DCDC è¾“å‡ºç”µæµï¼Œå•ä½ 0.1A */
+    int16_t pileTempC;        /* ç”µå †æ¸©åº¦ï¼Œå•ä½ C */
+    int16_t dcTempC;          /* DCDC æ¸©åº¦ï¼Œå•ä½ C */
+    uint32_t tickMs;          /* å½“å‰ç³»ç»Ÿæ¯«ç§’è®¡æ•° */
 } StateMachineInput;
 
-/* ×´Ì¬»úÊä³ö£¬²»°üº¬¼ÓÈÈÄ¤¿ØÖÆ£¬ÒòÎªµ±Ç°Ó²¼ş²»´ø¼ÓÈÈÄ¤¡£ */
+/* çŠ¶æ€æœºè¾“å‡ºï¼Œåªä¿ç•™å½“å‰çœŸå®ç¡¬ä»¶éœ€è¦çš„æ§åˆ¶é•œåƒã€‚ */
 typedef struct
 {
-    uint8_t h2InletValveOn;   /* ½øÇâ·§¾µÏñ×´Ì¬£¬1 ±íÊ¾´ò¿ª */
-    uint8_t purgeValveOn;     /* ÅÅÇâ·§¾µÏñ×´Ì¬£¬1 ±íÊ¾´ò¿ª */
-    uint8_t fanDutyPct;       /* ·çÉÈµ±Ç°Õ¼¿Õ±È£¬µ¥Î» % */
-    uint8_t dcdcEnable;       /* DCDC ÔËĞĞ¾µÏñ£¬1 ±íÊ¾µ±Ç°´¦ÓÚÔËĞĞÏà¹Ø×´Ì¬ */
-    uint16_t dcdcTargetV10x;  /* DCDC Ä¿±êÊä³öµçÑ¹£¬µ¥Î» 0.1V */
-    uint16_t dcdcTargetI10x;  /* DCDC Ä¿±êÏŞÁ÷Öµ£¬µ¥Î» 0.1A */
-    uint8_t state;            /* µ±Ç°ĞÂ×´Ì¬»ú¾µÏñ×´Ì¬£¬¼û StateMachineState */
-    uint8_t lastState;        /* ÉÏÒ»´ÎĞÂ×´Ì¬»ú¾µÏñ×´Ì¬£¬¼û StateMachineState */
-    uint8_t legacyStatus;     /* µ±Ç°¾É SYSTEM_* ×´Ì¬Öµ£¬±ãÓÚ¸úÅÜ¶ÔÕÕ */
-    uint8_t legacyLastStatus; /* ÉÏÒ»´Î¾É SYSTEM_* ×´Ì¬Öµ£¬±ãÓÚ¶¨Î»Òì³£Ìø×ª */
+    uint8_t h2InletValveOn;   /* è¿›æ°¢é˜€é•œåƒçŠ¶æ€ï¼Œ1 è¡¨ç¤ºæ‰“å¼€ */
+    uint8_t purgeValveOn;     /* æ’æ°¢é˜€é•œåƒçŠ¶æ€ï¼Œ1 è¡¨ç¤ºæ‰“å¼€ */
+    uint8_t fanDutyPct;       /* é£æ‰‡å½“å‰å ç©ºæ¯”ï¼Œå•ä½ % */
+    uint8_t dcdcEnable;       /* DCDC è¿è¡Œé•œåƒï¼Œ1 è¡¨ç¤ºå½“å‰å¤„äºè¿è¡Œç›¸å…³çŠ¶æ€ */
+    uint16_t dcdcTargetV10x;  /* DCDC ç›®æ ‡è¾“å‡ºç”µå‹ï¼Œå•ä½ 0.1V */
+    uint16_t dcdcTargetI10x;  /* DCDC ç›®æ ‡é™æµå€¼ï¼Œå•ä½ 0.1A */
+    uint8_t state;            /* å½“å‰æ–°çŠ¶æ€æœºé•œåƒçŠ¶æ€ï¼Œè§ StateMachineState */
+    uint8_t lastState;        /* ä¸Šä¸€æ¬¡æ–°çŠ¶æ€æœºé•œåƒçŠ¶æ€ï¼Œè§ StateMachineState */
+    uint8_t legacyStatus;     /* å½“å‰æ—§ SYSTEM_* çŠ¶æ€å€¼ï¼Œä¾¿äºè·Ÿè·‘å¯¹ç…§ */
+    uint8_t legacyLastStatus; /* ä¸Šä¸€æ¬¡æ—§ SYSTEM_* çŠ¶æ€å€¼ï¼Œä¾¿äºå®šä½å¼‚å¸¸è·³è½¬ */
 } StateMachineOutput;
 
-/* ×´Ì¬»úÉÏÏÂÎÄ£¬±£´æ¿çÖÜÆÚ×´Ì¬Óë¼ÆÊıÆ÷¡£ */
+/* çŠ¶æ€æœºä¸Šä¸‹æ–‡ï¼Œä¿å­˜è·¨å‘¨æœŸçŠ¶æ€ä¸è®¡æ•°å™¨ã€‚ */
 typedef struct
 {
-    uint8_t state;            /* µ±Ç°×´Ì¬£¬¼û StateMachineState */
-    uint8_t lastState;        /* ÉÏÒ»´Î×´Ì¬£¬¼û StateMachineState */
-    uint8_t legacyStatus;     /* µ±Ç°¾É SYSTEM_* ×´Ì¬Öµ */
-    uint8_t legacyLastStatus; /* ÉÏÒ»´Î¾É SYSTEM_* ×´Ì¬Öµ */
-    uint16_t startupCnt10ms;  /* Æô¶¯ÎÈ¶¨¼ÆÊı£¬µ¥Î» 10ms */
-    uint16_t shutdownCnt10ms; /* Í£»úÀäÈ´¼ÆÊı£¬µ¥Î» 10ms */
-    uint32_t stepCount;       /* 10ms ¸úÅÜ²½Êı£¬ÓÃÓÚÈ·ÈÏÖ÷Ñ­»·ÊÇ·ñ³ÖĞøµ÷¶È */
+    uint8_t state;            /* å½“å‰çŠ¶æ€ï¼Œè§ StateMachineState */
+    uint8_t lastState;        /* ä¸Šä¸€æ¬¡çŠ¶æ€ï¼Œè§ StateMachineState */
+    uint8_t legacyStatus;     /* å½“å‰æ—§ SYSTEM_* çŠ¶æ€å€¼ */
+    uint8_t legacyLastStatus; /* ä¸Šä¸€æ¬¡æ—§ SYSTEM_* çŠ¶æ€å€¼ */
+    uint16_t startupCnt10ms;  /* å¯åŠ¨ç¨³å®šè®¡æ•°ï¼Œå•ä½ 10ms */
+    uint16_t shutdownCnt10ms; /* åœæœºå†·å´è®¡æ•°ï¼Œå•ä½ 10ms */
+    uint32_t stepCount;       /* 10ms è·Ÿè·‘æ­¥æ•°ï¼Œç”¨äºç¡®è®¤ä¸»å¾ªç¯æ˜¯å¦æŒç»­è°ƒåº¦ */
 } StateMachineContext;
 
-void StateMachineInit(StateMachineContext *context); /* ³õÊ¼»¯´¿×´Ì¬»úÄ£ĞÍÉÏÏÂÎÄ */
-void StateMachineModelStep10ms(StateMachineContext *context, const StateMachineInput *input, StateMachineOutput *output); /* ´¿Ä£ĞÍ 10ms ²½½øÈë¿Ú£¬²»Ö±½Ó´¥ÅöÓ²¼ş */
-void StateMachineRuntimeInit(void); /* ³õÊ¼»¯¾É×´Ì¬»ú¸úÅÜÔËĞĞÌ¬£¬Ö÷Ñ­»·¿ªÊ¼Ç°µ÷ÓÃÒ»´Î */
-void StateMachineStep10ms(void); /* ¹Ì¶¨ 10ms ¸úÅÜÈë¿Ú£¬while(1) ÖĞÖÜÆÚµ÷ÓÃ */
-void StateMachineGetOutput(StateMachineOutput *output); /* »ñÈ¡×î½üÒ»´Î¸úÅÜÊä³ö¾µÏñ£¬¹©µ÷ÊÔ½Ó¿Ú»ò¶Ïµã¹Û²ì */
+void StateMachineInit(StateMachineContext *context); /* åˆå§‹åŒ–çº¯çŠ¶æ€æœºæ¨¡å‹ä¸Šä¸‹æ–‡ */
+void StateMachineModelStep10ms(StateMachineContext *context, const StateMachineInput *input, StateMachineOutput *output); /* çº¯æ¨¡å‹ 10ms æ­¥è¿›å…¥å£ï¼Œä¸ç›´æ¥è§¦ç¢°ç¡¬ä»¶ */
+void StateMachineRuntimeInit(void); /* åˆå§‹åŒ–æ—§çŠ¶æ€æœºè·Ÿè·‘è¿è¡Œæ€ï¼Œä¸»å¾ªç¯å¼€å§‹å‰è°ƒç”¨ä¸€æ¬¡ */
+void StateMachineStep10ms(void); /* å›ºå®š 10ms è·Ÿè·‘å…¥å£ï¼Œwhile(1) ä¸­å‘¨æœŸè°ƒç”¨ */
+void StateMachineGetOutput(StateMachineOutput *output); /* è·å–æœ€è¿‘ä¸€æ¬¡è·Ÿè·‘è¾“å‡ºé•œåƒï¼Œä¾›è°ƒè¯•æ¥å£æˆ–æ–­ç‚¹è§‚å¯Ÿ */
 
 #ifdef __cplusplus
 }

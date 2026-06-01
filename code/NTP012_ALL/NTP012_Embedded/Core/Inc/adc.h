@@ -29,13 +29,6 @@ extern "C" {
 #include "main.h"
 
 /* USER CODE BEGIN Includes */
-#define SC1  0x00U
-#define SC2  0x01U
-#define SC3  0x02U
-#define SC4  0x03U
-#define SC5  0x04U
-#define SC6  0x05U
-#define SC7  0x06U
 /* USER CODE END Includes */
 
 extern ADC_HandleTypeDef hadc1;

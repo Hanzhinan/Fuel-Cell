@@ -6,6 +6,7 @@
 #include "control_diagnostic.h"
 #include "stm32f4xx_hal.h"
 #include "sys_ctrl.h"
+#include "temperature_control.h"
 
 /* 状态机跟跑模块实现文件。
  * 本文件当前不重写旧 System_StatusSW() 内部逻辑，而是提供 StateMachineStep10ms()
@@ -29,7 +30,6 @@ static StateMachineOutput gStateMachineOutput; /* 最近一次跟跑输出镜像
 static uint32_t gStateMachineLastTickMs; /* 上一次执行旧状态机的系统 tick */
 static uint8_t gStateMachineRuntimeReady; /* 跟跑层初始化标志，防止主循环漏调初始化 */
 
-extern uint16_t FAN_Duty_Data; /* PWM 驱动层记录的当前风扇占空比 */
 extern volatile float DCDC_Current_IN; /* DCDC 输入电流采样值，单位 A */
 extern volatile float DCDC_Current_OUT; /* DCDC 输出电流采样值，单位 A */
 extern volatile float DCDC_Voltage_IN; /* DCDC 输入电压采样值，单位 V */
@@ -118,17 +118,12 @@ static StateMachineState StateMachineMapLegacyStatus(System_Status legacyStatus)
 
     case SYSTEM_SHUTTING_DOWN:
     case SYSTEM_SHUTDOWN:
-        mappedState = kStateShutdown;
+        mappedState = kStateNormalShutdown;
         break;
 
     case SYSTEM_PROTECT_SHUTDOWN:
-    case SYSTEM_CRITICAL_SHUTDOWN:
     case SYSTEM_STARTUP_FAILURE:
         mappedState = kStateFaultShutdown;
-        break;
-
-    case SYSTEM_TEST:
-        mappedState = kStateTest;
         break;
 
     default:
@@ -148,7 +143,6 @@ static uint8_t StateMachineIsProtectStatus(System_Status legacyStatus)
     switch (legacyStatus)
     {
     case SYSTEM_PROTECT_SHUTDOWN:
-    case SYSTEM_CRITICAL_SHUTDOWN:
     case SYSTEM_STARTUP_FAILURE:
         /* 这些状态本身就是保护结果，供纯模型和调试层统一识别。 */
         protectActive = 1U;
@@ -310,7 +304,7 @@ void StateMachineModelStep10ms(StateMachineContext *context, const StateMachineI
     {
         context->startupCnt10ms++;
     }
-    else if (context->state == (uint8_t)kStateShutdown)
+    else if (context->state == (uint8_t)kStateNormalShutdown)
     {
         context->shutdownCnt10ms++;
     }
@@ -367,7 +361,7 @@ void StateMachineStep10ms(void)
     /* 旧逻辑执行完后再同步状态和诊断，保证记录的是真实结果而不是预测值。 */
     StateMachineCaptureInput(&input);
     StateMachineModelStep10ms(&gStateMachineContext, &input, &gStateMachineOutput);
-    DiagnosticSyncStatus();
+    DiagSync();
 }
 
 /* 获取最近一次跟跑输出镜像，供调试接口或断点观察。 */

@@ -24,18 +24,15 @@ typedef enum
     kDiagnosticProtectPileOverCurrent = 3U,       /* 电堆过流。 */
     kDiagnosticProtectPileOverTemp = 4U,          /* 电堆过温。 */
     kDiagnosticProtectPileUnderTemp = 5U,         /* 电堆低温。 */
-    kDiagnosticProtectInH2OverPressure = 6U,      /* 进氢过压。 */
-    kDiagnosticProtectInH2UnderPressure = 7U,     /* 进氢欠压。 */
-    kDiagnosticProtectBottleH2UnderPressure = 8U, /* 氢瓶欠压，当前硬件未启用，仅保留兼容。 */
-    kDiagnosticProtectH2Leak = 9U,                /* 氢泄漏，当前硬件未启用，仅保留兼容。 */
-    kDiagnosticProtectDcdcOverTemp = 10U,         /* DCDC 过温。 */
-    kDiagnosticProtectEnvOverTemp = 11U,          /* 环境过温。 */
-    kDiagnosticProtectEnvUnderTemp = 12U,         /* 环境低温。 */
-    kDiagnosticProtectDcdcFault = 13U,            /* DCDC 模块故障。 */
-    kDiagnosticProtectSelfTestPileTemp = 20U,     /* 自检阶段电堆温度传感器异常。 */
-    kDiagnosticProtectSelfTestInH2Press = 21U,    /* 自检阶段进氢压力传感器异常。 */
-    kDiagnosticProtectSelfTestBottleH2Press = 22U,/* 自检阶段氢瓶压力传感器异常，当前硬件未启用，仅保留兼容。 */
-    kDiagnosticProtectSelfTestEnvTemp = 23U       /* 自检阶段环境温度传感器异常。 */
+    kDiagnosticProtectInH2OverPressure = 6U,   /* 进氢过压。 */
+    kDiagnosticProtectInH2UnderPressure = 7U,  /* 进氢欠压。 */
+    kDiagnosticProtectDcdcOverTemp = 10U,      /* DCDC 过温。 */
+    kDiagnosticProtectEnvOverTemp = 11U,       /* 环境过温。 */
+    kDiagnosticProtectEnvUnderTemp = 12U,      /* 环境低温。 */
+    kDiagnosticProtectDcdcFault = 13U,         /* DCDC 模块故障。 */
+    kDiagnosticProtectSelfTestPileTemp = 20U,  /* 自检阶段电堆温度传感器异常。 */
+    kDiagnosticProtectSelfTestInH2Press = 21U, /* 自检阶段进氢压力传感器异常。 */
+    kDiagnosticProtectSelfTestEnvTemp = 23U    /* 自检阶段环境温度传感器异常。 */
 } DiagnosticProtectId;
 
 /* 诊断快照：记录最后一次告警或保护触发时的现场数据。 */
@@ -58,11 +55,10 @@ typedef struct
     int16_t dcTempC;              /* 事件触发时 DCDC 温度，单位 C。 */
     int16_t envTempC;             /* 事件触发时环境温度，单位 C。 */
     uint16_t inH2Pressure10x;     /* 事件触发时进氢压力，单位 0.1kPa。 */
-    uint16_t bottleH2Pressure10x; /* 事件触发时氢瓶压力，单位 0.1kPa，当前硬件未启用，仅保留兼容。 */
 } DiagnosticInfo;
 
 void DiagnosticInit(void); /* 初始化诊断快照。 */
-void DiagnosticSyncStatus(void); /* 同步当前状态和上一状态。 */
+void DiagSync(void); /* 同步当前状态、上一状态和当前故障码。 */
 void DiagnosticRecordEvent(DiagnosticProtectId protectId, DiagnosticSeverity severity, uint8_t bugNumber); /* 记录一次诊断事件。 */
 void DiagnosticGetInfo(DiagnosticInfo *info); /* 获取诊断快照副本。 */
 

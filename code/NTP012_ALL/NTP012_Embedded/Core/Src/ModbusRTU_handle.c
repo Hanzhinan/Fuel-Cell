@@ -141,7 +141,7 @@ void Modbus_Reset_Rx_Buffer(void)
  * @brief 兼容旧串口协议的复位函数名。
  * @param 无。
  * @return 无。
- * @note 旧 ecu_handle.c 已经从当前工程隔离；这里保留同名入口只清空当前 Modbus RTU
+ * @note 旧私有串口协议已删除；这里保留同名入口只清空当前 Modbus RTU
  *       接收组帧缓存，避免旧 main.o 或旧调用点在链接阶段缺符号，同时不恢复旧 ECU 协议解析。
  */
 void SerialProtocol_Reset(void)

@@ -25,16 +25,16 @@
 #include "tim.h"
 #include "usart.h"
 #include "gpio.h"
-#include "flash_helper.h"
 #include "sys_ctrl.h"
-#include "stmflash.h"
 #include "ModbusRTU_handle.h"
 #include "can_transport.h"
 #include "control_command.h"
 #include "control_state_machine.h"
+#include "temperature_control.h"
 #include "System_Data.h"
 #include "swo_log.h"
 #define MAIN_ADC_SLOW_PERIOD_MS 100U
+#define MAIN_FAN_BOOT_DUTY_PCT 30U
 
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
@@ -128,13 +128,11 @@ int main(void)
   MX_TIM5_Init();
   MX_ADC2_Init();
   MX_ADC3_Init(); /* 初始化 ADC3 输入电流定相采样链路；只用于 SWO 对比 ADC2/ADC3 噪声，不改变 DCDC 控制输入。 */
-  MX_TIM4_Init();
   /* USER CODE BEGIN 2 */
   ADC_Processor_Init();
 
-  flash_helper_init();
   /*
-   * 基础参数读取完成后初始化运行期状态缓存。
+   * 持久化暂不参与当前版本，Init_BAT_Info() 直接加载固定默认运行参数。
    * Init_BAT_Info() 会清空 BAT_realtimeInfo，因此必须先调用它，再设置上电自检状态。
    */
   Init_BAT_Info();
@@ -142,7 +140,8 @@ int main(void)
   // SerialProtocol_Reset();
   BAT_realtimeInfo.systemStatus = SYSTEM_SELF_TESTING;
   ModbusRTU_Simple_Init(0x01);
-  PWM_SETState(PWM_FAN_ctrl1, 25000, 30, 1); // 越大越小
+  /* 上电沿用旧 30% 逻辑风扇占空比，PWM 输出统一走温控模块，避免各处直接写 CCR。 */
+  TempCtrlSetFanDuty(MAIN_FAN_BOOT_DUTY_PCT);
 
   /* Infinite loop */
   /* USER CODE BEGIN WHILE */

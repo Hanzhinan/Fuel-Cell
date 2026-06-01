@@ -5,39 +5,39 @@
 #include "stm32f4xx_hal.h"
 #include "sys_ctrl.h"
 
-static DiagnosticInfo gDiagnosticInfo; /* ÏµÍ³Õï¶Ï¿ìÕÕ»º´æ */
+static DiagnosticInfo gDiagnosticInfo; /* ç³»ç»Ÿè¯Šæ–­å¿«ç…§ç¼“å­˜ */
 
-extern volatile float DCDC_Current_IN;  /* DCDC ÊäÈëµçÁ÷²ÉÑùÖµ£¬µ¥Î» A */
-extern volatile float DCDC_Current_OUT; /* DCDC Êä³öµçÁ÷²ÉÑùÖµ£¬µ¥Î» A */
-extern volatile float DCDC_Voltage_IN;  /* DCDC ÊäÈëµçÑ¹²ÉÑùÖµ£¬µ¥Î» V */
-extern volatile float DCDC_Voltage_OUT; /* DCDC Êä³öµçÑ¹²ÉÑùÖµ£¬µ¥Î» V */
-extern volatile uint8_t DCDC_Fault_num; /* DCDC µ±Ç°¹ÊÕÏÂë£¬0 ±íÊ¾ÎŞ¹ÊÕÏ */
+extern volatile float DCDC_Current_IN;  /* DCDC è¾“å…¥ç”µæµé‡‡æ ·å€¼ï¼Œå•ä½ A */
+extern volatile float DCDC_Current_OUT; /* DCDC è¾“å‡ºç”µæµé‡‡æ ·å€¼ï¼Œå•ä½ A */
+extern volatile float DCDC_Voltage_IN;  /* DCDC è¾“å…¥ç”µå‹é‡‡æ ·å€¼ï¼Œå•ä½ V */
+extern volatile float DCDC_Voltage_OUT; /* DCDC è¾“å‡ºç”µå‹é‡‡æ ·å€¼ï¼Œå•ä½ V */
+extern volatile uint8_t DCDC_Fault_num; /* DCDC å½“å‰æ•…éšœç ï¼Œ0 è¡¨ç¤ºæ— æ•…éšœ */
 
-/* ½«¸¡µã²âÁ¿Öµ×ª»»Îª 0.1 µ¥Î»µÄÎŞ·ûºÅÊı£¬³¬·¶Î§Ê±×öÇ¯Î»¡£ */
+/* å°†æµ®ç‚¹æµ‹é‡å€¼è½¬æ¢ä¸º 0.1 å•ä½çš„æ— ç¬¦å·æ•°ï¼Œè¶…èŒƒå›´æ—¶åšé’³ä½ã€‚ */
 static uint16_t DiagnosticConvertFloat10x(float value)
 {
     uint16_t result = 0U;
 
     if (value <= 0.0f)
     {
-        /* Ğ­Òé×Ö¶ÎÊÇÎŞ·ûºÅÊı£¬Òì³£¸ºÖµÍ³Ò»Ñ¹µ½ 0£¬±ÜÃâ»ØÈÆ¡£ */
+        /* åè®®å­—æ®µæ˜¯æ— ç¬¦å·æ•°ï¼Œå¼‚å¸¸è´Ÿå€¼ç»Ÿä¸€å‹åˆ° 0ï¼Œé¿å…å›ç»•ã€‚ */
         result = 0U;
     }
     else if (value >= 6553.5f)
     {
-        /* µ÷ÊÔÔØºÉÖ»ÓĞ 16 Î»£¬³¬Á¿³ÌÊ±Ö±½Ó±¥ºÍµ½×î´óÖµ¡£ */
+        /* è°ƒè¯•è½½è·åªæœ‰ 16 ä½ï¼Œè¶…é‡ç¨‹æ—¶ç›´æ¥é¥±å’Œåˆ°æœ€å¤§å€¼ã€‚ */
         result = 0xFFFFU;
     }
     else
     {
-        /* ÍøÒ³²àÍ³Ò»°´ 0.1 µ¥Î»½âÎö£¬ÕâÀïÖ±½ÓÍê³ÉËõ·ÅÓëËÄÉáÎåÈë¡£ */
+        /* ç½‘é¡µä¾§ç»Ÿä¸€æŒ‰ 0.1 å•ä½è§£æï¼Œè¿™é‡Œç›´æ¥å®Œæˆç¼©æ”¾ä¸å››èˆäº”å…¥ã€‚ */
         result = (uint16_t)((value * 10.0f) + 0.5f);
     }
 
     return result;
 }
 
-/* ×¥È¡µ±Ç°¹Ø¼ü²âÁ¿Öµ£¬¹Ì¶¨×¡´¥·¢Ë²¼äµÄÏÖ³¡¡£ */
+/* æŠ“å–å½“å‰å…³é”®æµ‹é‡å€¼ï¼Œå›ºå®šä½è§¦å‘ç¬é—´çš„ç°åœºã€‚ */
 static void DiagnosticCaptureSnapshot(DiagnosticInfo *info)
 {
     if (info == NULL)
@@ -45,7 +45,7 @@ static void DiagnosticCaptureSnapshot(DiagnosticInfo *info)
         return;
     }
 
-    /* ±£»¤´¥·¢Ê±¶³½áÄ£ÄâÁ¿£¬±ãÓÚÍøÒ³ÉÏÎ»»ú¸´ÅÌÍ£»úÔ­Òò¡£ */
+    /* ä¿æŠ¤è§¦å‘æ—¶å†»ç»“æ¨¡æ‹Ÿé‡ï¼Œä¾¿äºç½‘é¡µä¸Šä½æœºå¤ç›˜åœæœºåŸå› ã€‚ */
     info->tickMs = HAL_GetTick();
     info->currentStatus = (uint8_t)BAT_realtimeInfo.systemStatus;
     info->activeBugNumber = System_ParaStructure.BugNumber;
@@ -58,49 +58,48 @@ static void DiagnosticCaptureSnapshot(DiagnosticInfo *info)
     info->dcTempC = DC_Temperature;
     info->envTempC = System_ParaStructure.ENVtemperature;
     info->inH2Pressure10x = DiagnosticConvertFloat10x(inH2Pressure);
-    info->bottleH2Pressure10x = DiagnosticConvertFloat10x(H2Pressure);
 }
 
-/* ³õÊ¼»¯Õï¶Ï»º´æ£¬²¢°Ñµ±Ç°×´Ì¬×÷Îª³õÊ¼²Î¿¼×´Ì¬¡£ */
+/* åˆå§‹åŒ–è¯Šæ–­ç¼“å­˜ï¼Œå¹¶æŠŠå½“å‰çŠ¶æ€ä½œä¸ºåˆå§‹å‚è€ƒçŠ¶æ€ã€‚ */
 void DiagnosticInit(void)
 {
     const DiagnosticInfo emptyInfo = {0U};
 
-    /* ÉÏµçÊ±ÏÈÇå¿ÕÀúÊ·ÊÂ¼ş£¬ÔÙ¼ÇÂ¼µ±Ç°×´Ì¬ÎªÆğÊ¼×´Ì¬¡£ */
+    /* ä¸Šç”µæ—¶å…ˆæ¸…ç©ºå†å²äº‹ä»¶ï¼Œå†è®°å½•å½“å‰çŠ¶æ€ä¸ºèµ·å§‹çŠ¶æ€ã€‚ */
     gDiagnosticInfo = emptyInfo;
     gDiagnosticInfo.currentStatus = (uint8_t)BAT_realtimeInfo.systemStatus;
     gDiagnosticInfo.lastStatus = (uint8_t)BAT_realtimeInfo.systemStatus;
 }
 
-/* Í¬²½µ±Ç°×´Ì¬ÓëÉÏÒ»´Î×´Ì¬£¬µ«²»¸²¸Ç×îºóÒ»´ÎÊÂ¼ş¿ìÕÕ¡£ */
-void DiagnosticSyncStatus(void)
+/* åŒæ­¥å½“å‰çŠ¶æ€ä¸ä¸Šä¸€æ¬¡çŠ¶æ€ï¼Œä½†ä¸è¦†ç›–æœ€åä¸€æ¬¡äº‹ä»¶å¿«ç…§ã€‚ */
+void DiagSync(void)
 {
     uint8_t nowStatus = (uint8_t)BAT_realtimeInfo.systemStatus;
 
     if (gDiagnosticInfo.currentStatus != nowStatus)
     {
-        /* Ö»ÓĞÔÚ×´Ì¬ÕæÊµÌø×ªÊ±²ÅË¢ĞÂ lastStatus£¬±ÜÃâÍøÒ³²à¿´µ½Î±Ìø±ä¡£ */
+        /* åªæœ‰åœ¨çŠ¶æ€çœŸå®è·³è½¬æ—¶æ‰åˆ·æ–° lastStatusï¼Œé¿å…ç½‘é¡µä¾§çœ‹åˆ°ä¼ªè·³å˜ã€‚ */
         gDiagnosticInfo.lastStatus = gDiagnosticInfo.currentStatus;
         gDiagnosticInfo.currentStatus = nowStatus;
     }
 
-    /* ¼´±ãÃ»ÓĞĞÂÊÂ¼ş£¬Ò²³ÖĞøË¢ĞÂµ±Ç°´íÎóÂëºÍ DCDC ¹ÊÕÏÂë¡£ */
+    /* å³ä¾¿æ²¡æœ‰æ–°äº‹ä»¶ï¼Œä¹ŸæŒç»­åˆ·æ–°å½“å‰é”™è¯¯ç å’Œ DCDC æ•…éšœç ã€‚ */
     gDiagnosticInfo.activeBugNumber = System_ParaStructure.BugNumber;
     gDiagnosticInfo.dcdcFaultCode = DCDC_Fault_num;
 }
 
-/* ¼ÇÂ¼Ò»´ÎĞÂµÄ¸æ¾¯»ò±£»¤ÊÂ¼ş£¬²¢±£´æ´¥·¢Ë²¼äµÄÏÖ³¡Á¿¡£ */
+/* è®°å½•ä¸€æ¬¡æ–°çš„å‘Šè­¦æˆ–ä¿æŠ¤äº‹ä»¶ï¼Œå¹¶ä¿å­˜è§¦å‘ç¬é—´çš„ç°åœºé‡ã€‚ */
 void DiagnosticRecordEvent(DiagnosticProtectId protectId, DiagnosticSeverity severity, uint8_t bugNumber)
 {
-    DiagnosticSyncStatus();
+    DiagSync();
 
-    /* ÏÈ¼ÇÂ¼À´Ô´ºÍµÈ¼¶£¬ÔÙ×¥¿ìÕÕ£¬È·±£ÍøÒ³ÄÜÍ¬Ê±ÄÃµ½Ô­ÒòºÍÏÖ³¡¡£ */
+    /* å…ˆè®°å½•æ¥æºå’Œç­‰çº§ï¼Œå†æŠ“å¿«ç…§ï¼Œç¡®ä¿ç½‘é¡µèƒ½åŒæ—¶æ‹¿åˆ°åŸå› å’Œç°åœºã€‚ */
     gDiagnosticInfo.protectId = (uint16_t)protectId;
     gDiagnosticInfo.severity = (uint8_t)severity;
     gDiagnosticInfo.lastBugNumber = bugNumber;
     gDiagnosticInfo.activeBugNumber = bugNumber;
 
-    /* ´¥·¢´ÎÊıÖ»Ôö²»¼õ£¬´ïµ½ÉÏÏŞºó±£³Ö±¥ºÍ£¬±ÜÃâ»ØÈÆ¡£ */
+    /* è§¦å‘æ¬¡æ•°åªå¢ä¸å‡ï¼Œè¾¾åˆ°ä¸Šé™åä¿æŒé¥±å’Œï¼Œé¿å…å›ç»•ã€‚ */
     if (gDiagnosticInfo.triggerCount < 0xFFFFU)
     {
         gDiagnosticInfo.triggerCount++;
@@ -109,7 +108,7 @@ void DiagnosticRecordEvent(DiagnosticProtectId protectId, DiagnosticSeverity sev
     DiagnosticCaptureSnapshot(&gDiagnosticInfo);
 }
 
-/* ¶ÁÈ¡Õï¶Ï¿ìÕÕ¸±±¾£¬¹©ÍøÒ³Ğ­Òé²ãÖ±½Ó´ò°ü¡£ */
+/* è¯»å–è¯Šæ–­å¿«ç…§å‰¯æœ¬ï¼Œä¾›ç½‘é¡µåè®®å±‚ç›´æ¥æ‰“åŒ…ã€‚ */
 void DiagnosticGetInfo(DiagnosticInfo *info)
 {
     if (info == NULL)
@@ -117,7 +116,7 @@ void DiagnosticGetInfo(DiagnosticInfo *info)
         return;
     }
 
-    /* ¶ÁÈ¡Ç°ÏÈ²¹Ò»´Î×´Ì¬Í¬²½£¬±£Ö¤¡°µ±Ç°×´Ì¬/µ±Ç°´íÎóÂë¡±ÊÇ×îĞÂÖµ¡£ */
-    DiagnosticSyncStatus();
+    /* è¯»å–å‰å…ˆè¡¥ä¸€æ¬¡çŠ¶æ€åŒæ­¥ï¼Œä¿è¯â€œå½“å‰çŠ¶æ€/å½“å‰é”™è¯¯ç â€æ˜¯æœ€æ–°å€¼ã€‚ */
+    DiagSync();
     *info = gDiagnosticInfo;
 }

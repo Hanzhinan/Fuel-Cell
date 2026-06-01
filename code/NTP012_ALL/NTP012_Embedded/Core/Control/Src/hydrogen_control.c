@@ -16,10 +16,13 @@
  * 3. 启动阶段周期调用 HydrogenControlStartBlow()。
  * 4. 运行/告警阶段周期调用 HydrogenControlProcess()。
  * 5. 停机阶段周期调用 HydrogenControlShutBlow()。
+ * 6. UI/诊断通过 HydrogenControlGetPurgeCount() 和 HydrogenControlGetPurgeOpenMs()
+ *    读取排氢阀开启次数和累计开启时间。
  */
 
 #define HYDROGEN_CONTROL_VALVE_OFF 0U /* 吹扫阀关闭状态 */
 #define HYDROGEN_CONTROL_VALVE_ON 1U /* 吹扫阀打开状态 */
+#define HYDROGEN_CONTROL_U32_MAX 0xFFFFFFFFU /* uint32_t 饱和值，用于统计计数防溢出 */
 #define HYDROGEN_CONTROL_INTERVAL_TO_MS 1000U /* 吹扫间隔参数换算到毫秒 */
 #define HYDROGEN_CONTROL_TIME_TO_MS 100U /* 吹扫导通时长参数换算到毫秒 */
 #define HYDROGEN_CONTROL_START_SWITCH_MS 500U /* 启动吹扫每次翻转的固定周期 */
@@ -41,6 +44,18 @@ static HydrogenPurgeParam gHydrogenControlPurgeParams[HYDROGEN_CONTROL_PURGE_PAR
     {18U, 30U, 5U}  /* {18A, 30s, 0.5s}：输入电流大于等于 12A 时使用。 */
 };
 
+/* 排氢阀当前命令输出状态，用于判断关闭到打开的边沿，避免重复写开时重复计数。 */
+static uint8_t gPurgeOutputOn = 0U;
+
+/* 排氢阀累计开启次数，只在关闭到打开的边沿加 1。 */
+static uint32_t gPurgeOpenCount = 0U;
+
+/* 排氢阀已经闭合结算的累计开启时间，单位 ms。 */
+static uint32_t gPurgeOpenMs = 0U;
+
+/* 排氢阀最近一次打开的起始 tick，单位 ms；用于计算当前仍打开的时间。 */
+static uint32_t gPurgeOpenStartMs = 0U;
+
 /* 吹扫周期参数，仅在本模块内部使用。 */
 typedef struct
 {
@@ -49,6 +64,7 @@ typedef struct
 } HydrogenCycleParams;
 
 static uint32_t HydrogenControlGetElapsedMs(uint32_t nowTickMs, uint32_t lastTickMs); /* 计算兼容 tick 回绕的时间差 */
+static void HydrogenControlAddPurgeOpenMs(uint32_t elapsedMs); /* 累加排氢阀打开时长并做饱和保护 */
 static HydrogenCycleParams HydrogenControlGetCycleParams(float currentA); /* 根据输入电流获取正常吹扫周期参数 */
 static void HydrogenControlSetValveState(HydrogenControlState *state, uint8_t valveState); /* 统一下发氢气输出阀状态 */
 
@@ -69,6 +85,20 @@ static uint32_t HydrogenControlGetElapsedMs(uint32_t nowTickMs, uint32_t lastTic
     }
 
     return elapsedMs;
+}
+
+/* 累加排氢阀打开时间，超过 uint32_t 上限时保持饱和，避免统计值回绕误导 UI。 */
+static void HydrogenControlAddPurgeOpenMs(uint32_t elapsedMs)
+{
+    if (elapsedMs > (HYDROGEN_CONTROL_U32_MAX - gPurgeOpenMs))
+    {
+        /* 累计时间只用于诊断和效率计算，溢出时钳到最大值比回绕成小值更安全。 */
+        gPurgeOpenMs = HYDROGEN_CONTROL_U32_MAX;
+    }
+    else
+    {
+        gPurgeOpenMs += elapsedMs;
+    }
 }
 
 /* 设置运行吹扫参数，调用方应在启动氢控流程前设置，避免运行中突然改变排气节拍。 */
@@ -156,6 +186,87 @@ static HydrogenCycleParams HydrogenControlGetCycleParams(float currentA)
     return params;
 }
 
+/* 设置排氢阀命令输出，并统计开启次数和累计打开时间。 */
+void HydrogenControlSetPurgeOutput(uint8_t enable)
+{
+    uint8_t nextOn = (enable != 0U) ? 1U : 0U;
+    uint32_t nowMs = HAL_GetTick();
+
+    if ((nextOn != 0U) && (gPurgeOutputOn == 0U))
+    {
+        /* 只有从关到开才算一次排氢，重复写开不重复计数。 */
+        if (gPurgeOpenCount < HYDROGEN_CONTROL_U32_MAX)
+        {
+            gPurgeOpenCount++;
+        }
+        gPurgeOpenStartMs = nowMs;
+        gPurgeOutputOn = 1U;
+    }
+    else if ((nextOn == 0U) && (gPurgeOutputOn != 0U))
+    {
+        /* 从开到关时结算本次打开时长，当前仍打开的时间由读取函数实时补上。 */
+        HydrogenControlAddPurgeOpenMs(HydrogenControlGetElapsedMs(nowMs, gPurgeOpenStartMs));
+        gPurgeOutputOn = 0U;
+    }
+    else
+    {
+        /* 状态未变化时只重写 GPIO 命令，保持旧代码重复下发输出的行为。 */
+    }
+
+    if (nextOn != 0U)
+    {
+        /* 统一在本函数内拉高排氢阀输出，保证 Modbus 手动和状态机吹扫统计一致。 */
+        HSD_H2out_ctrl_ENABLE;
+    }
+    else
+    {
+        /* 统一在本函数内关闭排氢阀输出，避免旁路统计。 */
+        HSD_H2out_ctrl_DISABLE;
+    }
+}
+
+/* 复位排氢阀统计值，保留当前排氢阀输出命令不变。 */
+void HydrogenControlResetPurgeStats(void)
+{
+    gPurgeOpenCount = 0U;
+    gPurgeOpenMs = 0U;
+
+    if (gPurgeOutputOn != 0U)
+    {
+        /* 如果复位统计时阀仍打开，则从当前 tick 重新开始累计本次打开时长。 */
+        gPurgeOpenStartMs = HAL_GetTick();
+    }
+}
+
+/* 获取排氢阀累计开启次数。 */
+uint32_t HydrogenControlGetPurgeCount(void)
+{
+    return gPurgeOpenCount;
+}
+
+/* 获取排氢阀累计打开时间，阀当前打开时会实时补上尚未闭合结算的时间。 */
+uint32_t HydrogenControlGetPurgeOpenMs(void)
+{
+    uint32_t totalMs = gPurgeOpenMs;
+
+    if (gPurgeOutputOn != 0U)
+    {
+        uint32_t liveMs = HydrogenControlGetElapsedMs(HAL_GetTick(), gPurgeOpenStartMs);
+
+        if (liveMs > (HYDROGEN_CONTROL_U32_MAX - totalMs))
+        {
+            /* 当前打开时间也需要饱和处理，避免 UI 读取到回绕后的错误小值。 */
+            totalMs = HYDROGEN_CONTROL_U32_MAX;
+        }
+        else
+        {
+            totalMs += liveMs;
+        }
+    }
+
+    return totalMs;
+}
+
 /* 统一下发氢气输出阀状态，并同步运行态里的当前阀门状态。 */
 static void HydrogenControlSetValveState(HydrogenControlState *state, uint8_t valveState)
 {
@@ -168,13 +279,13 @@ static void HydrogenControlSetValveState(HydrogenControlState *state, uint8_t va
     if (valveState != 0U)
     {
         /* 非零统一视为打开阀门，保持旧 set_gpio_state() 行为。 */
-        HSD_H2out_ctrl_ENABLE;
+        HydrogenControlSetPurgeOutput(HYDROGEN_CONTROL_VALVE_ON);
         state->valveState = HYDROGEN_CONTROL_VALVE_ON;
     }
     else
     {
         /* 零值统一视为关闭阀门。 */
-        HSD_H2out_ctrl_DISABLE;
+        HydrogenControlSetPurgeOutput(HYDROGEN_CONTROL_VALVE_OFF);
         state->valveState = HYDROGEN_CONTROL_VALVE_OFF;
     }
 }
@@ -187,6 +298,9 @@ void HydrogenControlInit(HydrogenControlState *state)
         /* 空指针说明调用方上下文异常，直接返回避免破坏外部状态。 */
         return;
     }
+
+    /* 上电初始化时清零排氢统计，便于本次测试从 0 开始记录。 */
+    HydrogenControlResetPurgeStats();
 
     /* 只清空运行态，不主动改动阀门硬件输出，保持旧版上电前的行为边界。 */
     state->valveState = HYDROGEN_CONTROL_VALVE_OFF;

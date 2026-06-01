@@ -1,13 +1,21 @@
+/**
+ * @file debug_protocol.c
+ * @brief æ‰“åŒ…è°ƒè¯•è¯Šæ–­è½½è·ï¼Œä¾›æ—§è°ƒè¯•åè®®è¯»å–ç³»ç»ŸçŠ¶æ€ã€æ•…éšœç°åœºå’Œæ‰§è¡Œå™¨å‘½ä»¤çŠ¶æ€ã€‚
+ *
+ * å…¸å‹è°ƒç”¨å…³ç³»ï¼š
+ * 1. ä¸Šä½æœºæˆ–æ—§è°ƒè¯•å…¥å£è¯·æ±‚è¯Šæ–­è½½è·æ—¶è°ƒç”¨ DebugBuildDiagnosticPayload()ã€‚
+ * 2. æœ¬æ–‡ä»¶ä» control_diagnostic æ¨¡å—è¯»å–å¿«ç…§ï¼Œå†æŒ‰å›ºå®šå­—æ®µé¡ºåºå†™å…¥å‘é€ç¼“å†²åŒºã€‚
+ * 3. æœ¬æ–‡ä»¶åªæ‰“åŒ…æ•°æ®ï¼Œä¸è§¦å‘çŠ¶æ€åˆ‡æ¢ã€ä¸æ§åˆ¶é˜€ã€é£æ‰‡æˆ– DCDCã€‚
+ */
 #include "debug_protocol.h"
 
 #include <stddef.h>
 
 #include "gpio.h"
 #include "control_diagnostic.h"
+#include "temperature_control.h"
 
-extern uint16_t FAN_Duty_Data; /* PWM Çı¶¯²ã¼ÇÂ¼µÄµ±Ç°·çÉÈÕ¼¿Õ±È */
-
-/* °´¸ß×Ö½ÚÔÚÇ°µÄË³ĞòĞ´Èë 16 Î»ÎŞ·ûºÅÊı¾İ¡£ */
+/* æŒ‰é«˜å­—èŠ‚åœ¨å‰çš„é¡ºåºå†™å…¥ 16 ä½æ— ç¬¦å·æ•°æ®ã€‚ */
 static void DebugPutU16(uint8_t *buffer, uint8_t *index, uint16_t value)
 {
     if ((buffer == NULL) || (index == NULL))
@@ -15,21 +23,21 @@ static void DebugPutU16(uint8_t *buffer, uint8_t *index, uint16_t value)
         return;
     }
 
-    /* ÍøÒ³²àÍ³Ò»°´´ó¶ËË³Ğò½âÎö£¬ÕâÀï±£³ÖĞ­ÒéË³Ğò¹Ì¶¨¡£ */
+    /* ç½‘é¡µä¾§ç»Ÿä¸€æŒ‰å¤§ç«¯é¡ºåºè§£æï¼Œè¿™é‡Œä¿æŒåè®®é¡ºåºå›ºå®šã€‚ */
     buffer[*index] = (uint8_t)((value >> 8U) & 0xFFU);
     (*index)++;
     buffer[*index] = (uint8_t)(value & 0xFFU);
     (*index)++;
 }
 
-/* °´¸ß×Ö½ÚÔÚÇ°µÄË³ĞòĞ´Èë 16 Î»ÓĞ·ûºÅÊı¾İ¡£ */
+/* æŒ‰é«˜å­—èŠ‚åœ¨å‰çš„é¡ºåºå†™å…¥ 16 ä½æœ‰ç¬¦å·æ•°æ®ã€‚ */
 static void DebugPutI16(uint8_t *buffer, uint8_t *index, int16_t value)
 {
-    /* ÓĞ·ûºÅÊıÖ±½Ó°´²¹ÂëÂäÔÚ 16 Î»×Ö¶ÎÀï£¬ÍøÒ³²à°´ int16 »¹Ô­¼´¿É¡£ */
+    /* æœ‰ç¬¦å·æ•°ç›´æ¥æŒ‰è¡¥ç è½åœ¨ 16 ä½å­—æ®µé‡Œï¼Œç½‘é¡µä¾§æŒ‰ int16 è¿˜åŸå³å¯ã€‚ */
     DebugPutU16(buffer, index, (uint16_t)value);
 }
 
-/* °´¸ß×Ö½ÚÔÚÇ°µÄË³ĞòĞ´Èë 32 Î»ÎŞ·ûºÅÊı¾İ¡£ */
+/* æŒ‰é«˜å­—èŠ‚åœ¨å‰çš„é¡ºåºå†™å…¥ 32 ä½æ— ç¬¦å·æ•°æ®ã€‚ */
 static void DebugPutU32(uint8_t *buffer, uint8_t *index, uint32_t value)
 {
     if ((buffer == NULL) || (index == NULL))
@@ -37,7 +45,7 @@ static void DebugPutU32(uint8_t *buffer, uint8_t *index, uint32_t value)
         return;
     }
 
-    /* ÊÂ¼şÊ±¼ä´ÁĞèÒªÍêÕû±£Áô 32 Î»ºÁÃë¼ÆÊı£¬±ÜÃâÍøÒ³²àÅÅĞò³ö´í¡£ */
+    /* äº‹ä»¶æ—¶é—´æˆ³éœ€è¦å®Œæ•´ä¿ç•™ 32 ä½æ¯«ç§’è®¡æ•°ï¼Œé¿å…ç½‘é¡µä¾§æ’åºå‡ºé”™ã€‚ */
     buffer[*index] = (uint8_t)((value >> 24U) & 0xFFU);
     (*index)++;
     buffer[*index] = (uint8_t)((value >> 16U) & 0xFFU);
@@ -48,7 +56,7 @@ static void DebugPutU32(uint8_t *buffer, uint8_t *index, uint32_t value)
     (*index)++;
 }
 
-/* ´ò°üÍøÒ³ÉÏÎ»»úÊ¹ÓÃµÄÕï¶ÏÔØºÉ£»·µ»Ø 0 ±íÊ¾»º³åÇøÎŞĞ§»ò³¤¶È²»×ã¡£ */
+/* æ‰“åŒ…ç½‘é¡µä¸Šä½æœºä½¿ç”¨çš„è¯Šæ–­è½½è·ï¼›è¿”å› 0 è¡¨ç¤ºç¼“å†²åŒºæ— æ•ˆæˆ–é•¿åº¦ä¸è¶³ã€‚ */
 uint8_t DebugBuildDiagnosticPayload(uint8_t *buffer, uint8_t bufferSize)
 {
     uint8_t index = 0U;
@@ -57,14 +65,14 @@ uint8_t DebugBuildDiagnosticPayload(uint8_t *buffer, uint8_t bufferSize)
 
     if ((buffer == NULL) || (bufferSize < DEBUG_PROTOCOL_DIAGNOSTIC_PAYLOAD_LEN))
     {
-        /* »º³åÇø²»×ãÊ±Ö±½Ó·µ»Ø 0£¬µ÷ÓÃ·½¾İ´Ë·ÅÆú·¢ËÍ¡£ */
+        /* ç¼“å†²åŒºä¸è¶³æ—¶ç›´æ¥è¿”å› 0ï¼Œè°ƒç”¨æ–¹æ®æ­¤æ”¾å¼ƒå‘é€ã€‚ */
         return 0U;
     }
 
-    /* ÏÈ¶ÁÈ¡Õï¶Ï¿ìÕÕ£¬ÔÙ²ÉÑùµ±Ç°Ö´ĞĞÆ÷·´À¡£¬±ÜÃâ×Ö¶ÎÊ±Ğò´íÎ»¡£ */
+    /* å…ˆè¯»å–è¯Šæ–­å¿«ç…§ï¼Œå†é‡‡æ ·å½“å‰æ‰§è¡Œå™¨åé¦ˆï¼Œé¿å…å­—æ®µæ—¶åºé”™ä½ã€‚ */
     DiagnosticGetInfo(&info);
 
-    /* ·§ÃÅ×´Ì¬Ñ¹³ÉÎ»±êÖ¾£¬ÍøÒ³Ö»Ğè°´Î»Õ¹¿ª¼´¿É¡£ */
+    /* é˜€é—¨çŠ¶æ€å‹æˆä½æ ‡å¿—ï¼Œç½‘é¡µåªéœ€æŒ‰ä½å±•å¼€å³å¯ã€‚ */
     if (HSD1_Status != 0U)
     {
         valveStatus |= 0x01U;
@@ -74,7 +82,7 @@ uint8_t DebugBuildDiagnosticPayload(uint8_t *buffer, uint8_t bufferSize)
         valveStatus |= 0x02U;
     }
 
-    /* °´Ğ­Òé¹Ì¶¨Ë³ĞòÖğ×Ö¶ÎĞ´Èë£¬±£³ÖÍøÒ³½âÎö±íÓë¹Ì¼şÒ»ÖÂ¡£ */
+    /* æŒ‰åè®®å›ºå®šé¡ºåºé€å­—æ®µå†™å…¥ï¼Œä¿æŒç½‘é¡µè§£æè¡¨ä¸å›ºä»¶ä¸€è‡´ã€‚ */
     buffer[index] = DEBUG_PROTOCOL_PAYLOAD_VERSION;
     index++;
     buffer[index] = info.currentStatus;
@@ -100,9 +108,8 @@ uint8_t DebugBuildDiagnosticPayload(uint8_t *buffer, uint8_t bufferSize)
     DebugPutI16(buffer, &index, info.dcTempC);
     DebugPutI16(buffer, &index, info.envTempC);
     DebugPutU16(buffer, &index, info.inH2Pressure10x);
-    DebugPutU16(buffer, &index, info.bottleH2Pressure10x);
 
-    /* ·çÉÈÕ¼¿Õ±ÈÖ»ÔÊĞí 0..100£¬·ÀÖ¹Çı¶¯²ãÒì³£ÖµÎÛÈ¾ÍøÒ³ÏÔÊ¾¡£ */
+    /* é£æ‰‡å ç©ºæ¯”åªå…è®¸ 0..100ï¼Œé˜²æ­¢é©±åŠ¨å±‚å¼‚å¸¸å€¼æ±¡æŸ“ç½‘é¡µæ˜¾ç¤ºã€‚ */
     buffer[index] = (FAN_Duty_Data > 100U) ? 100U : (uint8_t)FAN_Duty_Data;
     index++;
     buffer[index] = valveStatus;

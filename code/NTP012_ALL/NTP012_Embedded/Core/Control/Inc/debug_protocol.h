@@ -7,11 +7,11 @@ extern "C" {
 
 #include <stdint.h>
 
-#define DEBUG_PROTOCOL_CMD_DIAGNOSTIC 0x30U /* 485 µ÷ÊÔÃüÁî£º¶ÁÈ¡Õï¶Ï¿ìÕÕ */
-#define DEBUG_PROTOCOL_PAYLOAD_VERSION 0x01U /* µ÷ÊÔÔØºÉ°æ±¾ºÅ */
-#define DEBUG_PROTOCOL_DIAGNOSTIC_PAYLOAD_LEN 35U /* Õï¶Ï¿ìÕÕÔØºÉ³¤¶È */
+#define DEBUG_PROTOCOL_CMD_DIAGNOSTIC 0x30U /* 485 è°ƒè¯•å‘½ä»¤ï¼šè¯»å–è¯Šæ–­å¿«ç…§ */
+#define DEBUG_PROTOCOL_PAYLOAD_VERSION 0x01U /* è°ƒè¯•è½½è·ç‰ˆæœ¬å· */
+#define DEBUG_PROTOCOL_DIAGNOSTIC_PAYLOAD_LEN 33U /* è¯Šæ–­å¿«ç…§è½½è·é•¿åº¦ï¼›å·²åˆ é™¤æ°¢ç“¶å‹åŠ›ä¿ç•™å­—æ®µã€‚ */
 
-uint8_t DebugBuildDiagnosticPayload(uint8_t *buffer, uint8_t bufferSize); /* ´ò°üÍøÒ³ÉÏÎ»»úÕï¶ÏÔØºÉ */
+uint8_t DebugBuildDiagnosticPayload(uint8_t *buffer, uint8_t bufferSize); /* æ‰“åŒ…ç½‘é¡µä¸Šä½æœºè¯Šæ–­è½½è· */
 
 #ifdef __cplusplus
 }

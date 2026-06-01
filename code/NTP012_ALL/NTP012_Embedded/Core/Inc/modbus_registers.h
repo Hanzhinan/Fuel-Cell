@@ -64,10 +64,10 @@ extern "C" {
 /* UI 注入起始寄存器：镜像输入寄存器 0x0001。 */
 #define REG_UI_INJECT_START 0x0101U
 
-/* UI 注入结束寄存器：镜像输入寄存器 0x002B。 */
-#define REG_UI_INJECT_END 0x012BU
+/* UI 注入结束寄存器：镜像输入寄存器 0x002F。 */
+#define REG_UI_INJECT_END 0x012FU
 
-/* UI 注入缓存数量：覆盖输入寄存器 0x0001~0x002B。 */
+/* UI 注入缓存数量：覆盖输入寄存器 0x0001~0x002F。 */
 #define REG_UI_INJECT_REGISTER_COUNT ((uint16_t)(REG_UI_INJECT_END - REG_UI_INJECT_START + 1U))
 
 /* 单帧最多写入保持寄存器数量：包含 UI 注入开关和注入镜像区。 */
@@ -181,7 +181,7 @@ extern "C" {
 /* UI 输入寄存器地址：事件快照进氢压力，单位 0.1kPa。 */
 #define REG_UI_SNAPSHOT_IN_H2_PRESSURE_10X 0x0023U
 
-/* UI 输入寄存器地址：事件快照瓶氢压力，单位 0.1kPa。 */
+/* UI 输入寄存器地址：旧氢瓶压力快照保留地址，当前硬件无瓶压闭环，固定返回 0。 */
 #define REG_UI_SNAPSHOT_BOTTLE_H2_PRESSURE_10X 0x0024U
 
 /* UI 输入寄存器地址：设备 ID 高 16 位。 */
@@ -205,8 +205,20 @@ extern "C" {
 /* UI 输入寄存器地址：当前所有故障 bit16~bit31，当前预留。 */
 #define REG_UI_ACTIVE_FAULT_BITS_HIGH 0x002BU
 
-/* 输入寄存器数量：合法输入寄存器范围为 0x0000~0x002B。 */
-#define MODBUS_INPUT_REGISTER_COUNT 0x002CU
+/* UI 输入寄存器地址：排氢阀开启次数低 16 位，关闭到打开算一次。 */
+#define REG_UI_PURGE_OPEN_COUNT_LOW 0x002CU
+
+/* UI 输入寄存器地址：排氢阀开启次数高 16 位，和低 16 位组成 uint32_t。 */
+#define REG_UI_PURGE_OPEN_COUNT_HIGH 0x002DU
+
+/* UI 输入寄存器地址：排氢阀累计开启时间低 16 位，单位 ms。 */
+#define REG_UI_PURGE_OPEN_TIME_MS_LOW 0x002EU
+
+/* UI 输入寄存器地址：排氢阀累计开启时间高 16 位，和低 16 位组成 uint32_t ms。 */
+#define REG_UI_PURGE_OPEN_TIME_MS_HIGH 0x002FU
+
+/* 输入寄存器数量：合法输入寄存器范围为 0x0000~0x002F。 */
+#define MODBUS_INPUT_REGISTER_COUNT 0x0030U
 
 /* 输入寄存器单帧最大读取数量：用于保证响应不超过本地发送缓冲区。 */
 #define MODBUS_MAX_READ_INPUT_REGS MODBUS_INPUT_REGISTER_COUNT

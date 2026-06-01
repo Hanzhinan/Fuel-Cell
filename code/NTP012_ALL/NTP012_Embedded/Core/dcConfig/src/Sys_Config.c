@@ -14,27 +14,12 @@ extern "C"
 #define RS485_RECEIVE_ENABLE USART_RECEIVE_ENABLE
 #define RS485_SEND_ENABLE USART_SEND_ENABLE
 
-#define PWM_FAN_ctrl1 PWM1
-#define PWM_FAN_ctrl2 PWM2
-#define FAN_FGcount1 PWM1
-#define FAN_FGcount2 PWM2
-
-#define SC_FCtemp SC1
-#define SC_AMtemp SC2
-#define SC_Press_H2 SC3
-#define SC_Press_H2bottle SC4
-#define SC_Press_air SC5
-#define SC_Press_H2leak SC6
-#define DCL_OUT_Voltage SC7
-
 #define HSD_H2in_ctrl_ENABLE HSD1_ENABLE
 #define HSD_H2in_ctrl_DISABLE HSD1_DISABLE
 #define HSD_H2out_ctrl_ENABLE HSD2_ENABLE
 #define HSD_H2out_ctrl_DISABLE HSD2_DISABLE
 #define HSD_H2pr_ctrl_ENABLE HSD3_ENABLE
 #define HSD_H2pr_ctrl_DISABLE HSD3_DISABLE
-#define HSD_heat_ctrl_ENABLE HSD4_ENABLE
-#define HSD_heat_ctrl_DISABLE HSD4_DISABLE
 
 #define HSD_H2in_Status HSD1_Status
 #define HSD_H2out_Status HSD2_Status
@@ -109,15 +94,8 @@ extern "C"
         1000, 806, 653, 533, 436, 359, 297, 247, 206, 173, 146, 124, 105,
         90, 77, 67, 58, 50, 43, 38, 33, 29, 25, 22, 19, 17};
 
-    void LIB_get_threshold(void);
-
-    void PWM_SETState(uint32_t Channel, uint32_t freq, uint16_t duty, char state);
     void DCDC_RESET_FULT(void);
     void SYSINTERRUPT_SETState(uint32_t freq);
-
-    float Get_SC_Voltage(uint8_t Channel);
-    int16_t Get_SC_Temp(uint8_t Channel);
-    float Get_FAN_FG(uint32_t Channel);
 
     uint8_t DCDC_Control_30AUDI_V1_0(float Current_Taget, float Voltage_Taget, uint8_t DCDC_ONOFF_Set);
     uint8_t DCDC_Control_20AUI_V2_0(float Current_Taget, float Voltage_Taget, uint8_t DCDC_ONOFF_Set);

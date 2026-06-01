@@ -53,6 +53,8 @@
 #define CAN_TRANSPORT_DC1_RUN_STOP_START 1U
 /** DC1_RxMsg1 运行停止模式：2 按当前联调约定映射为停机影子命令。 */
 #define CAN_TRANSPORT_DC1_RUN_STOP_STOP 2U
+/** CAN 目标电压/电流按 0.1 单位传输，SWO 人读日志除以 10 显示 V/A 整数。 */
+#define CAN_TRANSPORT_VALUE_SCALE_10X 10U
 
 /** CAN 接收统计，回调中更新，主循环读取。 */
 static volatile CanTransportStats gCanTransportStats = {0U};
@@ -187,7 +189,7 @@ static uint8_t CanTransportTakePendingFrame(CanProtocolFrame *frame,
  * @param dc1 输入参数，DC1_RxMsg1 解析字段。
  * @param sequence 输入参数，接收序号，用于和 rx_stat 日志对齐。
  * @return 无。
- * @note 分两行输出，第一行看模式，第二行看目标电压/电流原始 0.1 单位值。
+ * @note 分两行输出，第一行看模式，第二行直接看 V/A 整数，便于现场确认 48V/10A。
  */
 static void CanTransportLogDc1RxMsg1(const CanProtocolDc1RxMsg1 *dc1,
                                      uint32_t sequence)
@@ -202,9 +204,9 @@ static void CanTransportLogDc1RxMsg1(const CanProtocolDc1RxMsg1 *dc1,
                  (uint32_t)dc1->runStopMode,
                  (uint32_t)dc1->controlMode,
                  sequence);
-    SWO_LogEvent("CAN", "dc1_set10",
-                 (uint32_t)dc1->voltageSet10x,
-                 (uint32_t)dc1->currentSet10x,
+    SWO_LogEvent("CAN", "dc1_set",
+                 ((uint32_t)dc1->voltageSet10x / CAN_TRANSPORT_VALUE_SCALE_10X),
+                 ((uint32_t)dc1->currentSet10x / CAN_TRANSPORT_VALUE_SCALE_10X),
                  sequence);
 #else
     (void)sequence;
@@ -528,8 +530,8 @@ static void CanTransportSubmitDc1TargetShadow(const CanProtocolDc1RxMsg1 *dc1,
     SWO_LogEvent("CAN",
                  "dc1_submit",
                  (uint32_t)submitResult,
-                 (uint32_t)dc1->voltageSet10x,
-                 (uint32_t)dc1->currentSet10x);
+                 ((uint32_t)dc1->voltageSet10x / CAN_TRANSPORT_VALUE_SCALE_10X),
+                 ((uint32_t)dc1->currentSet10x / CAN_TRANSPORT_VALUE_SCALE_10X));
 #endif
 #else
     (void)dc1;
