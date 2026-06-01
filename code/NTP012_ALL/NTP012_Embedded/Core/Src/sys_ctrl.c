@@ -60,6 +60,9 @@
 /* 运行态 100ms 周期，用 HAL_GetTick 差值判断，避免业务函数接收节拍 flag。 */
 #define SYS_RUN_100MS 100U
 
+/* 启动阶段吹扫和启动条件检查周期，单位 ms。 */
+#define SYS_START_100MS 100U
+
 /* 正常关机吹扫周期，单位 ms。 */
 #define SYS_SHUTDOWN_BLOW_100MS 100U
 
@@ -195,6 +198,7 @@ static void SystemRequestDcdcSoftStop(void)
  * @return 无。
  * @note 该路径不执行氢气吹扫，只用于 DCDC 电源单测模式；正常电堆模式仍走软停机和关机吹扫。
  */
+#if (DCDC_POWER_SUPPLY_TEST_ENABLE == 1U)
 static void SystemStopPowerSupplyTestOutputs(void)
 {
     SWO_LOG_DCDC_EVENT("stop_by_sys",
@@ -229,6 +233,7 @@ static void SystemFinishPowerSupplyTestShutdown(uint8_t *shutdownCnt)
     System_Start = SYS_START_CMD_NONE;
     BAT_realtimeInfo.systemStatus = SYSTEM_SHUTDOWN;
 }
+#endif
 
 /* 判断温度采样值是否处于传感器有效范围。 */
 static uint8_t UiIsTemperatureValid(int16_t temperature)
@@ -1108,6 +1113,7 @@ static void SystemProcessStandbyCommand(void)
  * @return 无。
  * @note 电源单测模式不依赖电堆/进氢条件启动 DCDC，因此保留原有跳过自检语义。
  */
+#if (DCDC_POWER_SUPPLY_TEST_ENABLE == 1U)
 static void SystemSkipSelfTestForPowerSupplyMode(void)
 {
     FaultClearCurrent();
@@ -1184,6 +1190,7 @@ static void SystemProcessPowerSupplyTestRunning(void)
         System_Start = SYS_START_CMD_NONE;
     }
 }
+#endif
 
 #if (DCDC_POWER_SUPPLY_TEST_ENABLE != 1U)
 /**
@@ -1403,8 +1410,9 @@ static void SystemTraceStatusChange(void)
 /* 系统主状态机：处理启动、自检、运行、关机、报警和保护。 */
 void System_StatusSW(void)
 {
-    static uint8_t BlowTimeFlag = 0, DcStartVolCnt = 0,
+    static uint8_t DcStartVolCnt = 0,
                    shutdownCNT = 0, AlarmCnt = 0; /* 状态机分时执行和计数变量 */
+    static uint32_t startLastMs = 0U; /* 启动阶段 100ms 节拍，避免再依赖全局 time_100ms 翻转标志。 */
 #if (DCDC_POWER_SUPPLY_TEST_ENABLE != 1U)
     ErrorStatus self_Status; /* 自检函数返回状态 */
 #endif
@@ -1465,11 +1473,15 @@ void System_StatusSW(void)
 #if (DCDC_POWER_SUPPLY_TEST_ENABLE == 1U)
         SystemEnterPowerSupplyTestRunning();
 #else
+    {
+        uint32_t nowMs = HAL_GetTick(); /* 启动节拍使用 HAL tick 差值，uint32_t 回绕时仍能正常比较。 */
+
         SystemSetH2InletValve(1U);
         SystemSetFanDutyPct(SYS_STARTING_FAN_DUTY_PCT);
 
-        if (Time_JumpEdge(&BlowTimeFlag, &time_100ms) != 0)
+        if ((nowMs - startLastMs) >= SYS_START_100MS)
         {
+            startLastMs = nowMs;
             if (DcStartVolCnt == 0U)
             {
                 if (HydrogenControlStartBlow(&gHydrogenControlState) == SUCCESS)
@@ -1494,6 +1506,7 @@ void System_StatusSW(void)
                 /* 吹扫未完成时继续留在启动阶段，等待下一次 100ms 节拍。 */
             }
         }
+    }
 #endif
         break;
 
@@ -1555,8 +1568,8 @@ void System_StatusSW(void)
              * 启动失败后允许人工再次点开机重试，但不能因为压力/电压自己恢复就自动运行。
              * 重试前先清启动阶段局部标志，保证吹扫和启动条件重新走一遍。
              */
-            BlowTimeFlag = 0U;
             DcStartVolCnt = 0U;
+            startLastMs = HAL_GetTick();
             dcdc_start = 0U;
             SystemRequestDcdcStop();
             SystemSetH2InletValve(0U);
