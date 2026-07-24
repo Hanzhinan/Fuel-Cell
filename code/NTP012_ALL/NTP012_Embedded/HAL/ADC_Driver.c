@@ -56,13 +56,31 @@
 
 /* DCDC ADC3 PWM 定相平均值有效门限：必须等8点缓冲填满后才给控制环使用，避免启动首拍零值参与控制。 */
 #define ADC_DCDC_PWM_SYNC_AVG_VALID_COUNT ADC_DCDC_PWM_SYNC_DMA_LENGTH
+
+/* 电堆输入电压保护中值窗口长度：8点中值用于削掉单点毛刺，不改变 DCDC 原始控制采样。 */
+#define ADC_STACK_VOLT_PROT_MEDIAN_WINDOW 8U
+
+/* ACC 点火输入使用 PA3/ADC1_IN3，外部 50V 点火线需先分压到 3.3V 以内。 */
+#define ADC_ACC_INPUT_INDEX ADC_ACC_INPUT
+
+/* ACC 判定打开的 ADC 原始码门限：50V 经 220k/12k 分压约为 2.6V，门限留足低压余量。 */
+#define ADC_ACC_ON_RAW_MIN 2000U
+
+/* ACC 判定关闭的 ADC 原始码门限：低于该值才允许从 ON 消抖到 OFF，避免边界抖动。 */
+#define ADC_ACC_OFF_RAW_MAX 1600U
+
+/* ACC 消抖默认连续次数：上层传 0 时按 1 次处理，避免接口被误用后永远不更新。 */
+#define ADC_ACC_DEFAULT_CYCLE 1U
+
 /* Private define ------------------------------------------------------------*/
 /* Private macro -------------------------------------------------------------*/
 /* Private variables ---------------------------------------------------------*/
 
+float stackVoltProtV = 0.0f; /* 电堆输入电压保护专用值，单位 V；外部保护读该值，DCDC 控制仍读 DCDC_Voltage_IN。 */
+
 /**
  * @brief adc1原始值,包含从上板传感器获取的电压电流4个原始值,0-3
- * values[0-3] : 0:电堆温度ADC原始值， 1:环境温度ADC原始值，2:进氢压力ADC原始值，3:排氢压力ADC原始值
+ * values[0-3] : 0:电堆温度ADC原始值， 1:环境温度ADC原始值，2:进氢压力ADC原始值，3:ACC点火输入ADC原始值
  */
 static uint16_t adc1DmaRawValues[ADC1_CHANNEL_COUNT];
 
@@ -120,6 +138,15 @@ static uint32_t adcDcdcPwmSyncSampleCount = 0U;
 /* DCDC ADC3 PWM 定相采样未就绪次数：用于判断 ADC3 是否没有收到触发或转换状态异常。 */
 static uint32_t adcDcdcPwmSyncMissCount = 0U;
 
+/* 电堆输入电压保护中值缓存：保存最近8个快速采样电压值，只用于外部保护抗毛刺。 */
+static float stackVoltProtSamples[ADC_STACK_VOLT_PROT_MEDIAN_WINDOW] = {0.0f};
+
+/* 电堆输入电压保护中值缓存写入位置，按环形方式覆盖旧样本。 */
+static uint8_t stackVoltProtIndex = 0U;
+
+/* 电堆输入电压保护中值缓存有效样本数，启动初期未满8点时用原始值兜底。 */
+static uint8_t stackVoltProtCount = 0U;
+
 /* DCDC ADC2/ADC3 输入电流对比统计窗口：只用于低频 SWO 诊断，不参与控制和保护。 */
 static ADC_DCDC_PwmSyncCompareStats_t adcDcdcPwmSyncCompareStats = {0};
 
@@ -146,6 +173,89 @@ static float adcPhysicalValues[ADC_FILTER_BUFFER_SIZE];
  * @brief 实际物理量滤波后的值
  */
 static float adcPhysicalFilteredValues[ADC_FILTER_BUFFER_SIZE];
+
+/* ACC 稳定状态缓存：true 表示点火线已连续满足打开条件，false 表示未打开或已关闭。 */
+static bool accStableOn = false;
+
+/* ACC 打开方向消抖计数：连续满足打开门限时累加，达到 cycle 后确认打开。 */
+static uint16_t accOnCnt = 0U;
+
+/* ACC 关闭方向消抖计数：连续满足关闭门限时累加，达到 cycle 后确认关闭。 */
+static uint16_t accOffCnt = 0U;
+
+/**
+ * @brief 计算短窗口电压中值。
+ * @param samples 输入采样数组，不能为 NULL。
+ * @param count 有效采样数量，范围 1 到 ADC_STACK_VOLT_PROT_MEDIAN_WINDOW。
+ * @return 中值电压，单位 V；偶数个样本时取中间两个样本平均值。
+ * @note 本函数只处理 8 点以内的小窗口，使用插入排序保持逻辑直观，避免引入复杂滤波状态。
+ */
+static float ADC_CalcStackVoltMedian(const float *samples, uint8_t count)
+{
+	float sorted[ADC_STACK_VOLT_PROT_MEDIAN_WINDOW] = {0.0f};
+	uint8_t i;
+	uint8_t j;
+
+	if ((samples == NULL) || (count == 0U) || (count > ADC_STACK_VOLT_PROT_MEDIAN_WINDOW))
+	{
+		/* 入参异常时返回 0V，让调用侧保持当前保护值，不在这里静默访问越界。 */
+		return 0.0f;
+	}
+
+	for (i = 0U; i < count; i++)
+	{
+		sorted[i] = samples[i];
+	}
+
+	for (i = 1U; i < count; i++)
+	{
+		float key = sorted[i];
+		j = i;
+		while ((j > 0U) && (sorted[(uint8_t)(j - 1U)] > key))
+		{
+			/* 8 点小数组用插入排序，代码路径固定且容易审查。 */
+			sorted[j] = sorted[(uint8_t)(j - 1U)];
+			j--;
+		}
+		sorted[j] = key;
+	}
+
+	if ((count & 1U) == 0U)
+	{
+		uint8_t upperIndex = (uint8_t)(count / 2U);
+		uint8_t lowerIndex = (uint8_t)(upperIndex - 1U);
+
+		/* 8 点窗口没有唯一中间值，取第4和第5个排序样本的平均值。 */
+		return (sorted[lowerIndex] + sorted[upperIndex]) * 0.5f;
+	}
+
+	return sorted[(uint8_t)(count / 2U)];
+}
+
+/**
+ * @brief 更新电堆输入电压保护专用中值。
+ * @param rawVoltageV 本次 ADC 快速采样换算后的电堆输入电压，单位 V。
+ * @return 无。
+ * @note 只更新 stackVoltProtV；DCDC_Voltage_IN 保持原始换算值，避免影响 DCDC 控制和内部保护。
+ */
+static void ADC_UpdateStackVoltProtV(float rawVoltageV)
+{
+	stackVoltProtSamples[stackVoltProtIndex] = rawVoltageV;
+	stackVoltProtIndex++;
+	if (stackVoltProtIndex >= ADC_STACK_VOLT_PROT_MEDIAN_WINDOW)
+	{
+		/* 环形写入最近8点，旧样本自动被覆盖。 */
+		stackVoltProtIndex = 0U;
+	}
+
+	if (stackVoltProtCount < ADC_STACK_VOLT_PROT_MEDIAN_WINDOW)
+	{
+		/* 启动初期缓存未满时按已有样本计算，避免保护值长期停在 0V。 */
+		stackVoltProtCount++;
+	}
+
+	stackVoltProtV = ADC_CalcStackVoltMedian(stackVoltProtSamples, stackVoltProtCount);
+}
 
 /**
  * @brief  开启adc1,2 DMA传输
@@ -241,8 +351,8 @@ void ADC_Calculate_Pressure(void)
 {
 	// 进氢压力
 	adcPhysicalValues[ADC_H2_INLET_PRESSURE] = 0.10072f * adcAllValues[ADC_H2_INLET_PRESSURE] + 18.75f;
-	// 排氢压力
-	adcPhysicalValues[ADC_H2_OUTLET_PRESSURE] = 0.10072f * adcAllValues[ADC_H2_OUTLET_PRESSURE] + 18.75f;
+	/* PA3 已改为 ACC 点火输入，不再按压力传感器换算；这里保留原始码缓存，避免旧全量入口读到未更新值。 */
+	adcPhysicalValues[ADC_ACC_INPUT] = adcAllValues[ADC_ACC_INPUT];
 }
 
 void ADC_Apply_Filter(void)
@@ -250,7 +360,7 @@ void ADC_Apply_Filter(void)
 	adcPhysicalFilteredValues[ADC_STACK_TEMP] = ALPHA * adcPhysicalValues[ADC_STACK_TEMP] + (1.0f - ALPHA) * adcPhysicalFilteredValues[ADC_STACK_TEMP];
 	adcPhysicalFilteredValues[ADC_ENV_TEMP] = ALPHA * adcPhysicalValues[ADC_ENV_TEMP] + (1.0f - ALPHA) * adcPhysicalFilteredValues[ADC_ENV_TEMP];
 	adcPhysicalFilteredValues[ADC_H2_INLET_PRESSURE] = ALPHA * adcPhysicalValues[ADC_H2_INLET_PRESSURE] + (1.0f - ALPHA) * adcPhysicalFilteredValues[ADC_H2_INLET_PRESSURE];
-	adcPhysicalFilteredValues[ADC_H2_OUTLET_PRESSURE] = ALPHA * adcPhysicalValues[ADC_H2_OUTLET_PRESSURE] + (1.0f - ALPHA) * adcPhysicalFilteredValues[ADC_H2_OUTLET_PRESSURE];
+	adcPhysicalFilteredValues[ADC_ACC_INPUT] = ALPHA * adcPhysicalValues[ADC_ACC_INPUT] + (1.0f - ALPHA) * adcPhysicalFilteredValues[ADC_ACC_INPUT];
 	adcPhysicalFilteredValues[ADC_STACK_VOLTAGE] = ALPHA * adcPhysicalValues[ADC_STACK_VOLTAGE] + (1.0f - ALPHA) * adcPhysicalFilteredValues[ADC_STACK_VOLTAGE];	   // 电堆电压
 	adcPhysicalFilteredValues[ADC_BATTERY_VOLTAGE] = ALPHA * adcPhysicalValues[ADC_BATTERY_VOLTAGE] + (1.0f - ALPHA) * adcPhysicalFilteredValues[ADC_BATTERY_VOLTAGE]; // 电瓶电压
 	adcPhysicalFilteredValues[ADC_STACK_CURRENT] = ALPHA * adcPhysicalValues[ADC_STACK_CURRENT] + (1.0f - ALPHA) * adcPhysicalFilteredValues[ADC_STACK_CURRENT];	   // 电堆电流
@@ -788,10 +898,82 @@ void ADC_Get_DCDC_PwmSyncDiagnostics(uint16_t *rawValue,
  */
 void ADC_Process_DCDC_FastData(void)
 {
+	float stackVoltageRawV = (float)adc2DmaRawValues[ADC_ADC2_RAW_INDEX(ADC_STACK_VOLTAGE)] * ADC_VOLTAGE_SCALE_V;
+
 	DCDC_Current_IN = (float)adc2DmaRawValues[ADC_ADC2_RAW_INDEX(ADC_STACK_CURRENT)] * ADC_CURRENT_SCALE_A;
 	DCDC_Current_OUT = (float)adc2DmaRawValues[ADC_ADC2_RAW_INDEX(ADC_BATTERY_CURRENT)] * ADC_CURRENT_SCALE_A;
-	DCDC_Voltage_IN = (float)adc2DmaRawValues[ADC_ADC2_RAW_INDEX(ADC_STACK_VOLTAGE)] * ADC_VOLTAGE_SCALE_V;
+	DCDC_Voltage_IN = stackVoltageRawV;
 	DCDC_Voltage_OUT = (float)adc2DmaRawValues[ADC_ADC2_RAW_INDEX(ADC_BATTERY_VOLTAGE)] * ADC_VOLTAGE_SCALE_V;
+	/* 外部保护使用8点中值电压削掉毛刺，DCDC 控制仍继续使用上面的原始换算值。 */
+	ADC_UpdateStackVoltProtV(stackVoltageRawV);
+}
+
+/**
+ * @brief 获取 ACC 点火输入 ADC 原始码。
+ * @param 无。
+ * @return PA3/ADC1_IN3 最近一次 DMA 原始采样值，范围 0~4095。
+ * @note 当前 ACC 使用 PA3/ADC1_IN3，只读 DMA 缓存，不改变 ADC 配置。
+ */
+uint16_t ADC_GetAccRaw(void)
+{
+	return adc1DmaRawValues[ADC_ACC_INPUT_INDEX];
+}
+
+/**
+ * @brief 获取 ACC 点火输入消抖后的开关状态。
+ * @param cycle 连续满足门限的调用次数；例如 100ms 调用一次且传 3U，约 300ms 后确认状态。
+ * @return true 表示 ACC 点火输入稳定为打开，false 表示 ACC 点火输入稳定为关闭。
+ * @note 本函数只做计数消抖，不读取 HAL tick；调用周期由上层任务决定，便于以后放入慢任务统一调度。
+ */
+bool ADC_IsAccOn(uint16_t cycle)
+{
+	uint16_t needCycle = cycle;
+	uint16_t accRaw = ADC_GetAccRaw();
+	bool sampleOn = false;
+
+	if (needCycle == 0U)
+	{
+		/* cycle 为 0 时按 1 次处理，避免调用方传错参数后状态永远不更新。 */
+		needCycle = ADC_ACC_DEFAULT_CYCLE;
+	}
+
+	if (accStableOn != false)
+	{
+		/* 已经确认打开后，只有低于关闭门限才开始关闭消抖，防止边界抖动导致误关。 */
+		sampleOn = (accRaw >= ADC_ACC_OFF_RAW_MAX);
+	}
+	else
+	{
+		/* 未确认打开时，必须高于打开门限才开始打开消抖。 */
+		sampleOn = (accRaw >= ADC_ACC_ON_RAW_MIN);
+	}
+
+	if (sampleOn != false)
+	{
+		accOffCnt = 0U;
+		if (accOnCnt < needCycle)
+		{
+			accOnCnt++;
+		}
+		if (accOnCnt >= needCycle)
+		{
+			accStableOn = true;
+		}
+	}
+	else
+	{
+		accOnCnt = 0U;
+		if (accOffCnt < needCycle)
+		{
+			accOffCnt++;
+		}
+		if (accOffCnt >= needCycle)
+		{
+			accStableOn = false;
+		}
+	}
+
+	return accStableOn;
 }
 
 void ADC_Process_SystemSlowData(void)
@@ -868,6 +1050,8 @@ void ADC_Process_ALLData(void)
 	DCDC_Current_OUT = adcPhysicalValues[ADC_BATTERY_CURRENT];
 	DCDC_Voltage_IN = adcPhysicalValues[ADC_STACK_VOLTAGE];
 	DCDC_Voltage_OUT = adcPhysicalValues[ADC_BATTERY_VOLTAGE];
+	/* 旧全量入口如果被恢复调用，也要同步维护外部保护专用中值电压。 */
+	ADC_UpdateStackVoltProtV(DCDC_Voltage_IN);
 	/* 全量旧入口也同步维护小数温度缓存，避免不同 ADC 路径下温控读到旧值。 */
 	PileTempC = adcPhysicalFilteredValues[ADC_STACK_TEMP];
 	Pile_Temperature = (int16_t)PileTempC;

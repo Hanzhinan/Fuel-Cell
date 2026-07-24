@@ -5,6 +5,7 @@
 #include "Sys_Config.h"
 #include "dcdc.h"
 #include "sys_ctrl.h"
+#include "param_store.h"
 
 /* 氢控/吹扫模块实现文件。
  * 本文件把旧版 sys_ctrl.c 中的 get_cycle_params()、set_gpio_state()、
@@ -20,29 +21,16 @@
  *    读取排氢阀开启次数和累计开启时间。
  */
 
-#define HYDROGEN_CONTROL_VALVE_OFF 0U /* 吹扫阀关闭状态 */
-#define HYDROGEN_CONTROL_VALVE_ON 1U /* 吹扫阀打开状态 */
-#define HYDROGEN_CONTROL_U32_MAX 0xFFFFFFFFU /* uint32_t 饱和值，用于统计计数防溢出 */
-#define HYDROGEN_CONTROL_INTERVAL_TO_MS 1000U /* 吹扫间隔参数换算到毫秒 */
-#define HYDROGEN_CONTROL_TIME_TO_MS 100U /* 吹扫导通时长参数换算到毫秒 */
-#define HYDROGEN_CONTROL_START_SWITCH_MS 500U /* 启动吹扫每次翻转的固定周期 */
-#define HYDROGEN_CONTROL_SHUTDOWN_OFF_MS 3000U /* 停机吹扫关闭阶段持续时间 */
-#define HYDROGEN_CONTROL_SHUTDOWN_ON_MS 500U /* 停机吹扫打开阶段持续时间 */
+#define HYDROGEN_CONTROL_VALVE_OFF 0U           /* 吹扫阀关闭状态 */
+#define HYDROGEN_CONTROL_VALVE_ON 1U            /* 吹扫阀打开状态 */
+#define HYDROGEN_CONTROL_U32_MAX 0xFFFFFFFFU    /* uint32_t 饱和值，用于统计计数防溢出 */
+#define HYDROGEN_CONTROL_INTERVAL_TO_MS 1000U   /* 吹扫间隔参数换算到毫秒 */
+#define HYDROGEN_CONTROL_TIME_TO_MS 100U        /* 吹扫导通时长参数换算到毫秒 */
+#define HYDROGEN_CONTROL_START_SWITCH_MS 500U   /* 启动吹扫每次翻转的固定周期 */
+#define HYDROGEN_CONTROL_SHUTDOWN_OFF_MS 3000U  /* 停机吹扫关闭阶段持续时间 */
+#define HYDROGEN_CONTROL_SHUTDOWN_ON_MS 500U    /* 停机吹扫打开阶段持续时间 */
 #define HYDROGEN_CONTROL_START_TOGGLE_FACTOR 2U /* 每个吹扫次数对应两次阀门翻转 */
 #define HYDROGEN_CONTROL_START_TOGGLE_OFFSET 1U /* 启动吹扫结束判断的偏移量 */
-
-/* 当前实际运行的吹扫参数表，由 HydrogenControlGetCycleParams() 直接读取。
- * 这里就是默认参数；调用 HydrogenControlSetPurgeParams() 后，本表会被整体替换。
- * 每行格式为：{电流上限A, 关阀间隔s, 开阀时间100ms单位}。
- */
-static HydrogenPurgeParam gHydrogenControlPurgeParams[HYDROGEN_CONTROL_PURGE_PARAM_COUNT] =
-{
-    {5U, 30U, 3U},  /* {5A, 30s, 0.3s}：输入电流小于 5A 时使用。 */
-    {8U, 30U, 3U},  /* {8A, 30s, 0.3s}：输入电流 5A~8A 时使用。 */
-    {10U, 30U, 3U}, /* {10A, 30s, 0.3s}：输入电流 8A~10A 时使用。 */
-    {12U, 30U, 3U}, /* {12A, 30s, 0.3s}：输入电流 10A~12A 时使用。 */
-    {18U, 30U, 5U}  /* {18A, 30s, 0.5s}：输入电流大于等于 12A 时使用。 */
-};
 
 /* 排氢阀当前命令输出状态，用于判断关闭到打开的边沿，避免重复写开时重复计数。 */
 static uint8_t gPurgeOutputOn = 0U;
@@ -63,9 +51,10 @@ typedef struct
     uint32_t onTimeMs;  /* 阀门打开阶段持续时间，单位毫秒 */
 } HydrogenCycleParams;
 
-static uint32_t HydrogenControlGetElapsedMs(uint32_t nowTickMs, uint32_t lastTickMs); /* 计算兼容 tick 回绕的时间差 */
-static void HydrogenControlAddPurgeOpenMs(uint32_t elapsedMs); /* 累加排氢阀打开时长并做饱和保护 */
-static HydrogenCycleParams HydrogenControlGetCycleParams(float currentA); /* 根据输入电流获取正常吹扫周期参数 */
+static uint32_t HydrogenControlGetElapsedMs(uint32_t nowTickMs, uint32_t lastTickMs);      /* 计算兼容 tick 回绕的时间差 */
+static void HydrogenControlAddPurgeOpenMs(uint32_t elapsedMs);                             /* 累加排氢阀打开时长并做饱和保护 */
+static const HydrogenPurgeParam *HydrogenControlGetPurgeTable(void);                       /* 获取当前排气参数表 */
+static HydrogenCycleParams HydrogenControlGetCycleParams(float currentA);                  /* 根据输入电流获取正常吹扫周期参数 */
 static void HydrogenControlSetValveState(HydrogenControlState *state, uint8_t valveState); /* 统一下发氢气输出阀状态 */
 
 /* 计算系统 tick 差值，并兼容 32 位计数回绕。 */
@@ -104,83 +93,65 @@ static void HydrogenControlAddPurgeOpenMs(uint32_t elapsedMs)
 /* 设置运行吹扫参数，调用方应在启动氢控流程前设置，避免运行中突然改变排气节拍。 */
 ErrorStatus HydrogenControlSetPurgeParams(const HydrogenPurgeParam *params, uint8_t count)
 {
-    uint8_t index = 0U;
-    uint8_t lastCurrentA = 0U;
+    /* 兼容旧入口：实际参数统一写入 Param，避免氢控模块再维护第二份排气表。 */
+    return ParamSetPurgeTable(params, count);
+}
 
-    if ((params == NULL) || (count != HYDROGEN_CONTROL_PURGE_PARAM_COUNT))
+/* 获取当前运行排气参数表，参数表异常时使用默认表兜底。 */
+static const HydrogenPurgeParam *HydrogenControlGetPurgeTable(void)
+{
+    const ParamData *param = ParamGetAll();
+
+    if (param == NULL)
     {
-        /* 参数表为空或档位数量不匹配时拒绝更新，避免运行时读到半套参数。 */
-        return ERROR;
+        /* Param 正常由 main 初始化；若异常为空，用默认表保证排气节拍不丢失。 */
+        return kParamDefault.purge;
     }
 
-    for (index = 0U; index < HYDROGEN_CONTROL_PURGE_PARAM_COUNT; index++)
-    {
-        if ((params[index].currentA == 0U) ||
-            (params[index].intervalSec == 0U) ||
-            (params[index].openTime100ms == 0U))
-        {
-            /* 电流阈值、间隔、开阀时间都不允许为 0，否则会导致分档或定时异常。 */
-            return ERROR;
-        }
-
-        if ((index != 0U) && (params[index].currentA <= lastCurrentA))
-        {
-            /* 电流档位必须递增，保证 HydrogenControlGetCycleParams() 的分支判断可解释。 */
-            return ERROR;
-        }
-
-        lastCurrentA = params[index].currentA;
-    }
-
-    for (index = 0U; index < HYDROGEN_CONTROL_PURGE_PARAM_COUNT; index++)
-    {
-        /* 校验全部通过后再整体写入，避免前半段已更新、后半段失败造成状态不一致。 */
-        gHydrogenControlPurgeParams[index] = params[index];
-    }
-
-    return SUCCESS;
+    return param->purge;
 }
 
 /* 根据输入电流选择当前正常吹扫周期。 */
 static HydrogenCycleParams HydrogenControlGetCycleParams(float currentA)
 {
     HydrogenCycleParams params;
+    const HydrogenPurgeParam *purgeTable = HydrogenControlGetPurgeTable();
 
-    if (currentA < (float)gHydrogenControlPurgeParams[0].currentA)
+    if (currentA < (((float)purgeTable[0].current10x) * 0.1f))
     {
         /* 低电流段沿用第一组吹扫参数。 */
-        params.offTimeMs = (uint32_t)gHydrogenControlPurgeParams[0].intervalSec * HYDROGEN_CONTROL_INTERVAL_TO_MS;
-        params.onTimeMs = (uint32_t)gHydrogenControlPurgeParams[0].openTime100ms * HYDROGEN_CONTROL_TIME_TO_MS;
+        params.offTimeMs = (uint32_t)purgeTable[0].intervalSec * HYDROGEN_CONTROL_INTERVAL_TO_MS;
+        params.onTimeMs = (uint32_t)purgeTable[0].openTime100ms * HYDROGEN_CONTROL_TIME_TO_MS;
     }
-    else if (currentA < (float)gHydrogenControlPurgeParams[1].currentA)
+    else if (currentA < (((float)purgeTable[1].current10x) * 0.1f))
     {
         /* 第二电流段沿用第二组吹扫参数。 */
-        params.offTimeMs = (uint32_t)gHydrogenControlPurgeParams[1].intervalSec * HYDROGEN_CONTROL_INTERVAL_TO_MS;
-        params.onTimeMs = (uint32_t)gHydrogenControlPurgeParams[1].openTime100ms * HYDROGEN_CONTROL_TIME_TO_MS;
+        params.offTimeMs = (uint32_t)purgeTable[1].intervalSec * HYDROGEN_CONTROL_INTERVAL_TO_MS;
+        params.onTimeMs = (uint32_t)purgeTable[1].openTime100ms * HYDROGEN_CONTROL_TIME_TO_MS;
     }
-    else if (currentA < (float)gHydrogenControlPurgeParams[2].currentA)
+    else if (currentA < (((float)purgeTable[2].current10x) * 0.1f))
     {
         /* 第三电流段沿用第三组吹扫参数。 */
-        params.offTimeMs = (uint32_t)gHydrogenControlPurgeParams[2].intervalSec * HYDROGEN_CONTROL_INTERVAL_TO_MS;
-        params.onTimeMs = (uint32_t)gHydrogenControlPurgeParams[2].openTime100ms * HYDROGEN_CONTROL_TIME_TO_MS;
+        params.offTimeMs = (uint32_t)purgeTable[2].intervalSec * HYDROGEN_CONTROL_INTERVAL_TO_MS;
+        params.onTimeMs = (uint32_t)purgeTable[2].openTime100ms * HYDROGEN_CONTROL_TIME_TO_MS;
     }
-    else if (currentA < (float)gHydrogenControlPurgeParams[3].currentA)
+    else if (currentA < (((float)purgeTable[3].current10x) * 0.1f))
     {
         /* 第四电流段沿用第四组吹扫参数。 */
-        params.offTimeMs = (uint32_t)gHydrogenControlPurgeParams[3].intervalSec * HYDROGEN_CONTROL_INTERVAL_TO_MS;
-        params.onTimeMs = (uint32_t)gHydrogenControlPurgeParams[3].openTime100ms * HYDROGEN_CONTROL_TIME_TO_MS;
+        params.offTimeMs = (uint32_t)purgeTable[3].intervalSec * HYDROGEN_CONTROL_INTERVAL_TO_MS;
+        params.onTimeMs = (uint32_t)purgeTable[3].openTime100ms * HYDROGEN_CONTROL_TIME_TO_MS;
     }
-    else if (currentA < (float)gHydrogenControlPurgeParams[4].currentA)
+    else if (currentA < (((float)purgeTable[4].current10x) * 0.1f))
     {
         /* 第五电流段沿用第五组吹扫参数。 */
-        params.offTimeMs = (uint32_t)gHydrogenControlPurgeParams[4].intervalSec * HYDROGEN_CONTROL_INTERVAL_TO_MS;
-        params.onTimeMs = (uint32_t)gHydrogenControlPurgeParams[4].openTime100ms * HYDROGEN_CONTROL_TIME_TO_MS;
+        params.offTimeMs = (uint32_t)purgeTable[4].intervalSec * HYDROGEN_CONTROL_INTERVAL_TO_MS;
+        params.onTimeMs = (uint32_t)purgeTable[4].openTime100ms * HYDROGEN_CONTROL_TIME_TO_MS;
     }
     else
     {
         /* 超出已配置电流段时，旧逻辑仍回落到最后一组参数。 */
-        params.offTimeMs = (uint32_t)gHydrogenControlPurgeParams[4].intervalSec * HYDROGEN_CONTROL_INTERVAL_TO_MS;
-        params.onTimeMs = (uint32_t)gHydrogenControlPurgeParams[4].openTime100ms * HYDROGEN_CONTROL_TIME_TO_MS;
+        params.offTimeMs = (uint32_t)purgeTable[4].intervalSec * HYDROGEN_CONTROL_INTERVAL_TO_MS;
+        params.onTimeMs = (uint32_t)purgeTable[4].openTime100ms * HYDROGEN_CONTROL_TIME_TO_MS;
     }
 
     return params;

@@ -28,7 +28,7 @@ extern "C"
 /* 运行吹扫参数结构体，用于按 DCDC 输入电流选择排气阀开关周期。 */
 typedef struct
 {
-    uint8_t currentA;      /* 本档上限电流，单位 A；最后一档超出上限时仍使用最后一组参数。 */
+    uint16_t current10x;   /* 本档上限电流，单位 0.1A；最后一档超出上限时仍使用最后一组参数。 */
     uint8_t intervalSec;   /* 排气阀关闭间隔，单位秒；用于控制多久排气一次。 */
     uint8_t openTime100ms; /* 排气阀打开时间，单位 100ms；例如 5 表示打开 0.5s。 */
 } HydrogenPurgeParam;

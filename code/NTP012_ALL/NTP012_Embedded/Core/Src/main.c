@@ -31,10 +31,10 @@
 #include "control_command.h"
 #include "control_state_machine.h"
 #include "temperature_control.h"
+#include "param_store.h"
 #include "System_Data.h"
 #include "swo_log.h"
 #define MAIN_ADC_SLOW_PERIOD_MS 100U
-#define MAIN_FAN_BOOT_DUTY_PCT 30U
 
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
@@ -91,6 +91,7 @@ int main(void)
 
   /* USER CODE BEGIN 1 */
   uint32_t lastAdcSlowTickMs = 0U;
+  const ParamData *paramData = NULL;
 
   /* USER CODE END 1 */
 
@@ -98,6 +99,11 @@ int main(void)
 
   /* Reset of all peripherals, Initializes the Flash interface and the Systick. */
   HAL_Init();
+  /*
+   * Bootloader 跳转 App 前会关闭总中断；App 接管后必须主动打开，
+   * 否则 SysTick、UART/DMA、CAN 等中断不会恢复。直接烧录 App 时重复打开无副作用。
+   */
+  __enable_irq();
 
   /* USER CODE BEGIN Init */
 
@@ -115,8 +121,11 @@ int main(void)
   MX_GPIO_Init();
   SWO_LogInit();
   SWO_LOG_BOOT_EVENT("boot", SystemCoreClock, HAL_RCC_GetHCLKFreq(), 0U);
-  /* 统一命令调度层先初始化；第一阶段只做影子记录，不改变现有 485 控制路径。 */
+  /* 统一命令调度层先初始化；动作命令由状态机消费，参数命令仍先缓存验证。 */
   ControlCommand_Init();
+  /* 在线标定参数第一阶段只加载 RAM 默认值，不读取 Flash，也不改变当前控制行为。 */
+  ParamInitDefault();
+  paramData = ParamGetAll();
   /* CAN 只初始化新的传输自检链路，不恢复旧 host/ecu/bms 协议，避免 CAN 报文改写运行参数。 */
   CanTransportInit();
   MX_DMA_Init();
@@ -138,10 +147,18 @@ int main(void)
   Init_BAT_Info();
   /* USER CODE END 2 */
   // SerialProtocol_Reset();
-  BAT_realtimeInfo.systemStatus = SYSTEM_SELF_TESTING;
+  SystemBootSelfTest();
   ModbusRTU_Simple_Init(0x01);
-  /* 上电沿用旧 30% 逻辑风扇占空比，PWM 输出统一走温控模块，避免各处直接写 CCR。 */
-  TempCtrlSetFanDuty(MAIN_FAN_BOOT_DUTY_PCT);
+  /* 上电默认风扇占空比来自参数表，默认仍为 30%，PWM 输出统一走温控模块。 */
+  if (paramData != NULL)
+  {
+    TempCtrlSetFanDuty(paramData->bootFanDutyPct);
+  }
+  else
+  {
+    /* 参数表异常时使用默认参数兜底，避免停止 PWM 后硬件默认电平导致风扇全速。 */
+    TempCtrlSetFanDuty(kParamDefault.bootFanDutyPct);
+  }
 
   /* Infinite loop */
   /* USER CODE BEGIN WHILE */

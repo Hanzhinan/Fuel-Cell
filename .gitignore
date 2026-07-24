@@ -35,3 +35,23 @@ matlab/tools/
 *.lnp
 *.iex
 *.build_log.htm
+
+# Local transient / build outputs
+tmp/
+output/
+**/.playwright-cli/
+codex_*.log
+tmp_*/
+**/History/
+**/Project Logs for*/
+
+# Pre-built release binaries and PyInstaller specs
+**/release/
+**/package_builds/
+**/dist/*.exe
+**/dist/*.spec
+**/*.spec
+
+# Compiled libraries (vendor blobs are kept under dcConfig/lib/ explicitly)
+# Note: project libraries under Core/dcConfig/lib/*.lib are intentionally tracked
+# to keep firmware build reproducibility; only ignore vendor copies elsewhere.

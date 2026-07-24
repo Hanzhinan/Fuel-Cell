@@ -14,6 +14,7 @@
 #include "control_diagnostic.h"
 #include "control_state_machine.h"
 #include "RS485_Driver.h"
+#include "boot_shared.h"
 
 /* Modbus RTU 核心：当前用于 USART1 RS485 从站通信。 */
 
@@ -28,6 +29,9 @@
 
 /* Modbus 功能码：写多个保持寄存器。 */
 #define MODBUS_FUNC_WRITE_MULTIPLE_REGS 0x10U
+
+/* 自定义升级功能码：App 侧只处理进入 Bootloader 命令。 */
+#define MODBUS_FUNC_UPGRADE BOOT_MODBUS_FUNC_UPGRADE
 
 /* Modbus 异常码偏移：异常响应功能码等于原功能码或 0x80。 */
 #define MODBUS_EXCEPTION_FUNC_OFFSET 0x80U
@@ -104,6 +108,45 @@
 /* 写多个寄存器完整帧额外长度：数据前缀 7 字节加 CRC 2 字节。 */
 #define MODBUS_WRITE_MULTIPLE_FIXED_LEN 9U
 
+/* App 进入 Bootloader 请求长度：地址、功能码、子命令和 CRC。 */
+#define MODBUS_UPGRADE_SHORT_FRAME_LEN 5U
+
+/* 升级开始帧长度：App 不执行升级，但需要完整丢弃，避免剩余字节污染下一帧。 */
+#define MODBUS_UPGRADE_BEGIN_FRAME_LEN 17U
+
+/* 升级数据帧头长度：地址、功能码、子命令、offset u32、dataLen。 */
+#define MODBUS_UPGRADE_DATA_HEADER_LEN 8U
+
+/* 升级数据帧固定开销：数据帧头加 CRC。 */
+#define MODBUS_UPGRADE_DATA_FIXED_LEN 10U
+
+/* 升级数据帧长度字段下标。 */
+#define MODBUS_UPGRADE_DATA_LEN_INDEX 7U
+
+/* App 进入升级后延时复位时间：确保 ACK 有机会完整发出。 */
+#define MODBUS_BOOT_RESET_DELAY_MS 200U
+
+/* 升级响应无 CRC 长度：地址、功能码、子命令、状态、state/error、offset、size。 */
+#define MODBUS_UPGRADE_RESPONSE_LEN 14U
+
+/* 升级响应状态码：不支持的升级子命令。 */
+#define MODBUS_UPGRADE_STATUS_BAD_CMD 0x80U
+
+/* 升级开始子命令：App 侧只完整接收并拒绝，真正处理在 Bootloader。 */
+#define MODBUS_UPGRADE_SUBCMD_BEGIN 0x01U
+
+/* 升级数据子命令：App 侧只完整接收并拒绝，真正处理在 Bootloader。 */
+#define MODBUS_UPGRADE_SUBCMD_DATA 0x02U
+
+/* 升级结束子命令：App 侧只完整接收并拒绝，真正处理在 Bootloader。 */
+#define MODBUS_UPGRADE_SUBCMD_END 0x03U
+
+/* 升级查询子命令：App 侧只完整接收并拒绝，真正处理在 Bootloader。 */
+#define MODBUS_UPGRADE_SUBCMD_QUERY 0x04U
+
+/* 升级取消子命令：App 侧只完整接收并拒绝，真正处理在 Bootloader。 */
+#define MODBUS_UPGRADE_SUBCMD_ABORT 0x05U
+
 /* 完整帧就绪标志：接收路径置位，主循环处理后清零。 */
 volatile uint8_t modbus_frame_ready = 0U;
 
@@ -124,6 +167,12 @@ static uint8_t pending_response_buffer[MODBUS_TX_BUFFER_SIZE] = {0U};
 
 /* 待补发响应长度：非 0 表示主循环下次优先重试发送。 */
 static uint8_t pending_response_length = 0U;
+
+/* 进入 Bootloader 复位挂起标志：ACK 发完后再复位，避免主机收不到确认帧。 */
+static uint8_t gBootResetPending = 0U;
+
+/* 进入 Bootloader 请求时刻：用于 ACK 后延时复位。 */
+static uint32_t gBootResetTickMs = 0U;
 
 /**
  * @brief 清空临时接收组帧缓存。
@@ -204,6 +253,104 @@ static uint16_t ModbusCalculateCrc16(const uint8_t *data, uint16_t length)
 }
 
 /**
+ * @brief 按大端写入 32 位字段。
+ * @param data 输出缓存指针，不能为空。
+ * @param value 待写入的 32 位数值。
+ * @return 无。
+ * @note 升级响应固定大端，便于 UI/网关和 Bootloader 使用同一套解析方式。
+ */
+static void ModbusWriteU32Be(uint8_t *data, uint32_t value)
+{
+    if (data == NULL)
+    {
+        return;
+    }
+
+    data[0] = (uint8_t)((value >> 24U) & MODBUS_BYTE_MASK);
+    data[1] = (uint8_t)((value >> 16U) & MODBUS_BYTE_MASK);
+    data[2] = (uint8_t)((value >> 8U) & MODBUS_BYTE_MASK);
+    data[3] = (uint8_t)(value & MODBUS_BYTE_MASK);
+}
+
+/**
+ * @brief 生成 App 阶段升级命令响应。
+ * @param subcmd 升级子命令。
+ * @param status 响应状态，0 表示成功。
+ * @param state BootState 状态。
+ * @param error BootError 错误码。
+ * @param response 响应缓存指针，不能为空。
+ * @return 不含 CRC 的响应长度。
+ * @note App 阶段不接收 bin 数据，offset/size 固定返回 0。
+ */
+static uint8_t ModbusBuildUpgradeResponse(uint8_t subcmd,
+                                          uint8_t status,
+                                          uint8_t state,
+                                          uint8_t error,
+                                          uint8_t *response)
+{
+    uint8_t responseLen = 0U;
+
+    if (response == NULL)
+    {
+        return 0U;
+    }
+
+    response[responseLen++] = modbus_slave_address;
+    response[responseLen++] = MODBUS_FUNC_UPGRADE;
+    response[responseLen++] = subcmd;
+    response[responseLen++] = status;
+    response[responseLen++] = state;
+    response[responseLen++] = error;
+    ModbusWriteU32Be(&response[responseLen], 0U);
+    responseLen = (uint8_t)(responseLen + 4U);
+    ModbusWriteU32Be(&response[responseLen], 0U);
+    responseLen = (uint8_t)(responseLen + 4U);
+
+    return responseLen;
+}
+
+/**
+ * @brief 处理 App 阶段的自定义升级命令。
+ * @param request 请求帧指针，包含 CRC。
+ * @param req_len 请求帧长度。
+ * @param response 响应缓存指针，返回时不包含 CRC。
+ * @return 响应长度；0 表示无需响应。
+ * @note App 只接受进入 Bootloader 子命令，其余升级命令必须复位进 Bootloader 后再发送。
+ */
+static uint8_t ModbusProcessUpgradeRequest(const uint8_t *request, uint16_t req_len, uint8_t *response)
+{
+    uint8_t subcmd;
+    uint8_t status = MODBUS_UPGRADE_STATUS_BAD_CMD;
+    uint8_t state = (uint8_t)kBootStateIdle;
+    uint8_t error = (uint8_t)kBootErrorNone;
+
+    if ((request == NULL) || (response == NULL) || (req_len < MODBUS_UPGRADE_SHORT_FRAME_LEN))
+    {
+        return 0U;
+    }
+
+    subcmd = request[2];
+    if ((subcmd == BOOT_UPGRADE_SUBCMD_ENTER) && (req_len == MODBUS_UPGRADE_SHORT_FRAME_LEN))
+    {
+        if (BootFlagWriteForceUpgrade() != false)
+        {
+            /* 先回 ACK，再由主循环等待发送完成后复位，避免主站误判进入升级失败。 */
+            status = (uint8_t)kBootErrorNone;
+            state = (uint8_t)kBootStateForceUpgrade;
+            gBootResetPending = 1U;
+            gBootResetTickMs = HAL_GetTick();
+        }
+        else
+        {
+            status = (uint8_t)kBootErrorFlash;
+            error = (uint8_t)kBootErrorFlash;
+        }
+    }
+
+    return ModbusBuildUpgradeResponse(subcmd, status, state, error, response);
+}
+
+/**
  * @brief 判断当前接收缓存是否已经形成完整 Modbus RTU 帧。
  * @param buffer 接收缓存指针。
  * @param length 当前缓存长度。
@@ -241,6 +388,36 @@ static uint8_t ModbusIsFrameComplete(const uint8_t *buffer, uint16_t length)
             return 0U;
         }
         return (length >= (uint16_t)(MODBUS_WRITE_MULTIPLE_FIXED_LEN + buffer[MODBUS_FRAME_BYTE_COUNT_INDEX])) ? 1U : 0U;
+
+    case MODBUS_FUNC_UPGRADE:
+        if (length < (MODBUS_FRAME_FUNC_INDEX + 2U))
+        {
+            return 0U;
+        }
+
+        switch (buffer[2])
+        {
+        case BOOT_UPGRADE_SUBCMD_ENTER:
+            return (length >= MODBUS_UPGRADE_SHORT_FRAME_LEN) ? 1U : 0U;
+
+        case MODBUS_UPGRADE_SUBCMD_BEGIN:
+            return (length >= MODBUS_UPGRADE_BEGIN_FRAME_LEN) ? 1U : 0U;
+
+        case MODBUS_UPGRADE_SUBCMD_DATA:
+            if (length < MODBUS_UPGRADE_DATA_HEADER_LEN)
+            {
+                return 0U;
+            }
+            return (length >= (uint16_t)(MODBUS_UPGRADE_DATA_FIXED_LEN + buffer[MODBUS_UPGRADE_DATA_LEN_INDEX])) ? 1U : 0U;
+
+        case MODBUS_UPGRADE_SUBCMD_END:
+        case MODBUS_UPGRADE_SUBCMD_QUERY:
+        case MODBUS_UPGRADE_SUBCMD_ABORT:
+            return (length >= MODBUS_UPGRADE_SHORT_FRAME_LEN) ? 1U : 0U;
+
+        default:
+            return (length >= MODBUS_UPGRADE_SHORT_FRAME_LEN) ? 1U : 0U;
+        }
 
     default:
         /* 未支持功能码也需要尽快形成异常响应，避免接收缓存一直等待。 */
@@ -323,6 +500,10 @@ static uint8_t ModbusProcessRequest(const uint8_t *request, uint16_t req_len, ui
 
     switch (func_code)
     {
+    case MODBUS_FUNC_UPGRADE:
+        response_len = ModbusProcessUpgradeRequest(request, req_len, response);
+        break;
+
     case MODBUS_FUNC_READ_HOLDING_REGS:
     {
         uint16_t start_addr = (uint16_t)((request[MODBUS_FRAME_START_ADDR_HI_INDEX] << 8U) |
@@ -332,9 +513,10 @@ static uint8_t ModbusProcessRequest(const uint8_t *request, uint16_t req_len, ui
 
         if ((reg_count == 0U) ||
             ((((uint32_t)reg_count) * MODBUS_REGISTER_BYTE_LEN) + MODBUS_READ_RESPONSE_OVERHEAD_LEN >
-             MODBUS_TX_BUFFER_SIZE) ||
+            MODBUS_TX_BUFFER_SIZE) ||
             ((ModbusRegisters_IsControlHoldingRange(start_addr, reg_count) == 0U) &&
-             (ModbusRegisters_IsUiInjectHoldingRange(start_addr, reg_count) == 0U)))
+             (ModbusRegisters_IsUiInjectHoldingRange(start_addr, reg_count) == 0U) &&
+             (ModbusRegisters_IsParamHoldingRange(start_addr, reg_count) == 0U)))
         {
             response[0] = modbus_slave_address;
             response[1] = (uint8_t)(MODBUS_FUNC_READ_HOLDING_REGS | MODBUS_EXCEPTION_FUNC_OFFSET);
@@ -416,7 +598,8 @@ static uint8_t ModbusProcessRequest(const uint8_t *request, uint16_t req_len, ui
             (byte_count != (uint8_t)(reg_count * MODBUS_REGISTER_BYTE_LEN)) ||
             (req_len != (uint16_t)(MODBUS_WRITE_MULTIPLE_FIXED_LEN + byte_count)) ||
             ((ModbusRegisters_IsControlHoldingRange(start_addr, reg_count) == 0U) &&
-             (ModbusRegisters_IsUiInjectHoldingRange(start_addr, reg_count) == 0U)))
+             (ModbusRegisters_IsUiInjectHoldingRange(start_addr, reg_count) == 0U) &&
+             (ModbusRegisters_IsParamHoldingRange(start_addr, reg_count) == 0U)))
         {
             /* 地址、数量、字节数或帧长不匹配时，按非法地址/数量响应。 */
             response[0] = modbus_slave_address;
@@ -448,6 +631,13 @@ static uint8_t ModbusProcessRequest(const uint8_t *request, uint16_t req_len, ui
             }
         }
 
+        if ((write_success != 0U) &&
+            (ModbusRegisters_ValidateHoldingFrame(start_addr, reg_count, reg_values) == 0U))
+        {
+            /* 整帧校验用于排气整表等跨寄存器参数，失败时整帧不生效。 */
+            write_success = 0U;
+        }
+
         if (write_success == 0U)
         {
             response[0] = modbus_slave_address;
@@ -462,12 +652,7 @@ static uint8_t ModbusProcessRequest(const uint8_t *request, uint16_t req_len, ui
             ModbusRegisters_SyncUiInject();
         }
 
-        for (uint16_t i = 0U; i < reg_count; i++)
-        {
-            uint16_t reg_addr = (uint16_t)(start_addr + i);
-            uint16_t reg_value = reg_values[i];
-            ModbusRegisters_SetHoldingValue(reg_addr, reg_value);
-        }
+        ModbusRegisters_SetHoldingFrame(start_addr, reg_count, reg_values);
 
         /* 整帧寄存器全部写完后再提交 DCDC 目标，避免同一帧内电压/电流分两次生效。 */
         ModbusRegisters_CommitDcdcTargetsIfTouched(start_addr, reg_count);
@@ -503,6 +688,18 @@ static uint8_t ModbusProcessRequest(const uint8_t *request, uint16_t req_len, ui
 void HyBMS_Simple_Callback(void)
 {
     HAL_StatusTypeDef tx_status;
+
+    if ((gBootResetPending != 0U) &&
+        (pending_response_length == 0U) &&
+        ((HAL_GetTick() - gBootResetTickMs) >= MODBUS_BOOT_RESET_DELAY_MS))
+    {
+        /*
+         * 进入升级 ACK 已经启动发送，200ms 足够当前短响应发送完成。
+         * 这里不再依赖 RS485 发送忙标志，避免发送完成回调时序异常导致一直留在 App，
+         * 上位机随后发 QUERY 时收到 App 的 0x80 BAD_CMD。
+         */
+        NVIC_SystemReset();
+    }
 
     if (pending_response_length > 0U)
     {

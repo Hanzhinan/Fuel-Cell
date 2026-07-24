@@ -1,15 +1,14 @@
 /**
  * @file control_command.c
- * @brief 统一控制命令影子调度层实现。
+ * @brief 统一控制命令调度层实现。
  *
  * 本文件把 Modbus、CAN 和后续 4G 的控制请求统一保存为 ControlCommand。
- * 当前阶段只做影子记录、动作/参数分槽和重复命令过滤，不直接驱动状态机、
- * DCDC、阀或风扇。
+ * 动作命令由状态机统一消费；目标、风扇和阀参数命令当前仍只做分槽缓存和重复命令过滤。
  *
  * 对外入口：
  * 1. ControlCommand_Init()：上电初始化时调用。
  * 2. ControlCommand_Submit()：协议解析层提交命令时调用。
- * 3. ControlCommand_Peek()/ControlCommand_Consume()：后续状态机统一消费动作槽时调用。
+ * 3. ControlCommand_Peek()/ControlCommand_Consume()：状态机统一消费动作槽时调用。
  * 4. ControlCommand_GetSnapshot()：UI/SWO 诊断读取快照时调用。
  */
 
@@ -118,7 +117,7 @@ static uint8_t ControlCommand_GetActionPriority(ControlCommandType type)
  * @brief 判断命令类型是否属于动作槽。
  * @param type 命令类型。
  * @return 1 表示动作命令，0 表示非动作命令。
- * @note 动作命令后续由状态机固定周期消费，当前阶段只做影子保存。
+ * @note 动作命令由状态机固定周期消费，协议层不得直接执行状态切换。
  */
 static uint8_t ControlCommand_IsActionType(ControlCommandType type)
 {
@@ -283,7 +282,7 @@ static void ControlCommand_RecordReject(const ControlCommand *command,
  * @brief 记录一次重复命令。
  * @param command 被去重命令。
  * @return CONTROL_COMMAND_SUBMIT_DUPLICATE。
- * @note 去重表示命令已收到但没有更新影子槽，用于抑制 CAN 周期帧重复触发。
+ * @note 去重表示命令已收到但没有更新缓存槽，用于抑制 CAN 周期帧重复触发。
  */
 static ControlCommandSubmitResult ControlCommand_RecordDuplicate(const ControlCommand *command)
 {
@@ -328,7 +327,7 @@ static ControlCommandSubmitResult ControlCommand_RecordDuplicate(const ControlCo
  * @param command 输入命令。
  * @param accepted 输出命令副本。
  * @return 无。
- * @note 只有真正更新影子槽时才递增序号，重复命令不递增序号。
+ * @note 只有真正更新缓存槽时才递增序号，重复命令不递增序号。
  */
 static void ControlCommand_MakeAcceptedCopy(const ControlCommand *command,
                                             ControlCommand *accepted)
@@ -403,7 +402,7 @@ static ControlCommandSubmitResult ControlCommand_AcceptTarget(const ControlComma
  * @brief 接受风扇参数命令并更新风扇参数槽。
  * @param command 待接受风扇参数命令。
  * @return CONTROL_COMMAND_SUBMIT_ACCEPTED。
- * @note 当前只缓存影子值，不直接写 PWM。
+ * @note 当前只缓存参数值，不直接写 PWM。
  */
 static ControlCommandSubmitResult ControlCommand_AcceptFan(const ControlCommand *command)
 {
@@ -429,7 +428,7 @@ static ControlCommandSubmitResult ControlCommand_AcceptFan(const ControlCommand 
  * @brief 接受阀参数命令并更新阀参数槽。
  * @param command 待接受阀参数命令。
  * @return CONTROL_COMMAND_SUBMIT_ACCEPTED。
- * @note 阀没有反馈，影子槽只保存命令输出意图。
+ * @note 阀没有反馈，参数槽只保存命令输出意图。
  */
 static ControlCommandSubmitResult ControlCommand_AcceptValve(const ControlCommand *command)
 {
@@ -541,7 +540,7 @@ static ControlCommandSubmitResult ControlCommand_SubmitParameter(const ControlCo
  * @brief 初始化统一命令调度层。
  * @param 无。
  * @return 无。
- * @note 仅清空影子槽和统计，不触发任何控制动作。
+ * @note 仅清空缓存槽和统计，不触发任何控制动作。
  */
 void ControlCommand_Init(void)
 {
@@ -570,7 +569,7 @@ void ControlCommand_Init(void)
  * @brief 提交一条统一控制命令。
  * @param command 待提交命令指针。
  * @return 接受、拒绝或去重结果。
- * @note 当前只做影子记录；协议 ACK/异常响应不依赖本函数结果。
+ * @note 动作命令后续由状态机消费；协议 ACK/异常响应不依赖本函数结果。
  */
 ControlCommandSubmitResult ControlCommand_Submit(const ControlCommand *command)
 {

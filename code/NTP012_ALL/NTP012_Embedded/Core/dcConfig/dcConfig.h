@@ -18,7 +18,6 @@
 #include "dc_peripheral.h"
 #include "lp.h"
 #include "Sys_Config.h"
-#include "iap.h"
 #include "modbus_slave.h"
 
 #if defined NT30AUDI_V1_0 || defined NT30AUDI_V2_0 || defined NT30AUDI_V2_1

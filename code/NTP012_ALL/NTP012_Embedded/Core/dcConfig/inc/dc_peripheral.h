@@ -15,8 +15,6 @@ extern ADC_HandleTypeDef hadc2;
 extern DMA_HandleTypeDef hdma_adc2;
 
 
-void TIM1_Base_MspInit(TIM_HandleTypeDef* tim_baseHandle);
-void TIM1_Base_MspDeInit(TIM_HandleTypeDef* tim_baseHandle);
 void MX_TIM1_Init(void);
 
 void TIM5_Base_MspInit(TIM_HandleTypeDef* tim_baseHandle);

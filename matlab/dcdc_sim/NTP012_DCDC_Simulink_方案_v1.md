@@ -34,6 +34,23 @@
 2. 修正后模型：`Vout max = 48.654V`，`Iin max = 5.886A`
 3. 结论：平均模型电流尖峰已从 `119A` 收敛到接近实测量级；后续可继续用 SWO 的 duty / i_ref / PFM 日志做细调。
 
+## 15. 2026-06-01 C 文件逻辑对齐记录
+本次只同步 MATLAB/Simulink 模型，不修改底层 `DCDC_TEST_Driver.c`。
+
+已补齐的 C 逻辑：
+1. 输入电流控制滤波：同步 `DCDC_INPUT_CURRENT_CTRL_FILTER_ALPHA = 0.10`，滤波值只用于控制和状态判断。
+2. STARTUP 退出确认：同步 `DCDC_STARTUP_CV_CONFIRM_COUNT = 5`、`DCDC_STARTUP_CC_CONFIRM_COUNT = 3`，不再满足一次条件就切状态。
+3. RUN_CC / RUN_CV 滞回确认：同步 CC 进入/退出阈值、过压释放、进入确认 `3` 次、退出确认 `5` 次。
+4. DCM 强制退出 CCM：同步 `i_ref_ramped > 3.5A` 且输出欠压 `>2V` 时退出 DCM。
+5. 输入电压变化前馈：同步 `VOLT_DROP_COMP = 0.05`，用于 Vin 扰动时微调前馈 duty。
+
+验证工况：
+1. `Vin=19.6V / TargetV=48V / TargetCurrent=8A / Rload=500Ω`
+   - 结果：最终 `RUN_CV`，故障 `0`，最大 `Vout=50.005V`，不会触发 62V 过压保护。
+2. `Vin=15.5V / TargetV=48V / TargetCurrent=14A / Rload=10.8Ω`
+   - 结果：仍在 `STARTUP`，故障 `0`，最终约 `Vout=40.9V`。
+   - 原因：C 文件启动阶段仍有 `DCDC_STARTUP_INPUT_POWER_MAX_W = 160W` 封顶，模型与该逻辑一致。
+
 ## 12. PFM_001 实测对齐记录
 测试记录来自：
 1. CSV：`C:\Users\qianjin.chen\Downloads\NTP012_run_20260524_092304.csv`

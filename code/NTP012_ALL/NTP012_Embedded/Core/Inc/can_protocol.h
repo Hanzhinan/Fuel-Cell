@@ -6,13 +6,13 @@
  * @brief CAN 协议解析接口定义。
  *
  * 本文件只描述 CAN 帧到业务字段的解析结果，不直接控制状态机、DCDC、阀或风扇。
- * 当前解析 DBC 中的真实 8 字节扩展帧，用于 SWO 对比 CANoe 发出的原始数据和底层解析结果。
+ * 当前解析 DBC 中的真实 8 字节扩展帧；控制执行由 can_transport.c 提交统一命令后再由状态机消费。
  * DBC 中的 VECTOR__INDEPENDENT_SIG_MSG 是 Vector 工具生成的 0 字节伪消息，不作为总线报文解析。
  *
  * 典型调用关系：
  * 1. `can_transport.c` 在 CAN 中断里缓存最新帧。
  * 2. `CanTransportTask()` 在主循环里调用 `CanProtocolDecodeFrame()`。
- * 3. 解码结果只用于 SWO 诊断打印，暂不接入控制执行链路。
+ * 3. 解码结果用于 SWO 诊断、统一命令提交和 CAN 状态回传打包对照。
  */
 
 #include <stdint.h>
@@ -24,16 +24,16 @@ extern "C" {
 /** CAN 经典帧最大数据长度，当前项目不使用 CAN FD。 */
 #define CAN_PROTOCOL_DATA_LEN 8U
 
-/** DBC 中 DC1_TxMsg2 的扩展帧 ID，当前只做接收解析和 SWO 诊断。 */
+/** DBC 中 DC1_TxMsg2 的扩展帧 ID，用于 DCDC 故障状态回传和对端状态解析。 */
 #define CAN_PROTOCOL_ID_DC1_TXMSG2 0x18FC2587UL
 
-/** DBC 中 DC1_TxMsg1 的扩展帧 ID，当前只做接收解析和 SWO 诊断。 */
+/** DBC 中 DC1_TxMsg1 的扩展帧 ID，用于 DCDC 输入输出电压电流回传和对端状态解析。 */
 #define CAN_PROTOCOL_ID_DC1_TXMSG1 0x18FC1587UL
 
 /** DBC 中 DC1_RxMsg1 的扩展帧 ID，当前用于 DCDC 目标命令解析验证。 */
 #define CAN_PROTOCOL_ID_DC1_RXMSG1 0x18FC1A01UL
 
-/** DBC 中 FCU_CTRL2 的扩展帧 ID，当前只做接收解析和 SWO 诊断。 */
+/** DBC 中 FCU_CTRL2 的扩展帧 ID，用于风扇、进氢阀和排气阀在线控制解析。 */
 #define CAN_PROTOCOL_ID_FCU_CTRL2 0x18FF2C27UL
 
 /** DBC 中 FCU_STS3 的扩展帧 ID，当前只做接收解析和 SWO 诊断。 */

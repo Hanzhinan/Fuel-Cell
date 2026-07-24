@@ -3,16 +3,16 @@
 
 /**
  * @file control_command.h
- * @brief 统一控制命令影子调度接口。
+ * @brief 统一控制命令调度接口。
  *
  * 本模块把 Modbus、CAN 和后续 4G 等协议解析结果统一保存为控制命令。
- * 当前阶段只做影子记录、分槽缓存和去重诊断，不直接驱动状态机、DCDC、阀或风扇。
+ * 当前动作命令由状态机统一消费；目标、风扇和阀参数命令仍只做分槽缓存和去重诊断。
  *
  * 典型调用关系：
  * 1. main.c 初始化阶段调用 ControlCommand_Init()。
  * 2. Modbus/CAN 协议解析成功后调用 ControlCommand_Submit()。
- * 3. 当前阶段通过 SWO/UI 观察命令是否被接受、去重或拒绝。
- * 4. 后续状态机切换到统一入口后，再调用 ControlCommand_Peek()/ControlCommand_Consume()。
+ * 3. System_StatusSW() 周期调用 ControlCommand_Consume() 消费 START/STOP/RESET/ESTOP。
+ * 4. 参数命令通过快照观察，后续再逐步切到统一执行入口。
  */
 
 #include <stdint.h>
@@ -59,8 +59,8 @@ typedef enum
 typedef enum
 {
     CONTROL_COMMAND_SUBMIT_REJECTED = 0U,  /* 命令未被调度层接受。 */
-    CONTROL_COMMAND_SUBMIT_ACCEPTED = 1U,  /* 命令已更新到对应影子槽。 */
-    CONTROL_COMMAND_SUBMIT_DUPLICATE = 2U  /* 命令与现有影子槽一致，已被去重。 */
+    CONTROL_COMMAND_SUBMIT_ACCEPTED = 1U,  /* 命令已更新到对应缓存槽。 */
+    CONTROL_COMMAND_SUBMIT_DUPLICATE = 2U  /* 命令与现有缓存槽一致，已被去重。 */
 } ControlCommandSubmitResult;
 
 /**
@@ -132,14 +132,14 @@ typedef struct
     uint32_t acceptedCount;                        /* 接受次数。 */
     uint32_t rejectedCount;                        /* 拒绝次数。 */
     uint32_t duplicateCount;                       /* 去重次数。 */
-    uint32_t consumedCount;                        /* 消费次数，影子阶段预计保持 0。 */
+    uint32_t consumedCount;                        /* 动作命令被状态机消费的次数。 */
 } ControlCommandSnapshot;
 
 /**
  * @brief 初始化统一命令调度层。
  * @param 无。
  * @return 无。
- * @note 上电初始化调用一次；只清空影子槽和统计，不触发任何控制动作。
+ * @note 上电初始化调用一次；只清空缓存槽和统计，不触发任何控制动作。
  */
 void ControlCommand_Init(void);
 
@@ -163,7 +163,7 @@ uint8_t ControlCommand_Peek(ControlCommand *command);
  * @brief 消费当前动作槽命令。
  * @param command 输出参数，保存被消费的动作命令；可为空。
  * @return 1 表示成功消费，0 表示没有待处理动作命令。
- * @note 影子阶段主链路暂不调用，后续状态机固定周期消费动作槽时再启用。
+ * @note 状态机固定周期消费动作槽；参数槽不会被本接口清除。
  */
 uint8_t ControlCommand_Consume(ControlCommand *command);
 

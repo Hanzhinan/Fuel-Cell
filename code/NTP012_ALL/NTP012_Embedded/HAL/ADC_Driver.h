@@ -38,8 +38,8 @@ extern "C"
   {
     ADC_STACK_TEMP = 0,         // 电堆温度ADC原始值
     ADC_ENV_TEMP = 1,           // 环境温度ADC原始值
-    ADC_H2_INLET_PRESSURE = 2,  // 进氢压力ADC原始值
-    ADC_H2_OUTLET_PRESSURE = 3, // 排氢压力ADC原始值
+    ADC_H2_INLET_PRESSURE = 2, // 进氢压力ADC原始值
+    ADC_ACC_INPUT = 3,         // ACC点火输入ADC原始值，硬件使用PA3/ADC1_IN3
     ADC_STACK_CURRENT = 4,      // 电堆电流ADC原始值
     ADC_BATTERY_CURRENT = 5,    // 电瓶电流ADC原始值
     ADC_STACK_VOLTAGE = 6,      // 电堆电压ADC原始值
@@ -62,6 +62,8 @@ extern "C"
     float adc3_step_max_a;  /* 本统计窗口内 ADC3 PWM 定相输入电流相邻样本最大跳变量，单位 A。 */
     float diff_abs_max_a;   /* 本统计窗口内 ADC2 与 ADC3 输入电流绝对差值最大值，单位 A。 */
   } ADC_DCDC_PwmSyncCompareStats_t;
+
+  extern float stackVoltProtV; /* 电堆输入电压保护专用值，单位 V；由 ADC 快速路径按最近8点中值更新，只供外部保护使用。 */
 
   // 初始化配置
   void ADC_Processor_Init(void);
@@ -200,6 +202,23 @@ extern "C"
 
   /* System slow path: cached voltage/current + stack temperature + inlet H2 pressure. */
   void ADC_Process_SystemSlowData(void);
+
+  /**
+   * @brief 获取 ACC 点火输入 ADC 原始码。
+   * @param 无。
+   * @retval PA3/ADC1_IN3 最近一次 DMA 原始采样值，范围 0~4095。
+   * @note 当前 ACC 使用 PA3/ADC1_IN3；该接口只读采样缓存，不改变 ADC 配置。
+   */
+  uint16_t ADC_GetAccRaw(void);
+
+  /**
+   * @brief 获取 ACC 点火输入消抖后的开关状态。
+   * @param cycle 连续满足门限的调用次数；例如 100ms 调用一次且传 3U，约 300ms 后确认状态。
+   * @retval true 表示 ACC 点火输入稳定为打开。
+   * @retval false 表示 ACC 点火输入稳定为关闭。
+   * @note 本函数只做计数消抖，不读取 HAL tick；调用周期由上层任务决定。
+   */
+  bool ADC_IsAccOn(uint16_t cycle);
 
 #ifdef __cplusplus
 }

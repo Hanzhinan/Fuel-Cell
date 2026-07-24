@@ -23,6 +23,7 @@
 #include "dcConfig.h"
 #include "gpio.h"
 #include "hydrogen_control.h"
+#include "param_store.h"
 #include "stm32f4xx_hal.h"
 #include "sys_ctrl.h"
 #include "swo_log.h"
@@ -77,8 +78,70 @@ static uint8_t gStackCurrentDisplayFilterReady = 0U;
 /* UI/CSV 电堆电流显示滤波上次更新时间，单位 ms；用于让滤波强度不受主循环频率影响。 */
 static uint32_t gStackCurrentDisplayFilterLastMs = 0U;
 
+#if (SWO_LOG_DCDC_SNAPSHOT_ENABLE != 0U)
 /* UI/CSV 电堆电流 SWO 诊断上次打印时间，单位 ms；只影响日志节流，不参与控制。 */
 static uint32_t gStackCurrentDebugLogLastMs = 0U;
+#endif
+
+/**
+ * @brief 判断寄存器地址是否为普通在线参数。
+ * @param regAddr 保持寄存器地址。
+ * @return 1U 表示普通在线参数地址，0U 表示不是。
+ * @note 普通在线参数按 ParamId 顺序从 REG_PARAM_START 开始排列。
+ */
+static uint8_t ModbusRegisters_IsParamReg(uint16_t regAddr)
+{
+    return ((regAddr >= REG_PARAM_START) && (regAddr <= REG_PARAM_END)) ? 1U : 0U;
+}
+
+/**
+ * @brief 判断寄存器地址是否为排气整表参数。
+ * @param regAddr 保持寄存器地址。
+ * @return 1U 表示排气参数地址，0U 表示不是。
+ * @note 排气参数独立放在 REG_PARAM_PURGE_START，避免和普通参数连续写混在一起。
+ */
+static uint8_t ModbusRegisters_IsPurgeReg(uint16_t regAddr)
+{
+    return ((regAddr >= REG_PARAM_PURGE_START) && (regAddr <= REG_PARAM_PURGE_END)) ? 1U : 0U;
+}
+
+/**
+ * @brief 把普通在线参数寄存器地址转换为 ParamId。
+ * @param regAddr 保持寄存器地址。
+ * @return 对应 ParamId；调用前必须确认地址合法。
+ * @note 地址和 ParamId 一一对应，避免协议层直接访问 ParamData 成员。
+ */
+static ParamId ModbusRegisters_GetParamId(uint16_t regAddr)
+{
+    return (ParamId)(regAddr - REG_PARAM_START);
+}
+
+/**
+ * @brief 从 15 个寄存器值构造排气参数表。
+ * @param regValues 15 个寄存器原始值，不能为空。
+ * @param table 输出排气参数表，不能为空。
+ * @return 无。
+ * @note 调用前已确认每个原始值都能放入 uint8_t，这里只做结构化拷贝。
+ */
+static void ModbusRegisters_BuildPurgeTable(const uint16_t *regValues, HydrogenPurgeParam *table)
+{
+    uint8_t index = 0U;
+
+    if ((regValues == NULL) || (table == NULL))
+    {
+        /* 指针异常时不能构造参数表，直接返回避免非法访问。 */
+        return;
+    }
+
+    for (index = 0U; index < HYDROGEN_CONTROL_PURGE_PARAM_COUNT; index++)
+    {
+        uint16_t offset = (uint16_t)((uint16_t)index * REG_PARAM_PURGE_REGS_PER_BAND);
+
+        table[index].current10x = regValues[offset];
+        table[index].intervalSec = (uint8_t)regValues[offset + 1U];
+        table[index].openTime100ms = (uint8_t)regValues[offset + 2U];
+    }
+}
 
 /**
  * @brief 把 Modbus 系统命令映射为统一控制命令类型。
@@ -108,12 +171,12 @@ static ControlCommandType ModbusRegisters_MapSystemCommand(SystemCommand cmd)
 }
 
 /**
- * @brief 提交一条 Modbus 来源的影子命令。
+ * @brief 提交一条 Modbus 来源的统一命令。
  * @param command 待提交命令。
  * @return 无。
- * @note 提交结果只用于调度层诊断，不影响现有 Modbus ACK/异常响应。
+ * @note 提交结果不影响现有 Modbus ACK/异常响应；动作命令由状态机统一消费。
  */
-static void ModbusRegisters_SubmitShadowCommand(ControlCommand *command)
+static void ModbusRegisters_SubmitCommand(ControlCommand *command)
 {
     if (command == (ControlCommand *)0)
     {
@@ -126,12 +189,12 @@ static void ModbusRegisters_SubmitShadowCommand(ControlCommand *command)
 }
 
 /**
- * @brief 提交系统控制影子命令。
+ * @brief 提交系统控制命令。
  * @param cmd Modbus 系统控制命令。
  * @return 无。
- * @note 当前仍由原有状态机入口执行，本函数只用于统一命令入口验证。
+ * @note 协议层只提交统一命令，不直接改状态机状态。
  */
-static void ModbusRegisters_SubmitSystemCommandShadow(SystemCommand cmd)
+static void ModbusRegisters_SubmitSystemCommand(SystemCommand cmd)
 {
     ControlCommand command;
 
@@ -142,18 +205,18 @@ static void ModbusRegisters_SubmitSystemCommandShadow(SystemCommand cmd)
         return;
     }
 
-    ModbusRegisters_SubmitShadowCommand(&command);
+    ModbusRegisters_SubmitCommand(&command);
 }
 
 /**
- * @brief 提交 DCDC 目标影子命令。
+ * @brief 提交 DCDC 目标参数命令。
  * @param voltage10x 目标输出电压，单位 0.1V。
  * @param current10x 输入电流限制，单位 0.1A。
  * @return 无。
- * @note 只在整帧目标值提交后调用，避免电压/电流出现半更新。
+ * @note 只在整帧目标值提交后调用，避免电压/电流出现半更新；当前仍只进入参数缓存。
  */
-static void ModbusRegisters_SubmitTargetCommandShadow(uint16_t voltage10x,
-                                                      uint16_t current10x)
+static void ModbusRegisters_SubmitTargetCommand(uint16_t voltage10x,
+                                                uint16_t current10x)
 {
     ControlCommand command;
 
@@ -161,23 +224,23 @@ static void ModbusRegisters_SubmitTargetCommandShadow(uint16_t voltage10x,
     command.type = CONTROL_COMMAND_TYPE_SET_TARGET;
     command.targetVoltage10x = voltage10x;
     command.inputCurrent10x = current10x;
-    ModbusRegisters_SubmitShadowCommand(&command);
+    ModbusRegisters_SubmitCommand(&command);
 }
 
 /**
- * @brief 提交风扇调试影子命令。
+ * @brief 提交风扇调试参数命令。
  * @param fanDutyPercent 风扇占空比，单位百分比。
  * @return 无。
- * @note 当前仍由原寄存器路径直接控制 PWM，本函数只记录统一命令入口。
+ * @note 当前仍由原寄存器路径直接控制 PWM，本函数只记录统一命令参数缓存。
  */
-static void ModbusRegisters_SubmitFanCommandShadow(uint16_t fanDutyPercent)
+static void ModbusRegisters_SubmitFanCommand(uint16_t fanDutyPercent)
 {
     ControlCommand command;
 
     (void)memset(&command, 0, sizeof(command));
     command.type = CONTROL_COMMAND_TYPE_SET_FAN;
     command.fanDutyPercent = fanDutyPercent;
-    ModbusRegisters_SubmitShadowCommand(&command);
+    ModbusRegisters_SubmitCommand(&command);
 }
 
 /**
@@ -193,14 +256,14 @@ static void ModbusSetFanDuty(uint16_t dutyPct)
 }
 
 /**
- * @brief 提交阀调试影子命令。
+ * @brief 提交阀调试参数命令。
  * @param valveMask 有效阀位掩码。
  * @param valveOn 阀命令，0=关，非 0=开。
  * @return 无。
- * @note 阀没有反馈，统一命令层也只记录命令输出，不推断真实阀状态。
+ * @note 阀没有反馈，统一命令层也只缓存命令输出，不推断真实阀状态。
  */
-static void ModbusRegisters_SubmitValveCommandShadow(uint16_t valveMask,
-                                                     uint16_t valveOn)
+static void ModbusRegisters_SubmitValveCommand(uint16_t valveMask,
+                                               uint16_t valveOn)
 {
     ControlCommand command;
 
@@ -216,7 +279,7 @@ static void ModbusRegisters_SubmitValveCommandShadow(uint16_t valveMask,
         command.purgeValveOn = valveOn;
     }
 
-    ModbusRegisters_SubmitShadowCommand(&command);
+    ModbusRegisters_SubmitCommand(&command);
 }
 
 /**
@@ -241,60 +304,14 @@ static uint16_t ModbusRegisters_ClampFloatToU16(float value)
 }
 
 /**
- * @brief 执行系统控制命令的副作用。
+ * @brief 提交系统控制命令。
  * @param cmd 上位机写入的控制命令。
  * @return 无。
- * @note 这里只保留旧状态机入口变量写入，不在寄存器层新增状态机逻辑。
+ * @note 保留函数名兼容原调用点；实际只提交统一命令，避免 Modbus 层直接改状态。
  */
 static void ModbusRegisters_ExecuteSystemCommand(SystemCommand cmd)
 {
-    switch (cmd)
-    {
-    case CMD_SHUTDOWN:
-        /* 关机命令走旧软停机请求路径，避免改变现有停机时序。 */
-        sys_data.system_status = STATUS_STANDBY;
-        BAT_realtimeInfo.systemStatus = SYSTEM_SHUTTING_DOWN;
-        System_Start = SYS_START_CMD_SOFT_SHUTDOWN;
-        break;
-
-    case CMD_POWERON:
-        /* 开机命令仍只写旧启动入口，具体阶段切换交给状态机处理。 */
-        sys_data.system_status = STATUS_RUNNING;
-        if (BAT_realtimeInfo.systemStatus != SYSTEM_STARTUP_FAILURE)
-        {
-            /*
-             * 普通待机开机沿用旧入口；启动失败态必须保留状态，让状态机
-             * 在 SYSTEM_STARTUP_FAILURE 分支里按人工重试流程重新启动。
-             */
-            BAT_realtimeInfo.systemStatus = SYSTEM_STANDBY;
-        }
-        ui_reset_reason = UI_RESET_REASON_NONE;
-        System_Start = SYS_START_CMD_POWER_ON;
-        break;
-
-    case CMD_EMERGENCY_STOP:
-        /* 急停命令直接标记保护停机，确保 UI 能看到明确复位来源。 */
-        sys_data.system_status = STATUS_FAULT;
-        sys_data.fault_level = FAULT_ERROR;
-        ui_reset_reason = UI_RESET_REASON_EMERGENCY_STOP;
-        BAT_realtimeInfo.systemStatus = SYSTEM_PROTECT_SHUTDOWN;
-        break;
-
-    case CMD_RESET:
-        /* 复位命令只清 UI 代表故障缓存并重新触发旧启动入口，不清 DCDC 内部状态。 */
-        sys_data.system_status = STATUS_INIT;
-        sys_data.fault_level = FAULT_NONE;
-        sys_data.fault_code1 = 0U;
-        sys_data.fault_code2 = 0U;
-        ui_reset_reason = UI_RESET_REASON_CMD_RESET;
-        BAT_realtimeInfo.systemStatus = SYSTEM_SHUTTING_DOWN;
-        System_Start = SYS_START_CMD_POWER_ON;
-        break;
-
-    default:
-        /* 校验层已拦截非法命令，default 仅防御枚举外值。 */
-        break;
-    }
+    ModbusRegisters_SubmitSystemCommand(cmd);
 }
 
 /**
@@ -454,6 +471,42 @@ uint8_t ModbusRegisters_IsUiInjectHoldingRange(uint16_t startAddr, uint16_t regC
 }
 
 /**
+ * @brief 判断请求范围是否完全落在在线参数保持寄存器区。
+ * @param startAddr 起始保持寄存器地址。
+ * @param regCount 请求寄存器数量。
+ * @return 1U 表示范围合法，0U 表示越界或跨区。
+ * @note 普通参数区和排气整表区分开判断，避免一次请求跨两个参数区。
+ */
+uint8_t ModbusRegisters_IsParamHoldingRange(uint16_t startAddr, uint16_t regCount)
+{
+    uint32_t endAddr = 0U;
+
+    if (regCount == 0U)
+    {
+        return 0U;
+    }
+
+    endAddr = (uint32_t)startAddr + (uint32_t)regCount - 1U;
+
+    if (((startAddr >= REG_PARAM_START) && (startAddr <= REG_PARAM_END)) &&
+        (endAddr <= (uint32_t)REG_PARAM_END))
+    {
+        /* 普通参数允许读写连续 ParamId 区间。 */
+        return 1U;
+    }
+
+    if ((startAddr == REG_PARAM_PURGE_START) &&
+        (regCount == REG_PARAM_PURGE_REGISTER_COUNT) &&
+        (endAddr == (uint32_t)REG_PARAM_PURGE_END))
+    {
+        /* 排气表必须整表读写，避免 UI 或协议层看到半套分档参数。 */
+        return 1U;
+    }
+
+    return 0U;
+}
+
+/**
  * @brief 读取单个保持寄存器缓存值。
  * @param regAddr 保持寄存器地址。
  * @return 寄存器缓存值；未知地址返回 0。
@@ -461,6 +514,37 @@ uint8_t ModbusRegisters_IsUiInjectHoldingRange(uint16_t startAddr, uint16_t regC
  */
 uint16_t ModbusRegisters_GetHoldingValue(uint16_t regAddr)
 {
+    if (ModbusRegisters_IsParamReg(regAddr) != 0U)
+    {
+        /* 普通在线参数直接从 Param 当前 RAM 缓存读取。 */
+        return ParamGetRaw(ModbusRegisters_GetParamId(regAddr));
+    }
+
+    if (ModbusRegisters_IsPurgeReg(regAddr) != 0U)
+    {
+        const ParamData *param = ParamGetAll();
+        const HydrogenPurgeParam *purgeTable = kParamDefault.purge;
+        uint16_t offset = (uint16_t)(regAddr - REG_PARAM_PURGE_START);
+        uint8_t bandIndex = (uint8_t)(offset / REG_PARAM_PURGE_REGS_PER_BAND);
+        uint8_t fieldIndex = (uint8_t)(offset % REG_PARAM_PURGE_REGS_PER_BAND);
+
+        if (param != NULL)
+        {
+            /* 读取当前排气表，便于 UI 打开设置页时显示当前 RAM 参数。 */
+            purgeTable = param->purge;
+        }
+
+        if (fieldIndex == 0U)
+        {
+            return purgeTable[bandIndex].current10x;
+        }
+        if (fieldIndex == 1U)
+        {
+            return purgeTable[bandIndex].intervalSec;
+        }
+        return purgeTable[bandIndex].openTime100ms;
+    }
+
     switch (regAddr)
     {
     case REG_SYS_CONTROL:
@@ -497,6 +581,32 @@ uint16_t ModbusRegisters_GetHoldingValue(uint16_t regAddr)
  */
 uint8_t ModbusRegisters_ValidateHoldingValue(uint16_t regAddr, uint16_t regValue)
 {
+    if (ModbusRegisters_IsParamReg(regAddr) != 0U)
+    {
+        /* 普通参数预校验只检查合法性，不修改 RAM 参数。 */
+        return (ParamCanSet(ModbusRegisters_GetParamId(regAddr), regValue) == SUCCESS) ? 1U : 0U;
+    }
+
+    if (ModbusRegisters_IsPurgeReg(regAddr) != 0U)
+    {
+        uint16_t offset = (uint16_t)(regAddr - REG_PARAM_PURGE_START);
+        uint8_t fieldIndex = (uint8_t)(offset % REG_PARAM_PURGE_REGS_PER_BAND);
+
+        if (regValue == 0U)
+        {
+            /* 排气表三个字段都不允许为 0，否则会造成分档或定时异常。 */
+            return 0U;
+        }
+
+        if ((fieldIndex != 0U) && (regValue > (uint16_t)UINT8_MAX))
+        {
+            /* 周期和打开时间仍按 uint8_t 保存，超过 255 会截断，必须拒绝。 */
+            return 0U;
+        }
+
+        return 1U;
+    }
+
     switch (regAddr)
     {
     case REG_SYS_CONTROL:
@@ -528,6 +638,57 @@ uint8_t ModbusRegisters_ValidateHoldingValue(uint16_t regAddr, uint16_t regValue
 }
 
 /**
+ * @brief 校验整帧保持寄存器写入。
+ * @param startAddr 起始保持寄存器地址。
+ * @param regCount 写入寄存器数量。
+ * @param regValues 写入值数组，长度至少为 regCount。
+ * @return 1U 表示整帧合法，0U 表示存在非法值。
+ * @note 排气参数必须一次写完整 15 个寄存器，避免半套排气表进入运行逻辑。
+ */
+uint8_t ModbusRegisters_ValidateHoldingFrame(uint16_t startAddr, uint16_t regCount, const uint16_t *regValues)
+{
+    uint16_t index = 0U;
+
+    if ((regValues == NULL) || (regCount == 0U))
+    {
+        return 0U;
+    }
+
+    if ((startAddr >= REG_PARAM_PURGE_START) && (startAddr <= REG_PARAM_PURGE_END))
+    {
+        HydrogenPurgeParam purgeTable[HYDROGEN_CONTROL_PURGE_PARAM_COUNT];
+
+        if ((startAddr != REG_PARAM_PURGE_START) ||
+            (regCount != REG_PARAM_PURGE_REGISTER_COUNT))
+        {
+            /* 排气表写入必须完整覆盖 5 档，禁止局部写入造成策略半更新。 */
+            return 0U;
+        }
+
+        for (index = 0U; index < regCount; index++)
+        {
+            if (ModbusRegisters_ValidateHoldingValue((uint16_t)(startAddr + index), regValues[index]) == 0U)
+            {
+                return 0U;
+            }
+        }
+
+        ModbusRegisters_BuildPurgeTable(regValues, purgeTable);
+        return (ParamCheckPurgeTable(purgeTable, HYDROGEN_CONTROL_PURGE_PARAM_COUNT) == SUCCESS) ? 1U : 0U;
+    }
+
+    for (index = 0U; index < regCount; index++)
+    {
+        if (ModbusRegisters_ValidateHoldingValue((uint16_t)(startAddr + index), regValues[index]) == 0U)
+        {
+            return 0U;
+        }
+    }
+
+    return 1U;
+}
+
+/**
  * @brief 判断写入前是否需要同步 UI 注入缓存。
  * @param regAddr 当前写入的保持寄存器地址。
  * @param regValue 当前写入的保持寄存器值。
@@ -556,12 +717,24 @@ uint8_t ModbusRegisters_ShouldSyncUiInject(uint16_t regAddr, uint16_t regValue)
  */
 void ModbusRegisters_SetHoldingValue(uint16_t regAddr, uint16_t regValue)
 {
+    if (ModbusRegisters_IsParamReg(regAddr) != 0U)
+    {
+        /* 普通在线参数只写 RAM，不直接控制硬件；非法值已在写入前拦截。 */
+        (void)ParamSet(ModbusRegisters_GetParamId(regAddr), regValue);
+        return;
+    }
+
+    if (ModbusRegisters_IsPurgeReg(regAddr) != 0U)
+    {
+        /* 排气表必须整帧提交，单寄存器写入在这里不做副作用，避免半套参数生效。 */
+        return;
+    }
+
     switch (regAddr)
     {
     case REG_SYS_CONTROL:
         sys_data.system_control = regValue;
         ModbusRegisters_ExecuteSystemCommand((SystemCommand)regValue);
-        ModbusRegisters_SubmitSystemCommandShadow((SystemCommand)regValue);
         break;
 
     case REG_SYS_TARGET_OUTPUT_VOLTAGE_10X:
@@ -587,23 +760,23 @@ void ModbusRegisters_SetHoldingValue(uint16_t regAddr, uint16_t regValue)
         {
             HSD_H2in_ctrl_DISABLE;
         }
-        ModbusRegisters_SubmitValveCommandShadow((uint16_t)CONTROL_COMMAND_VALVE_MASK_INLET,
-                                                 regValue);
+        ModbusRegisters_SubmitValveCommand((uint16_t)CONTROL_COMMAND_VALVE_MASK_INLET,
+                                           regValue);
         break;
 
     case REG_EXHAUST_VALVE_CONTRL:
         /* 调试寄存器只表示命令输出，排气阀无反馈。 */
         sys_data.exhaust_valve_in = regValue;
         HydrogenControlSetPurgeOutput((regValue != 0U) ? 1U : 0U);
-        ModbusRegisters_SubmitValveCommandShadow((uint16_t)CONTROL_COMMAND_VALVE_MASK_PURGE,
-                                                 regValue);
+        ModbusRegisters_SubmitValveCommand((uint16_t)CONTROL_COMMAND_VALVE_MASK_PURGE,
+                                           regValue);
         break;
 
     case REG_FAN_CONTRL:
         /* 风扇调试命令只改 TIM1_CH1 占空比，不改变温控策略的正式入口。 */
         sys_data.fan_ctrl = regValue;
         ModbusSetFanDuty(regValue);
-        ModbusRegisters_SubmitFanCommandShadow(regValue);
+        ModbusRegisters_SubmitFanCommand(regValue);
         break;
 
     case REG_DCDC_CONTRL:
@@ -628,6 +801,39 @@ void ModbusRegisters_SetHoldingValue(uint16_t regAddr, uint16_t regValue)
             gUiInjectDirty = 1U;
         }
         break;
+    }
+}
+
+/**
+ * @brief 写入一帧保持寄存器。
+ * @param startAddr 起始保持寄存器地址。
+ * @param regCount 写入寄存器数量。
+ * @param regValues 写入值数组，长度至少为 regCount。
+ * @return 无。
+ * @note 普通寄存器逐个写；排气 5 档参数必须整表一次性写入 Param。
+ */
+void ModbusRegisters_SetHoldingFrame(uint16_t startAddr, uint16_t regCount, const uint16_t *regValues)
+{
+    uint16_t index = 0U;
+
+    if ((regValues == NULL) || (regCount == 0U))
+    {
+        return;
+    }
+
+    if ((startAddr == REG_PARAM_PURGE_START) && (regCount == REG_PARAM_PURGE_REGISTER_COUNT))
+    {
+        HydrogenPurgeParam purgeTable[HYDROGEN_CONTROL_PURGE_PARAM_COUNT];
+
+        /* 整表已在 ValidateHoldingFrame() 校验，这里只构造并一次性替换当前排气参数。 */
+        ModbusRegisters_BuildPurgeTable(regValues, purgeTable);
+        (void)ParamSetPurgeTable(purgeTable, HYDROGEN_CONTROL_PURGE_PARAM_COUNT);
+        return;
+    }
+
+    for (index = 0U; index < regCount; index++)
+    {
+        ModbusRegisters_SetHoldingValue((uint16_t)(startAddr + index), regValues[index]);
     }
 }
 
@@ -694,7 +900,7 @@ void ModbusRegisters_CommitDcdcTargetsIfTouched(uint16_t startAddr, uint16_t reg
         gLastCommittedDcdcTargetVoltage10x = voltage10x;
         gLastCommittedDcdcInputCurrent10x = current10x;
         gDcdcTargetCommitted = 1U;
-        ModbusRegisters_SubmitTargetCommandShadow(voltage10x, current10x);
+        ModbusRegisters_SubmitTargetCommand(voltage10x, current10x);
     }
 }
 
@@ -893,15 +1099,23 @@ void update_system_data(void)
         sys_data.system_status = STATUS_RUNNING;
         sys_data.fault_level = FAULT_NONE;
     }
+    else if (BAT_realtimeInfo.systemStatus == SYSTEM_ALARM)
+    {
+        /* 一级报警仍属于可恢复运行态，但 UI 事件等级要显示 WARNING。 */
+        sys_data.system_status = STATUS_FAULT;
+        sys_data.fault_level = FAULT_WARNING;
+    }
+    else if ((BAT_realtimeInfo.systemStatus == SYSTEM_SHUTTING_DOWN) &&
+             (ui_reset_reason == UI_RESET_REASON_PROTECT_SHUTDOWN))
+    {
+        /* 保护停机过渡对外仍是关机中，但故障等级要立即显示为 FAULT。 */
+        sys_data.system_status = STATUS_FAULT;
+        sys_data.fault_level = FAULT_ERROR;
+    }
     else if (BAT_realtimeInfo.systemStatus >= SYSTEM_PROTECT_SHUTDOWN)
     {
         sys_data.system_status = STATUS_FAULT;
         sys_data.fault_level = FAULT_ERROR;
-
-        if (BAT_realtimeInfo.systemStatus == SYSTEM_ALARM)
-        {
-            sys_data.fault_level = FAULT_WARNING;
-        }
     }
     else
     {

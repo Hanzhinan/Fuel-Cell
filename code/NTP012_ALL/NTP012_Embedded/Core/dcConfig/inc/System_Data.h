@@ -88,13 +88,13 @@ typedef enum
 
 /**
  * @brief 统一故障来源。
- * @note  来源只说明 active_error_code 从哪条旧链路映射而来，便于 UI 判断故障归属。
+ * @note  来源只说明兼容单故障码从哪条链路映射而来；UI 当前故障列表不要依赖该字段。
  */
 typedef enum
 {
     SYSTEM_ERROR_SOURCE_NONE = 0U,     // 当前无错误
-    SYSTEM_ERROR_SOURCE_EXTERNAL = 1U, // active_error_code 来自外部保护/报警码
-    SYSTEM_ERROR_SOURCE_DCDC = 2U      // active_error_code 来自 DCDC 内部错误码
+    SYSTEM_ERROR_SOURCE_EXTERNAL = 1U, // 兼容单故障码来自外部保护/报警码
+    SYSTEM_ERROR_SOURCE_DCDC = 2U      // 兼容单故障码来自 DCDC 内部错误码
 } System_ErrorSource_t;
 
 /**
@@ -130,7 +130,8 @@ typedef enum
 
 /**
  * @brief UI 当前故障 bitmask 位定义。
- * @note  该 bitmask 表示当前仍存在的故障类别；同一类别的报警/保护共用一个 bit，具体码值仍由 active_error_code/last_error_code 保留。
+ * @note  该 bitmask 表示当前仍存在的故障类别；同一类别的报警/保护共用一个 bit。
+ *        UI 当前故障列表应以 bitmask 为准；兼容单码只保留最后新出现的故障。
  */
 typedef enum
 {
@@ -174,11 +175,11 @@ typedef struct
 
     /* 统一故障出口：Modbus/UI 的真实故障字段只能从这里取值。 */
     volatile System_ExternalError_t external_error_code; // 外部状态机保护/报警码
-    volatile SystemFaultCode_t active_error_code;        // 当前统一故障上报码
-    volatile SystemFaultCode_t last_error_code;          // 最近一次非零统一故障上报码
-    volatile System_ErrorSource_t active_error_source;   // 当前汇总错误来源
-    volatile uint8_t active_error_severity;              // 当前统一故障严重等级，取 SystemFaultSeverity_t
-    volatile uint16_t active_protect_source;             // 当前真实保护来源，取 SystemProtectSource_t
+    volatile SystemFaultCode_t active_error_code;        // 最后新出现故障的兼容单码，UI 当前故障列表不要依赖该字段
+    volatile SystemFaultCode_t last_error_code;          // 最近一次非零历史故障码，故障恢复后仍保留
+    volatile System_ErrorSource_t active_error_source;   // 兼容单码来源
+    volatile uint8_t active_error_severity;              // 兼容单码严重等级，取 SystemFaultSeverity_t
+    volatile uint16_t active_protect_source;             // 兼容单码保护来源，取 SystemProtectSource_t
     volatile uint16_t active_fault_bits_low;             // 当前所有故障 bit0~bit15，取 SystemFaultBit_t
     volatile uint16_t active_fault_bits_high;            // 当前所有故障 bit16~bit31，预留扩展
     volatile uint16_t protection_trigger_count;          // 上电后真实故障从无到有的触发次数

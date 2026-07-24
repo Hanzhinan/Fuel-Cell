@@ -1,12 +1,12 @@
 /*
 *********************************************************************************************************
 *
-*	Ä£¿éÃû³Æ : MODEBUS Í¨ĞÅÄ£¿é (´ÓÕ¾£©
-*	ÎÄ¼şÃû³Æ : modbus_slave.h
-*	°æ    ±¾ : V1.4
-*	Ëµ    Ã÷ : Í·ÎÄ¼ş
+*	æ¨¡å—åç§° : MODEBUS é€šä¿¡æ¨¡å— (ä»ç«™ï¼‰
+*	æ–‡ä»¶åç§° : modbus_slave.h
+*	ç‰ˆ    æœ¬ : V1.4
+*	è¯´    æ˜ : å¤´æ–‡ä»¶
 *
-*	Copyright (C), 2015-2016, °²¸»À³µç×Ó www.armfly.com
+*	Copyright (C), 2015-2016, å®‰å¯Œè±ç”µå­ www.armfly.com
 *
 *********************************************************************************************************
 */
@@ -17,25 +17,25 @@
 #include "stm32f4xx_hal.h"
 
 #define SADDR485	1
-#define SBAUD485	9600
+#define SBAUD485    115200
 
-/* 01H ¶ÁÇ¿ÖÆµ¥ÏßÈ¦ */
-/* 05H Ğ´Ç¿ÖÆµ¥ÏßÈ¦ */
+/* 01H è¯»å¼ºåˆ¶å•çº¿åœˆ */
+/* 05H å†™å¼ºåˆ¶å•çº¿åœˆ */
 #define REG_D01		0x0101
 #define REG_D02		0x0102
 #define REG_D03		0x0103
 #define REG_D04		0x0104
 #define REG_DXX 	REG_D04
 
-/* 02H ¶ÁÈ¡ÊäÈë×´Ì¬ */
+/* 02H è¯»å–è¾“å…¥çŠ¶æ€ */
 #define REG_T01		0x0201
 #define REG_T02		0x0202
 #define REG_T03		0x0203
 #define REG_TXX		REG_T03
 
-/* 03H ¶Á±£³Ö¼Ä´æÆ÷ */
-/* 06H Ğ´±£³Ö¼Ä´æÆ÷ */
-/* 10H Ğ´¶à¸ö±£´æ¼Ä´æÆ÷ */
+/* 03H è¯»ä¿æŒå¯„å­˜å™¨ */
+/* 06H å†™ä¿æŒå¯„å­˜å™¨ */
+/* 10H å†™å¤šä¸ªä¿å­˜å¯„å­˜å™¨ */
 #define SLAVE_REG_P01		0x0301
 #define SLAVE_REG_P02		0x0302
 #define SLAVE_REG_P03		0x0303
@@ -107,17 +107,17 @@
 #define SLAVE_REG_P204		0x0104
 #define SLAVE_REG_P205		0x0105
 
-/* 04H ¶ÁÈ¡ÊäÈë¼Ä´æÆ÷(Ä£ÄâĞÅºÅ) */
+/* 04H è¯»å–è¾“å…¥å¯„å­˜å™¨(æ¨¡æ‹Ÿä¿¡å·) */
 #define REG_A01		0x0401
 #define REG_AXX		REG_A01
 
 
-/* RTU Ó¦´ğ´úÂë */
-#define RSP_OK				0		/* ³É¹¦ */
-#define RSP_ERR_CMD			0x01	/* ²»Ö§³ÖµÄ¹¦ÄÜÂë */
-#define RSP_ERR_REG_ADDR	0x02	/* ¼Ä´æÆ÷µØÖ·´íÎó */
-#define RSP_ERR_VALUE		0x03	/* Êı¾İÖµÓò´íÎó */
-#define RSP_ERR_WRITE		0x04	/* Ğ´ÈëÊ§°Ü */
+/* RTU åº”ç­”ä»£ç  */
+#define RSP_OK				0		/* æˆåŠŸ */
+#define RSP_ERR_CMD			0x01	/* ä¸æ”¯æŒçš„åŠŸèƒ½ç  */
+#define RSP_ERR_REG_ADDR	0x02	/* å¯„å­˜å™¨åœ°å€é”™è¯¯ */
+#define RSP_ERR_VALUE		0x03	/* æ•°æ®å€¼åŸŸé”™è¯¯ */
+#define RSP_ERR_WRITE		0x04	/* å†™å…¥å¤±è´¥ */
 
 #define S_RX_BUF_SIZE		255
 #define S_TX_BUF_SIZE		255
@@ -137,14 +137,14 @@ typedef struct
 
 typedef struct
 {
-	/* 03H 06H ¶ÁĞ´±£³Ö¼Ä´æÆ÷ */
+	/* 03H 06H è¯»å†™ä¿æŒå¯„å­˜å™¨ */
 	uint16_t P01;
 	uint16_t P02;
 
-	/* 04H ¶ÁÈ¡Ä£ÄâÁ¿¼Ä´æÆ÷ */
+	/* 04H è¯»å–æ¨¡æ‹Ÿé‡å¯„å­˜å™¨ */
 	uint16_t A01;
 
-	/* 01H 05H ¶ÁĞ´µ¥¸öÇ¿ÖÆÏßÈ¦ */
+	/* 01H 05H è¯»å†™å•ä¸ªå¼ºåˆ¶çº¿åœˆ */
 	uint16_t D01;
 	uint16_t D02;
 	uint16_t D03;
@@ -163,4 +163,4 @@ extern MODS_T g_tModS;
 extern VAR_T g_tVar;
 #endif
 
-/***************************** °²¸»À³µç×Ó www.armfly.com (END OF FILE) *********************************/
+/***************************** å®‰å¯Œè±ç”µå­ www.armfly.com (END OF FILE) *********************************/

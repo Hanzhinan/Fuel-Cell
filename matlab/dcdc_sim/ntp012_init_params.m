@@ -24,6 +24,7 @@ ntp012_param.vOutMaxProtect = 62.0;
 ntp012_param.iCritical = 20.0;
 ntp012_param.dutyMin = 0.05;
 ntp012_param.dutyMax = 0.75;
+ntp012_param.voltDropComp = 0.05;
 ntp012_param.startupInputPowerInitialW = 24.0;
 ntp012_param.startupInputPowerMaxW = 160.0;
 ntp012_param.startupInputCurrentMinA = 0.2;
@@ -35,6 +36,15 @@ ntp012_param.startupVinRampMinV = 15.5;
 ntp012_param.startupVinReduceV = 15.0;
 ntp012_param.startupFastRampUndervoltageV = 3.0;
 ntp012_param.startupPowerCalcMinV = 1.0;
+ntp012_param.startupCvConfirmCount = 5;
+ntp012_param.startupCcConfirmCount = 3;
+ntp012_param.ccEnterMarginA = 0.1;
+ntp012_param.ccExitMarginA = 0.5;
+ntp012_param.ccExitVoltageMarginV = 1.0;
+ntp012_param.ccOvReleaseStartV = 0.5;
+ntp012_param.ccOvReleaseMarginA = 0.8;
+ntp012_param.ccEnterConfirmCount = 3;
+ntp012_param.ccExitConfirmCount = 5;
 
 % PFM 轻载跳脉冲参数：与当前底层 DCDC_TEST_Driver.c 保持同一语义。
 % 这里仅用于仿真复刻，不修改底层控制代码。
@@ -42,6 +52,8 @@ ntp012_param.dcmOvDeadbandV = 0.5;
 ntp012_param.dcmOvTrimKp = 0.12;
 ntp012_param.dcmOvTrimMax = 0.16;
 ntp012_param.dcmOvSlowTrimMax = 0.0;
+ntp012_param.dcmForceCcmIRefA = 3.5;
+ntp012_param.dcmForceCcmUndervoltageV = 2.0;
 ntp012_param.pfmOvEnterV = 1.0;
 ntp012_param.pfmOvExitV = 0.5;
 ntp012_param.pfmHardOvEnterV = 2.0;
@@ -54,6 +66,7 @@ ntp012_param.ovFastDropAPerS = 300.0;
 ntp012_param.uvFastRiseStartV = 2.0;
 ntp012_param.uvFastRiseMarginA = 0.3;
 ntp012_param.uvFastRiseAPerS = 50.0;
+ntp012_param.inputCurrentCtrlFilterAlpha = 0.10;
 
 % 固件 PID 初值：来自 DCDC_TEST_Driver.c 当前实际运行参数。
 ntp012_param.kpv = 0.001;

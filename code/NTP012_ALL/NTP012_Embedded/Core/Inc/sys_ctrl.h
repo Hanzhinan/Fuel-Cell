@@ -1,10 +1,10 @@
 #ifndef __SYS_CTRL_H
 #define __SYS_CTRL_H
 
+#include <stdbool.h>
 #include "stm32f4xx_hal.h"
 
 #define SendTime_s 1      /* 数据发送周期，单位 s */
-#define BlowPara_Num 5    /* 吹扫参数组数量 */
 #define blowNum 3         /* 启动吹扫次数 */
 
 #define PileNum 1         /* 电堆数量 */
@@ -35,14 +35,6 @@ typedef struct
     uint8_t HydrogenContent;  /* 氢气浓度采样值 */
     float SysRuntime;         /* 系统累计运行时间 */
 } System_ParaTypeDef;
-
-/* 吹扫参数：电流、间隔、持续时间。 */
-typedef struct
-{
-    uint8_t Current;          /* 吹扫电流/强度参数 */
-    uint8_t Interval;         /* 吹扫间隔参数 */
-    uint8_t Time;             /* 吹扫持续时间参数 */
-} Blow_ParaTypeDef;
 
 /* IO 控制字：既可按 16bit 整体访问，也可按 bit/byte 拆分访问。 */
 typedef union
@@ -94,11 +86,11 @@ typedef enum
     SYSTEM_SELF_TESTING = 1,        /* 自检中 */
     SYSTEM_STARTING = 2,            /* 启动中 */
     SYSTEM_RUNNING = 3,             /* 运行中 */
-    SYSTEM_SHUTTING_DOWN = 4,     /* 正常关机中 */
-    SYSTEM_SHUTDOWN = 5,            /* 已关机 */
-    SYSTEM_PROTECT_SHUTDOWN = 11,   /* 保护关机 */
-    SYSTEM_ALARM = 15,              /* 报警降额/告警运行 */
-    SYSTEM_STARTUP_FAILURE = 17     /* 启动失败 */
+    SYSTEM_SHUTTING_DOWN = 4,       /* 关机过渡：正常关机和保护停机共用执行动作，最终出口由内部关机原因决定 */
+    SYSTEM_SHUTDOWN = 5,            /* 正常关机完成：不保留保护故障语义，延时后可回到待机 */
+    SYSTEM_PROTECT_SHUTDOWN = 11,   /* 保护停机完成：保留故障码、保护来源和复位原因，等待人工确认或复位 */
+    SYSTEM_ALARM = 15,              /* 运行中一级报警：输出仍按运行态处理，恢复后回运行，升级后进保护停机 */
+    SYSTEM_STARTUP_FAILURE = 17     /* 启动失败锁存：自检或启动条件失败，禁止条件恢复后自动发电，必须人工重试 */
 } System_Status;
 
 /* 系统故障位定义：只保留当前保护链仍会写入的氢系统温度/电压故障。 */
@@ -131,11 +123,11 @@ typedef struct
 
 void System_RunOrStop(void);                       /* 系统启停入口，旧接口保留 */
 void Init_BAT_Info(void);                          /* 初始化基础信息、实时信息和诊断模块 */
-
-void EnterSleep(void);                             /* 进入低功耗/休眠流程 */
+void SystemBootSelfTest(void);                     /* 上电初始化完成后进入自检状态，避免 main.c 直接改主状态 */
 
 float PressureSamp(uint8_t channel);               /* 压力采样换算 */
 void System_StatusSW(void);                        /* 主系统状态机 */
+bool SysAccOn(void);                               /* 读取 ACC 点火输入消抖后的稳定状态，true=ACC 打开 */
 
 extern BAT_realtimeInfo_TypeDef BAT_realtimeInfo;  /* 实时信息全局缓存 */
 extern BAT_baseInfo_TypeDef BAT_baseInfo;          /* 设备基础信息全局缓存 */
@@ -156,7 +148,6 @@ extern uint8_t FanDuty;                            /* 风扇占空比 */
 extern float DcDcStartVoltage;                     /* DCDC 启动电压阈值 */
 extern float TargetVoltage;                        /* DCDC 目标电压 */
 extern float TargetCurrent;                        /* DCDC 输入电流目标 */
-extern Blow_ParaTypeDef Blow_ParaStructure[BlowPara_Num]; /* 吹扫参数数组 */
 extern uint8_t System_Start;                       /* 系统启停命令状态 */
 extern int16_t DcTempTHMax[2], PileTempTHMax[2], PileTempTHMin, EvnTempTHMax[2], EvnTempTHMin; /* 温度保护阈值，数组 0=预警，1=保护 */
 extern uint8_t H2ContentTHMax[2];                  /* 氢浓度兼容阈值，当前硬件固定为 0 */

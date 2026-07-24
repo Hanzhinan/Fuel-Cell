@@ -1,18 +1,18 @@
 /**
  * @file can_transport.c
- * @brief CAN1 传输自检实现。
+ * @brief CAN1 传输、在线控制解析和状态回传实现。
  *
  * 功能范围：
  * 1. 初始化 CAN1、配置全接收过滤器、打开 FIFO1 接收中断。
  * 2. 在回调里统计接收帧和错误计数。
- * 3. 在主循环里低频输出 SWO 诊断日志。
+ * 3. 在主循环里解析 CAN 控制帧、提交统一命令，并周期发送状态回传帧。
  *
  * 非功能范围：
  * 1. 不解析旧 host/ecu/bms 协议。
- * 2. 不改系统状态机，不改 DCDC 目标参数。
+ * 2. 协议层不直接改状态机、DCDC、阀或风扇，只提交统一命令。
  *
  * 入口关系：
- * `main.c` 调用 `CanTransportInit()`，主循环调用 `CanTransportTask()`，
+ * `main.c` 调用 `CanTransportInit()`，主循环周期调用 `CanTransportTask()`，
  * HAL 在 CAN1 FIFO1 中断中调用 `HAL_CAN_RxFifo1MsgPendingCallback()`。
  */
 
@@ -22,8 +22,13 @@
 #include "can_protocol.h"
 #include "control_command.h"
 #include "control_limits.h"
+#include "System_Data.h"
+#include "sys_ctrl.h"
 #include "swo_log.h"
 #include "stm32f4xx_hal.h"
+#include "temperature_control.h"
+
+#include <string.h>
 
 /** CAN 过滤器 bank：CAN1 使用 bank0。 */
 #define CAN_TRANSPORT_FILTER_BANK 0U
@@ -43,18 +48,34 @@
 #define CAN_TRANSPORT_LOG_INTERVAL_MS 1000U
 /** CAN 协议解析日志最小间隔，避免 CANoe 周期帧导致 SWO 刷屏。 */
 #define CAN_TRANSPORT_DECODE_LOG_INTERVAL_MS 500U
-/** CAN 影子命令提交开关：默认跟随 CAN/SWO 验证阶段，关闭时只解析和打印。 */
+/** CAN 统一命令提交开关：默认跟随 CAN/SWO 验证阶段，关闭时只解析和打印。 */
 #ifndef CAN_PROTOCOL_SUBMIT_COMMAND_ENABLE
 #define CAN_PROTOCOL_SUBMIT_COMMAND_ENABLE SWO_LOG_CAN_ENABLE
 #endif
 /** DC1_RxMsg1 运行停止模式：0 表示本帧不提交开停机命令，只保留目标值验证。 */
 #define CAN_TRANSPORT_DC1_RUN_STOP_NONE 0U
-/** DC1_RxMsg1 运行停止模式：1 按当前联调约定映射为开机影子命令。 */
+/** DC1_RxMsg1 运行停止模式：1 按当前联调约定映射为开机命令。 */
 #define CAN_TRANSPORT_DC1_RUN_STOP_START 1U
-/** DC1_RxMsg1 运行停止模式：2 按当前联调约定映射为停机影子命令。 */
+/** DC1_RxMsg1 运行停止模式：2 按当前联调约定映射为停机命令。 */
 #define CAN_TRANSPORT_DC1_RUN_STOP_STOP 2U
 /** CAN 目标电压/电流按 0.1 单位传输，SWO 人读日志除以 10 显示 V/A 整数。 */
 #define CAN_TRANSPORT_VALUE_SCALE_10X 10U
+/** CAN 状态回传周期，单位 ms；100ms 便于 CANoe 在线观察状态变化。 */
+#define CAN_TRANSPORT_STATUS_TX_INTERVAL_MS 100U
+/** 两个 0.1 单位相乘换算成功率 W 时的除数。 */
+#define CAN_TRANSPORT_POWER_SCALE_10X2 100U
+/** FCU_Sts1/FCU_Sts2 状态帧 DLC。 */
+#define CAN_TRANSPORT_STATUS_DLC 8U
+/** 风扇请求占空比最大值，单位 %。 */
+#define CAN_TRANSPORT_FAN_DUTY_MAX_PCT 100U
+/** DCDC 故障等级左移位数，对应 DC1_TxMsg2 的高 4 bit。 */
+#define CAN_TRANSPORT_DCDC_FAULT_LEVEL_SHIFT 4U
+/** DCDC 故障等级掩码，限制在 4 bit 内。 */
+#define CAN_TRANSPORT_NIBBLE_MASK 0x0FU
+/** DCDC 无故障等级。 */
+#define CAN_TRANSPORT_DCDC_FAULT_LEVEL_NORMAL 0U
+/** DCDC 有故障等级，当前 DBC 未定义值表，先用 1 表示存在故障。 */
+#define CAN_TRANSPORT_DCDC_FAULT_LEVEL_FAULT 1U
 
 /** CAN 接收统计，回调中更新，主循环读取。 */
 static volatile CanTransportStats gCanTransportStats = {0U};
@@ -68,8 +89,247 @@ static volatile uint32_t gCanTransportRxSequence = 0U;
 static uint32_t gCanTransportLastLogTickMs = 0U;
 /** 上次输出时的接收计数，用于抑制无变化刷屏。 */
 static uint32_t gCanTransportLastLogRxCount = 0U;
+/** 上次输出时的发送计数，用于抑制无变化刷屏。 */
+static uint32_t gCanTransportLastLogTxCount = 0U;
 /** 上一次输出 CAN 解析日志的 tick，用于限制 SWO 打印频率。 */
 static uint32_t gCanTransportLastDecodeLogTickMs = 0U;
+/** 上一次发送状态回传帧的 tick。 */
+static uint32_t gCanTransportLastStatusTxTickMs = 0U;
+/** 状态回传生命计数，每次发送 FCU_Sts1 后递增。 */
+static uint8_t gCanTransportStatusLife = 0U;
+/** CAN 发送成功计数，仅用于 SWO 诊断。 */
+static uint32_t gCanTransportTxCount = 0U;
+/** CAN 发送丢弃计数，邮箱满或 HAL 发送失败时递增。 */
+static uint32_t gCanTransportTxDropCount = 0U;
+/** CAN 初始化完成标志，只有完整启动成功后才允许发送状态和 ACK。 */
+static uint8_t gCanTransportReady = 0U;
+
+/**
+ * @brief 将 32 位无符号值限幅到 uint16_t。
+ * @param value 待限幅值。
+ * @return 不超过 UINT16_MAX 的 16 位值。
+ * @note CAN 状态帧里功率等字段只有 16 位，集中限幅避免隐式截断。
+ */
+static uint16_t CanTransportClampU32ToU16(uint32_t value)
+{
+    if (value > (uint32_t)UINT16_MAX)
+    {
+        return UINT16_MAX;
+    }
+
+    return (uint16_t)value;
+}
+
+/**
+ * @brief 将浮点物理量限幅到 uint8_t。
+ * @param value 待限幅物理量。
+ * @return 0~255 范围内的整数值。
+ * @note FCU_Sts1 温度、压力和风扇字段为 8 位，负值按 0 处理。
+ */
+static uint8_t CanTransportClampFloatToU8(float value)
+{
+    if (value <= 0.0f)
+    {
+        return 0U;
+    }
+
+    if (value >= (float)UINT8_MAX)
+    {
+        return UINT8_MAX;
+    }
+
+    return (uint8_t)value;
+}
+
+/**
+ * @brief 按小端格式写入 16 位无符号值。
+ * @param data 输出数据区，长度必须不少于 8 字节。
+ * @param offset 写入起始字节偏移。
+ * @param value 待写入数值。
+ * @return 无。
+ * @note FCU_Sts1/FCU_Sts2 按当前 DBC 的 Intel 字节序打包。
+ */
+static void CanTransportPutU16Le(uint8_t *data, uint8_t offset, uint16_t value)
+{
+    if ((data == (uint8_t *)0) || (offset >= (CAN_TRANSPORT_STATUS_DLC - 1U)))
+    {
+        return;
+    }
+
+    data[offset] = (uint8_t)(value & 0xFFU);
+    data[(uint8_t)(offset + 1U)] = (uint8_t)((value >> 8U) & 0xFFU);
+}
+
+/**
+ * @brief 按大端格式写入 16 位无符号值。
+ * @param data 输出数据区，长度必须不少于 8 字节。
+ * @param offset 写入起始字节偏移。
+ * @param value 待写入数值。
+ * @return 无。
+ * @note DC1_TxMsg1 在 DBC 中为 Motorola 字节边界布局，发送时按高字节在前打包。
+ */
+static void CanTransportPutU16Be(uint8_t *data, uint8_t offset, uint16_t value)
+{
+    if ((data == (uint8_t *)0) || (offset >= (CAN_TRANSPORT_STATUS_DLC - 1U)))
+    {
+        return;
+    }
+
+    data[offset] = (uint8_t)((value >> 8U) & 0xFFU);
+    data[(uint8_t)(offset + 1U)] = (uint8_t)(value & 0xFFU);
+}
+
+/**
+ * @brief 发送一帧 8 字节扩展 CAN 数据帧。
+ * @param extId 扩展帧 ID。
+ * @param data 8 字节数据区。
+ * @return 1U 表示提交到 HAL 发送邮箱成功，0U 表示邮箱满、参数无效或 HAL 失败。
+ * @note 本函数不阻塞等待发送完成，避免 CAN 回传影响主循环实时性。
+ */
+static uint8_t CanTransportSendExtFrame(uint32_t extId, const uint8_t *data)
+{
+    CAN_TxHeaderTypeDef txHeader = {0};
+    uint32_t txMailbox = 0U;
+
+    if ((data == (const uint8_t *)0) || (gCanTransportReady == 0U))
+    {
+        return 0U;
+    }
+
+    if (HAL_CAN_GetTxMailboxesFreeLevel(&hcan1) == 0U)
+    {
+        gCanTransportTxDropCount++;
+        return 0U;
+    }
+
+    txHeader.ExtId = extId;
+    txHeader.IDE = CAN_ID_EXT;
+    txHeader.RTR = CAN_RTR_DATA;
+    txHeader.DLC = CAN_TRANSPORT_STATUS_DLC;
+    txHeader.TransmitGlobalTime = DISABLE;
+
+    if (HAL_CAN_AddTxMessage(&hcan1, &txHeader, (uint8_t *)data, &txMailbox) != HAL_OK)
+    {
+        gCanTransportTxDropCount++;
+        return 0U;
+    }
+
+    gCanTransportTxCount++;
+    return 1U;
+}
+
+/**
+ * @brief 发送 FCU_Sts1 系统状态回传帧。
+ * @param 无。
+ * @return 无。
+ * @note 本帧用于 CANoe 观察状态、故障 bit、功率、风扇、温度和进氢压力。
+ */
+static void CanTransportSendFcuSts1(void)
+{
+    uint8_t data[CAN_TRANSPORT_STATUS_DLC] = {0U};
+    uint32_t powerW = 0U;
+    uint8_t tempRaw = 0U;
+
+    powerW = ((uint32_t)BAT_realtimeInfo.DcOutVoltage *
+              (uint32_t)BAT_realtimeInfo.DcOutCurrent) /
+             CAN_TRANSPORT_POWER_SCALE_10X2;
+    tempRaw = CanTransportClampFloatToU8(PileTempC + 40.0f);
+
+    data[0U] = (uint8_t)BAT_realtimeInfo.systemStatus;
+    data[1U] = (uint8_t)(g_sys_data.active_fault_bits_low & 0x00FFU);
+    CanTransportPutU16Le(data, 2U, CanTransportClampU32ToU16(powerW));
+    data[4U] = (FAN_Duty_Data > UINT8_MAX) ? UINT8_MAX : (uint8_t)FAN_Duty_Data;
+    data[5U] = tempRaw;
+    data[6U] = CanTransportClampFloatToU8(inH2Pressure);
+    data[7U] = gCanTransportStatusLife;
+
+    if (CanTransportSendExtFrame(CAN_PROTOCOL_ID_FCU_STS1, data) != 0U)
+    {
+        /* 生命计数只在成功提交邮箱后递增，便于 CANoe 发现发送丢帧。 */
+        gCanTransportStatusLife++;
+    }
+}
+
+/**
+ * @brief 发送 FCU_Sts2 电压电流回传帧。
+ * @param 无。
+ * @return 无。
+ * @note 本帧按 0.1 单位回传电堆输入侧和 DCDC 输出侧电压电流。
+ */
+static void CanTransportSendFcuSts2(void)
+{
+    uint8_t data[CAN_TRANSPORT_STATUS_DLC] = {0U};
+
+    CanTransportPutU16Le(data, 0U, BAT_realtimeInfo.OutVoltage);
+    CanTransportPutU16Le(data, 2U, BAT_realtimeInfo.OutCurrent);
+    CanTransportPutU16Le(data, 4U, BAT_realtimeInfo.DcOutVoltage);
+    CanTransportPutU16Le(data, 6U, BAT_realtimeInfo.DcOutCurrent);
+
+    (void)CanTransportSendExtFrame(CAN_PROTOCOL_ID_FCU_STS2, data);
+}
+
+/**
+ * @brief 发送 DC1_TxMsg1 DCDC 输入输出状态帧。
+ * @param 无。
+ * @return 无。
+ * @note 本帧按 DBC 的 0.1 单位回传 DCDC 输出侧和输入侧电压电流，便于 CANoe 对照 DC1_RxMsg1 目标值。
+ */
+static void CanTransportSendDc1TxMsg1(void)
+{
+    uint8_t data[CAN_TRANSPORT_STATUS_DLC] = {0U};
+
+    CanTransportPutU16Be(data, 0U, BAT_realtimeInfo.DcOutVoltage);
+    CanTransportPutU16Be(data, 2U, BAT_realtimeInfo.DcOutCurrent);
+    CanTransportPutU16Be(data, 4U, BAT_realtimeInfo.OutVoltage);
+    CanTransportPutU16Be(data, 6U, BAT_realtimeInfo.OutCurrent);
+
+    (void)CanTransportSendExtFrame(CAN_PROTOCOL_ID_DC1_TXMSG1, data);
+}
+
+/**
+ * @brief 发送 DC1_TxMsg2 DCDC 故障状态帧。
+ * @param 无。
+ * @return 无。
+ * @note DBC 只有故障等级和原始故障码；当前用 DcErrFlag 非 0 表示存在 DCDC 故障。
+ */
+static void CanTransportSendDc1TxMsg2(void)
+{
+    uint8_t data[CAN_TRANSPORT_STATUS_DLC] = {0U};
+    uint8_t faultCode = (uint8_t)(BAT_realtimeInfo.DcErrFlag & 0x00FFU);
+    uint8_t faultLevel = CAN_TRANSPORT_DCDC_FAULT_LEVEL_NORMAL;
+
+    if (faultCode != 0U)
+    {
+        /* DBC 未给故障等级值表，先用 1 表示 DCDC 当前有故障，故障语义仍看 faultCode。 */
+        faultLevel = CAN_TRANSPORT_DCDC_FAULT_LEVEL_FAULT;
+    }
+
+    data[1U] = (uint8_t)((faultLevel & CAN_TRANSPORT_NIBBLE_MASK) <<
+                         CAN_TRANSPORT_DCDC_FAULT_LEVEL_SHIFT);
+    data[2U] = faultCode;
+
+    (void)CanTransportSendExtFrame(CAN_PROTOCOL_ID_DC1_TXMSG2, data);
+}
+
+/**
+ * @brief CAN 状态回传周期任务。
+ * @param nowMs 当前毫秒 tick。
+ * @return 无。
+ * @note 统一发送 DBC 中底层输出帧，不读取 CAN 接收缓存，不执行控制命令。
+ */
+static void CanTransportTxStatusTask(uint32_t nowMs)
+{
+    if ((nowMs - gCanTransportLastStatusTxTickMs) < CAN_TRANSPORT_STATUS_TX_INTERVAL_MS)
+    {
+        return;
+    }
+
+    gCanTransportLastStatusTxTickMs = nowMs;
+    CanTransportSendFcuSts1();
+    CanTransportSendFcuSts2();
+    CanTransportSendDc1TxMsg1();
+    CanTransportSendDc1TxMsg2();
+}
 
 /**
  * @brief 配置 CAN1 为全接收过滤器。
@@ -272,7 +532,7 @@ static void CanTransportLogDc1TxMsg1(const CanProtocolDc1TxMsg1 *dc1,
  * @param ctrl 输入参数，FCU_CTRL2 解析字段。
  * @param sequence 输入参数，接收序号，用于和 rx_stat 日志对齐。
  * @return 无。
- * @note 当前只做诊断打印，不执行阀、风扇或 DCDC 控制。
+ * @note 只打印本项目接入统一命令的进氢、排气和风扇字段，避免旧 DCDC/PI 字段干扰现场判断。
  */
 static void CanTransportLogFcuCtrl2(const CanProtocolFcuCtrl2 *ctrl,
                                     uint32_t sequence)
@@ -283,17 +543,13 @@ static void CanTransportLogFcuCtrl2(const CanProtocolFcuCtrl2 *ctrl,
     }
 
 #if (SWO_LOG_CAN_ENABLE != 0U)
-    SWO_LogEvent("CAN", "fcu_ctrl2_a",
-                 (uint32_t)ctrl->dcCurrentRequest,
+    SWO_LogEvent("CAN", "fcu_h2",
                  (uint32_t)ctrl->h2InEnable,
-                 (uint32_t)ctrl->h2OutMode);
-    SWO_LogEvent("CAN", "fcu_ctrl2_b",
-                 (uint32_t)ctrl->dcEnable,
-                 (uint32_t)ctrl->fanPwmRequest,
+                 (uint32_t)ctrl->h2OutMode,
                  sequence);
-    SWO_LogEvent("CAN", "fcu_ctrl2_pi",
-                 (uint32_t)ctrl->kp,
-                 (uint32_t)ctrl->ki,
+    SWO_LogEvent("CAN", "fcu_fan",
+                 (uint32_t)ctrl->fanPwmRequest,
+                 0U,
                  sequence);
 #else
     (void)sequence;
@@ -472,14 +728,14 @@ static void CanTransportLogDecodedMessage(const CanProtocolDecodedMessage *decod
 }
 
 /**
- * @brief 影子提交 DC1_RxMsg1 的 SET_TARGET 命令。
+ * @brief 提交 DC1_RxMsg1 的 SET_TARGET 参数命令。
  * @param dc1 输入参数，DC1_RxMsg1 解析字段。
  * @param sequence 输入参数，CAN 接收序号，用于 SWO 对齐提交结果。
  * @return 无。
- * @note 第一阶段只调用统一命令入口做影子记录，不调用 DCDC_SetTargets，不改状态机。
+ * @note 目标参数先进入统一命令缓存，后续由状态机统一执行层调用 DCDC_SetTargets。
  */
-static void CanTransportSubmitDc1TargetShadow(const CanProtocolDc1RxMsg1 *dc1,
-                                              uint32_t sequence)
+static void CanTransportSubmitDc1TargetCommand(const CanProtocolDc1RxMsg1 *dc1,
+                                               uint32_t sequence)
 {
 #if (CAN_PROTOCOL_SUBMIT_COMMAND_ENABLE != 0U)
     ControlCommand command = {
@@ -562,14 +818,14 @@ static ControlCommandType CanTransportMapDc1RunStopMode(uint8_t runStopMode)
 }
 
 /**
- * @brief 影子提交 DC1_RxMsg1 的开机/停机命令。
+ * @brief 提交 DC1_RxMsg1 的开机/停机动作命令。
  * @param dc1 输入参数，DC1_RxMsg1 解析字段。
  * @param sequence 输入参数，CAN 接收序号，用于 SWO 对齐提交结果。
  * @return 无。
- * @note 当前只提交到 control_command 做诊断，不调用状态机，不改变实际开关机状态。
+ * @note 动作命令提交后由状态机统一消费，CAN 协议层不直接改状态。
  */
-static void CanTransportSubmitDc1RunStopShadow(const CanProtocolDc1RxMsg1 *dc1,
-                                               uint32_t sequence)
+static void CanTransportSubmitDc1RunStopCommand(const CanProtocolDc1RxMsg1 *dc1,
+                                                uint32_t sequence)
 {
 #if (CAN_PROTOCOL_SUBMIT_COMMAND_ENABLE != 0U)
     ControlCommand command = {
@@ -594,7 +850,7 @@ static void CanTransportSubmitDc1RunStopShadow(const CanProtocolDc1RxMsg1 *dc1,
     command.type = CanTransportMapDc1RunStopMode(dc1->runStopMode);
     if (command.type == CONTROL_COMMAND_TYPE_NONE)
     {
-        /* 0 或未知模式只表示没有开停机动作，目标电压/电流仍由 SET_TARGET 影子链路验证。 */
+        /* 0 或未知模式只表示没有开停机动作，目标电压/电流仍由 SET_TARGET 参数链路验证。 */
         return;
     }
 
@@ -615,16 +871,128 @@ static void CanTransportSubmitDc1RunStopShadow(const CanProtocolDc1RxMsg1 *dc1,
 }
 
 /**
+ * @brief 提交 FCU_CTRL2 的风扇占空比参数命令。
+ * @param ctrl 输入参数，FCU_CTRL2 解析字段。
+ * @param sequence 输入参数，CAN 接收序号，用于 SWO 对齐提交结果。
+ * @return 无。
+ * @note FAN_PWM_REQ 按百分比处理，超过 100% 的值直接拒绝，不写入统一命令槽。
+ */
+static void CanTransportSubmitFcuFanCommand(const CanProtocolFcuCtrl2 *ctrl,
+                                            uint32_t sequence)
+{
+#if (CAN_PROTOCOL_SUBMIT_COMMAND_ENABLE != 0U)
+    ControlCommand command = {
+        CONTROL_COMMAND_TYPE_SET_FAN,
+        CONTROL_COMMAND_SOURCE_CAN,
+        0U,
+        0U,
+        0U,
+        0U,
+        0U,
+        0U,
+        0U,
+        0U
+    };
+    ControlCommandSubmitResult submitResult = CONTROL_COMMAND_SUBMIT_REJECTED;
+
+    if (ctrl == (const CanProtocolFcuCtrl2 *)0)
+    {
+        return;
+    }
+
+    if (ctrl->fanPwmRequest > CAN_TRANSPORT_FAN_DUTY_MAX_PCT)
+    {
+#if (SWO_LOG_CAN_ENABLE != 0U)
+        /* 风扇请求超出百分比上限时只打印拒绝，不影响阀命令和其它 CAN 控制。 */
+        SWO_LogEvent("CAN",
+                     "fcu_fan_rej",
+                     (uint32_t)ctrl->fanPwmRequest,
+                     CAN_TRANSPORT_FAN_DUTY_MAX_PCT,
+                     sequence);
+#endif
+        return;
+    }
+
+    command.timestampMs = HAL_GetTick();
+    command.fanDutyPercent = (uint16_t)ctrl->fanPwmRequest;
+    submitResult = ControlCommand_Submit(&command);
+
+#if (SWO_LOG_CAN_ENABLE != 0U)
+    SWO_LogEvent("CAN",
+                 "fcu_fan_cmd",
+                 (uint32_t)submitResult,
+                 (uint32_t)ctrl->fanPwmRequest,
+                 sequence);
+#endif
+#else
+    (void)ctrl;
+    (void)sequence;
+#endif
+}
+
+/**
+ * @brief 提交 FCU_CTRL2 的进氢阀和排气阀参数命令。
+ * @param ctrl 输入参数，FCU_CTRL2 解析字段。
+ * @param sequence 输入参数，CAN 接收序号，用于 SWO 对齐提交结果。
+ * @return 无。
+ * @note 阀没有反馈，本函数只把 DBC 命令意图写入统一命令槽，执行层再统一写 GPIO。
+ */
+static void CanTransportSubmitFcuValveCommand(const CanProtocolFcuCtrl2 *ctrl,
+                                              uint32_t sequence)
+{
+#if (CAN_PROTOCOL_SUBMIT_COMMAND_ENABLE != 0U)
+    ControlCommand command = {
+        CONTROL_COMMAND_TYPE_SET_VALVE,
+        CONTROL_COMMAND_SOURCE_CAN,
+        0U,
+        0U,
+        0U,
+        0U,
+        0U,
+        0U,
+        0U,
+        0U
+    };
+    ControlCommandSubmitResult submitResult = CONTROL_COMMAND_SUBMIT_REJECTED;
+
+    if (ctrl == (const CanProtocolFcuCtrl2 *)0)
+    {
+        return;
+    }
+
+    command.timestampMs = HAL_GetTick();
+    command.valveMask = (uint16_t)(CONTROL_COMMAND_VALVE_MASK_INLET |
+                                   CONTROL_COMMAND_VALVE_MASK_PURGE);
+    command.inletValveOn = (ctrl->h2InEnable != 0U) ? 1U : 0U;
+    command.purgeValveOn = (ctrl->h2OutMode != 0U) ? 1U : 0U;
+    submitResult = ControlCommand_Submit(&command);
+
+#if (SWO_LOG_CAN_ENABLE != 0U)
+    SWO_LogEvent("CAN",
+                 "fcu_h2_cmd",
+                 (uint32_t)submitResult,
+                 (uint32_t)command.inletValveOn,
+                 (uint32_t)command.purgeValveOn);
+#endif
+#else
+    (void)ctrl;
+    (void)sequence;
+#endif
+}
+
+/**
  * @brief 处理主循环中的 CAN 协议解析。
  * @param nowMs 当前毫秒 tick。
  * @return 无。
- * @note 解析只在主循环执行；当前只做影子提交，不触发任何控制动作。
+ * @note 解析只在主循环执行；命令提交不能受 SWO 日志限频影响，避免 CAN 周期控制帧被漏处理。
  */
 static void CanTransportProcessProtocol(uint32_t nowMs)
 {
     CanProtocolFrame frame = {0U};
-    CanProtocolDecodedMessage decoded = {0};
+    CanProtocolDecodedMessage decoded; /* 解码结果结构含枚举字段，运行前用 memset 清零，避免编译器枚举初始化告警。 */
     uint32_t sequence = 0U;
+
+    (void)memset(&decoded, 0, sizeof(decoded));
 
     if (CanTransportTakePendingFrame(&frame, &sequence) == 0U)
     {
@@ -634,6 +1002,23 @@ static void CanTransportProcessProtocol(uint32_t nowMs)
     if (CanProtocolDecodeFrame(&frame, &decoded) == 0U)
     {
         return;
+    }
+
+    if (decoded.messageType == CAN_PROTOCOL_MESSAGE_DC1_RXMSG1)
+    {
+        /* 控制命令必须每帧解析后立即提交，不能放在日志限频后面，否则 SWO 限频会顺带限制在线控制。 */
+        CanTransportSubmitDc1TargetCommand(&decoded.dc1RxMsg1, sequence);
+        CanTransportSubmitDc1RunStopCommand(&decoded.dc1RxMsg1, sequence);
+    }
+    else if (decoded.messageType == CAN_PROTOCOL_MESSAGE_FCU_CTRL2)
+    {
+        /* FCU_CTRL2 只接 DBC 中确认要用的风扇、进氢和排气字段，其它旧字段不进入控制链。 */
+        CanTransportSubmitFcuFanCommand(&decoded.fcuCtrl2, sequence);
+        CanTransportSubmitFcuValveCommand(&decoded.fcuCtrl2, sequence);
+    }
+    else
+    {
+        /* 其它状态/诊断帧当前只做解析日志，不产生业务副作用。 */
     }
 
     if ((gCanTransportLastDecodeLogTickMs != 0U) &&
@@ -646,12 +1031,6 @@ static void CanTransportProcessProtocol(uint32_t nowMs)
     gCanTransportLastDecodeLogTickMs = nowMs;
 
     CanTransportLogDecodedMessage(&decoded, sequence);
-
-    if (decoded.messageType == CAN_PROTOCOL_MESSAGE_DC1_RXMSG1)
-    {
-        CanTransportSubmitDc1TargetShadow(&decoded.dc1RxMsg1, sequence);
-        CanTransportSubmitDc1RunStopShadow(&decoded.dc1RxMsg1, sequence);
-    }
 }
 
 /**
@@ -662,6 +1041,7 @@ static void CanTransportProcessProtocol(uint32_t nowMs)
  */
 void CanTransportInit(void)
 {
+    gCanTransportReady = 0U;
     MX_CAN1_Init();
 
     if (CanTransportConfigureAcceptAllFilter() != HAL_OK)
@@ -693,6 +1073,7 @@ void CanTransportInit(void)
                          CAN_TRANSPORT_RX_IRQ_PRIORITY,
                          CAN_TRANSPORT_RX_IRQ_SUB_PRIORITY);
     HAL_NVIC_EnableIRQ(CAN1_RX1_IRQn);
+    gCanTransportReady = 1U;
 
 #if (SWO_LOG_CAN_ENABLE != 0U)
     SWO_LogEvent("CAN", "init_ok", 125000U, 0U, 0U);
@@ -708,6 +1089,7 @@ void CanTransportInit(void)
 void CanTransportTask(uint32_t nowMs)
 {
     CanTransportProcessProtocol(nowMs);
+    CanTransportTxStatusTask(nowMs);
 
 #if (SWO_LOG_CAN_ENABLE != 0U)
     CanTransportStats stats = {0};
@@ -724,6 +1106,13 @@ void CanTransportTask(uint32_t nowMs)
     {
         gCanTransportLastLogRxCount = stats.rxCount;
         SWO_LogEvent("CAN", "rx_stat", stats.rxCount, stats.lastRxId, (uint32_t)stats.lastRxDlc);
+    }
+
+    if (gCanTransportTxCount != gCanTransportLastLogTxCount)
+    {
+        /* 状态回传统一由 CanTransportTxStatusTask() 发送，TX 统计用于确认底层确实在周期输出。 */
+        gCanTransportLastLogTxCount = gCanTransportTxCount;
+        SWO_LogEvent("CAN", "tx_stat", gCanTransportTxCount, gCanTransportTxDropCount, (uint32_t)gCanTransportStatusLife);
     }
 #endif
 }

@@ -93,6 +93,14 @@
      remap of boot address selected */
 /* #define USER_VECT_TAB_ADDRESS */
 
+/* NTP012 App 由 Bootloader 跳转运行时，向量表必须跟随 App 链接地址迁移到 0x08010000。 */
+#if defined(NTP012_APP_WITH_BOOTLOADER)
+#define USER_VECT_TAB_ADDRESS
+#if !defined(VECT_TAB_OFFSET)
+#define VECT_TAB_OFFSET         0x00010000U
+#endif /* VECT_TAB_OFFSET */
+#endif /* NTP012_APP_WITH_BOOTLOADER */
+
 #if defined(USER_VECT_TAB_ADDRESS)
 /*!< Uncomment the following line if you need to relocate your vector Table
      in Sram else user remap will be done in Flash. */

@@ -1,0 +1,89 @@
+/* USER CODE BEGIN Header */
+/**
+  ******************************************************************************
+  * @file           : main.h
+  * @brief          : Header for main.c file.
+  *                   This file contains the common defines of the application.
+  ******************************************************************************
+  * @attention
+  *
+  * Copyright (c) 2025 STMicroelectronics.
+  * All rights reserved.
+  *
+  * This software is licensed under terms that can be found in the LICENSE file
+  * in the root directory of this software component.
+  * If no LICENSE file comes with this software, it is provided AS-IS.
+  *
+  ******************************************************************************
+  */
+/* USER CODE END Header */
+
+/* Define to prevent recursive inclusion -------------------------------------*/
+#ifndef __MAIN_H
+#define __MAIN_H
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/* Includes ------------------------------------------------------------------*/
+#include "stm32f4xx_hal.h"
+
+/* Private includes ----------------------------------------------------------*/
+/* USER CODE BEGIN Includes */
+#include "miss_value.h"
+/* USER CODE END Includes */
+
+/* Exported types ------------------------------------------------------------*/
+/* USER CODE BEGIN ET */
+
+/* USER CODE END ET */
+
+/* Exported constants --------------------------------------------------------*/
+/* USER CODE BEGIN EC */
+
+/* USER CODE END EC */
+
+/* Exported macro ------------------------------------------------------------*/
+/* USER CODE BEGIN EM */
+
+/* USER CODE END EM */
+
+/* Exported functions prototypes ---------------------------------------------*/
+void Error_Handler(void);
+
+/* USER CODE BEGIN EFP */
+
+/* USER CODE END EFP */
+
+/* Private defines -----------------------------------------------------------*/
+#define FAN_PWM_OUT_Pin GPIO_PIN_9
+#define FAN_PWM_OUT_GPIO_Port GPIOE
+#define CTL_PWM_OUT_Pin GPIO_PIN_14
+#define CTL_PWM_OUT_GPIO_Port GPIOE
+#define DC_BOOST_Pin GPIO_PIN_8
+#define DC_BOOST_GPIO_Port GPIOC
+#define TX_485_Pin GPIO_PIN_9
+#define TX_485_GPIO_Port GPIOA
+#define RX_485_Pin GPIO_PIN_10
+#define RX_485_GPIO_Port GPIOA
+#define RS485_DIR_Pin GPIO_PIN_11
+#define RS485_DIR_GPIO_Port GPIOA
+/* 当前真实控制输出只保留进氢阀、排氢阀和风扇使能引脚，未接硬件不再保留专用命名。 */
+#define HSD_INH2_Pin GPIO_PIN_5
+#define HSD_INH2_GPIO_Port GPIOB
+#define HSD_OUTH2_Pin GPIO_PIN_6
+#define HSD_OUTH2_GPIO_Port GPIOB
+#define DC_FAN_ENABLE_Pin GPIO_PIN_8
+#define DC_FAN_ENABLE_GPIO_Port GPIOB
+
+
+/* USER CODE BEGIN Private defines */
+
+/* USER CODE END Private defines */
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif /* __MAIN_H */

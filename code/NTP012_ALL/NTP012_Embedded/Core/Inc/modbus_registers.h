@@ -15,6 +15,7 @@
 
 #include "control_diagnostic.h"
 #include "control_state_machine.h"
+#include "param_data.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -73,6 +74,25 @@ extern "C" {
 /* 单帧最多写入保持寄存器数量：包含 UI 注入开关和注入镜像区。 */
 #define MODBUS_MAX_WRITE_HOLDING_REGS (REG_UI_INJECT_REGISTER_COUNT + 1U)
 
+/* 在线参数保持寄存器起始地址：普通参数按 ParamId 顺序排列。 */
+#define REG_PARAM_START 0x0200U
+
+/* 在线参数保持寄存器结束地址：0x0200 + PARAM_ID_COUNT - 1。 */
+#define REG_PARAM_END ((uint16_t)(REG_PARAM_START + (uint16_t)PARAM_ID_COUNT - 1U))
+
+/* 排气 5 档参数保持寄存器起始地址：每档 3 个寄存器，必须整表写入。 */
+#define REG_PARAM_PURGE_START 0x0220U
+
+/* 每个排气电流档位的寄存器数量：电流上限、排气周期、单次打开时间。 */
+#define REG_PARAM_PURGE_REGS_PER_BAND 3U
+
+/* 排气整表寄存器数量：5 档 * 每档 3 个寄存器。 */
+#define REG_PARAM_PURGE_REGISTER_COUNT \
+    ((uint16_t)(HYDROGEN_CONTROL_PURGE_PARAM_COUNT * REG_PARAM_PURGE_REGS_PER_BAND))
+
+/* 排气 5 档参数保持寄存器结束地址。 */
+#define REG_PARAM_PURGE_END ((uint16_t)(REG_PARAM_PURGE_START + REG_PARAM_PURGE_REGISTER_COUNT - 1U))
+
 /* UI 输入寄存器地址：寄存器协议版本。 */
 #define REG_UI_PAYLOAD_VERSION 0x0000U
 
@@ -109,10 +129,10 @@ extern "C" {
 /* UI 输入寄存器地址：阀命令 bitmask，bit0 进氢阀，bit1 排气阀。 */
 #define REG_UI_VALVE_STATUS_BITS 0x000BU
 
-/* UI 输入寄存器地址：当前代表故障码，不表示最高优先级。 */
+/* UI 输入寄存器地址：最后新出现的单故障兼容码；当前故障列表请用 active_fault_bits。 */
 #define REG_UI_CURRENT_FAULT_CODE 0x000CU
 
-/* UI 输入寄存器地址：最近一次非零历史故障码。 */
+/* UI 输入寄存器地址：最近一次非零历史故障码，故障恢复后仍保留追溯值。 */
 #define REG_UI_LAST_FAULT_CODE 0x000DU
 
 /* UI 输入寄存器地址：DCDC 内部原始故障码。 */
@@ -290,17 +310,26 @@ uint8_t ModbusRegisters_IsControlHoldingRange(uint16_t startAddr, uint16_t regCo
 /* 判断保持寄存器读写是否完全落在 UI 注入寄存器范围内。 */
 uint8_t ModbusRegisters_IsUiInjectHoldingRange(uint16_t startAddr, uint16_t regCount);
 
+/* 判断保持寄存器读写是否完全落在在线参数寄存器范围内。 */
+uint8_t ModbusRegisters_IsParamHoldingRange(uint16_t startAddr, uint16_t regCount);
+
 /* 读取单个保持寄存器缓存值，未知地址返回 0。 */
 uint16_t ModbusRegisters_GetHoldingValue(uint16_t regAddr);
 
 /* 校验单个保持寄存器写入值是否合法，合法返回 1，非法返回 0。 */
 uint8_t ModbusRegisters_ValidateHoldingValue(uint16_t regAddr, uint16_t regValue);
 
+/* 校验 0x10 整帧保持寄存器写入值是否合法，合法返回 1，非法返回 0。 */
+uint8_t ModbusRegisters_ValidateHoldingFrame(uint16_t startAddr, uint16_t regCount, const uint16_t *regValues);
+
 /* 判断本次写入是否需要先同步 UI 注入缓存，避免启用注入后未写字段跳 0。 */
 uint8_t ModbusRegisters_ShouldSyncUiInject(uint16_t regAddr, uint16_t regValue);
 
 /* 写入单个保持寄存器，并执行对应的控制副作用。 */
 void ModbusRegisters_SetHoldingValue(uint16_t regAddr, uint16_t regValue);
+
+/* 写入一帧保持寄存器，并处理需要整帧提交的参数。 */
+void ModbusRegisters_SetHoldingFrame(uint16_t startAddr, uint16_t regCount, const uint16_t *regValues);
 
 /* 0x10 整帧写入完成后，如目标电压/输入限流发生变化，则统一提交 DCDC 目标。 */
 void ModbusRegisters_CommitDcdcTargetsIfTouched(uint16_t startAddr, uint16_t regCount);
